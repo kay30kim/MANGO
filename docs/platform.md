@@ -288,8 +288,8 @@ measured experiments.
 | agent: incidents, investigator, knowledge base, rule outcomes | implemented; unit-tested; exercised in the experiments |
 | supervisor: lease roles, reconnection, reconciliation, planner, Hedge forecaster | implemented; exercised in the experiments |
 | miner and verification pipeline (grammar, static safety, replay, shadow, promotion, demotion) | implemented; exercised in the experiments (docs/experiments.md) |
-| AI gate, R1–R3, providers (openai, command, replay) | implemented. Live OpenAI runs are blocked: no API key is configured on this PC. The pipeline is exercised with the replay provider (labelled as such). |
+| AI gate, R1–R3, providers (openai, command, replay) | implemented. Verified end-to-end on bare-metal QNX with the `replay` provider (`tests/fixtures/ai-replay.ndjson`, labelled `replay`: valid rule accepted into shadow, unsafe `freeze(io-*)` rejected by static safety; see `docs/experiments.md`). Live OpenAI runs require `OPENAI_API_KEY` on the host. |
 | R4 configuration tuning | proposed, not implemented |
 | heap reports from cooperative processes (mallinfo) | the channel exists (memgov report items); the demo workloads do not report heap statistics yet |
-| trace black box (kernel event ring around incidents) | proposed, not implemented (costs measured earlier in docs/research.md notes) |
+| trace black box (kernel event ring around incidents) | proposed, not implemented |
 | formal verification of rules | not claimed |

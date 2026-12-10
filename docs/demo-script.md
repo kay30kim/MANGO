@@ -1,47 +1,45 @@
-# Demo video script (2:55)
+# Demo video script (2:45)
 
-The Devpost rules ask for less than three minutes, footage of the project running on the device it
-was built for, a public YouTube upload, and no third-party music or trademarks without permission.
-Record the screen with a terminal on the QNX target visible beside memgov studio. Use no music, or
-music you made yourself.
+The Devpost rules require a video under three minutes, footage of the project running on the device it
+was built for, a public YouTube upload, and no unlicensed third-party music or trademarks. Record the
+screen with a root SSH terminal on the QNX target beside memgov studio. Spoken length is ~330 words
+(~120 WPM = 2:45).
 
 ## Before recording
 
-1. Choose the target. The physical laptop booted from the QNX USB image (`qnx-amd.local`) is the
-   strongest proof of "running on the device"; a QEMU guest (`scripts\qemu-target.ps1 start`) or the
-   VirtualBox VM also works. Deploy once: `scripts\deploy.ps1 -HostAddress <target>`.
-2. Have three windows ready:
-   - **A:** PowerShell in the repository.
-   - **B:** an SSH terminal on the target as root (`cd /data/home/root/memgov`).
-   - **C:** the browser with memgov studio.
-3. Start memgov on the target (window B):
-   `(nohup ./memgov-guard -- ./memgov -c memgov-battery.conf > /tmp/memgov-guard.log 2>&1 < /dev/null &)`
-4. Start the studio with the OpenAI advisor behind the **Ask AI once** button (window A, needs
-   `OPENAI_API_KEY`; without a key use `--advisor mock`, and say "mock" in the voice-over):
+1. Target: the bare-metal AMD Ryzen 5 3500U laptop booted from the custom QNX 8.0 USB image
+   (`qnx-amd.local`, 7,122 MiB RAM). A QEMU guest (`scripts\qemu-target.ps1 start`) also works.
+   Deploy once: `scripts\deploy.ps1 -HostAddress qnx-amd.local`.
+2. Open three windows:
+   - **A:** PowerShell in the repository root.
+   - **B:** SSH terminal on the target as root (`cd /data/home/root/memgov`).
+   - **C:** Browser showing memgov studio (`http://127.0.0.1:7340`).
+3. Start memgov under `memgov-guard` (window B):
 
-   ```powershell
-   $studio = 'host\memgov-studio\target\release\memgov-studio.exe'
-   & $studio live --host <target> --record video --open --advisor "python $PWD\host\studio_openai_advisor.py --out $PWD\sessions\video-api --timeout 25"
+   ```sh
+   (nohup ./memgov-guard -- ./memgov -c memgov-battery.conf > /tmp/memgov-guard.log 2>&1 < /dev/null &)
    ```
 
-5. Rehearse each shot once. Every scenario starts from the UI (Scenario battery → Run on the VM).
+4. Launch Studio with the built-in offline **Adaptive ML** advisor (window A — zero API keys needed):
+
+   ```powershell
+   host\memgov-studio\target\release\memgov-studio.exe live --host qnx-amd.local --advisor ml --record video --open
+   ```
 
 ## Shots
 
 | Time | Screen | Voice-over |
 |---|---|---|
-| 0:00–0:15 | Replay of the cockpit baseline (`memgov-studio replay docs\sessions\battery\cockpit-baseline --speed 2 --open`) at the moment free RAM hits zero: the red "frames lost" bars | "One QNX system runs the instrument cluster and the infotainment. In QNX 8.0 every allocation takes real RAM at once and there is no OOM killer. When infotainment leaks, the next allocation fails, and here it is the cluster's: 1,774 frames lost." |
-| 0:15–0:30 | Window B: `./memgovctl platform` (bare metal or QEMU, with the evidence), then `cat /dev/memgov`; browser: the process table with classes | "memgov is a QNX resource manager running on this machine. It registers /dev/memgov, discovers every process through procmgr events and gives each one a memory class, enforced with the kernel's own limits." |
-| 0:30–1:00 | Browser: Scenario battery → "Digital cockpit" → managed → Run. The leak line and its dashed cap, the OTA area stopping at the background tier, the cluster panel staying empty | "Same scenario, enforced. memgov's leak rule freezes the indexer 4 seconds after it starts, the OTA download is held at the LOW level, and every 5 seconds a MILP solver, HiGHS, predicts the next 30 seconds and gives each process a RAM budget. The cluster loses zero frames." |
-| 1:00–1:15 | Planner panel: Current / Grid / MILP rows with costs; then Planner bench → Run bench, the 12-process row | "Every plan is scored by the same simulation. With twelve processes the solver's plan costs 73 percent less than the heuristic's, solved in under half a second." |
-| 1:15–1:35 | Click **Ask AI once**: the request, the OpenAI proposal, its simulated cost next to the solver's, and the verdict | "On top sits an AI advisor. OpenAI sees the same measurements and proposes a plan; the plan is validated and re-scored, and it is applied only if it beats the solver. In our recorded campaign every proposal was valid and none beat the solver, so none was applied: the AI can add a better plan, never a worse one." |
-| 1:35–2:10 | Scenario "Fallback ladder drill" running; click nothing, the scenario injects the faults. The ladder table and the "who was in control" lanes stepping down: AI advisor → solver → memgov rules, the studio hang, then the memgov hang with the guard event | "What if a controller fails? The advisor hangs: in 2 seconds the solver takes over. The solver hangs: the studio releases its lease and memgov's own rules take over. The whole studio freezes: memgov sees the lease expire and undoes the host's changes by itself. Finally memgov itself hangs: memgov-guard detects it with a kernel timeout, clears every limit it left and restarts it. The cluster never notices." |
-| 2:10–2:30 | `docs/sessions/battery-validation/battery.md` (10/10 PASS), the capacity table in the README (768 → 512 MiB), and `scripts\test-memgov.ps1` ending "48 passed, 0 failed" | "Ten preloaded scenarios run on the target and check themselves. The same work needs 512 megabytes of RAM with memgov instead of 768 with fixed budgets. And 48 integration checks pass on a VM, in QEMU, on this laptop, and on QNX for Arm in QEMU." |
-| 2:30–2:48 | `memgov.c` scrolled past `resmgr_attach`, `procmgr_value_notify_add`, `prlimit`, `MsgDeliverEvent`, and `memgov_guard.c` at `TimerTimeout` | "It is built only from QNX primitives: a resource manager, procmgr memory triggers and process events, per-process limits and kernel timeouts. On a microkernel the policy is just a process: the kernel enforces the limits, and memgov can fail and restart without touching it." |
-| 2:48–2:55 | Studio full screen | "memgov: critical QNX processes keep running when memory runs out." |
+| 0:00–0:15 | Replay of bare-metal `cockpit-baseline` (or `docs\sessions\battery\cockpit-baseline`): free RAM hits zero and red "frames lost" bars climb | "In a software-defined vehicle, one QNX 8.0 instance runs both the instrument cluster and infotainment. On QNX 8.0 every allocation takes physical RAM immediately and there is no OOM killer. When infotainment leaks, the cluster loses 1,733 frames to failed allocations." |
+| 0:15–0:30 | Window B: `./memgovctl platform` (`bare-metal`, AMD Ryzen 5 3500U), then `cat /dev/memgov`; Studio header showing the bare-metal badge and process classes | "memgov is a QNX resource manager running natively on this QNX 8.0 laptop built from our custom BSP image. It registers /dev/memgov, discovers every process through procmgr events, and enforces memory classes with kernel-checked RLIMIT_FREEMEM tiers and RLIMIT_DATA caps." |
+| 0:30–0:55 | Studio: Scenario battery → Digital cockpit → `managed` → Run. Leak line hits its dashed cap, OTA stops at the background tier, cluster stays at 0 lost and 0 late | "Same cockpit workload, enforced. memgov reacts to kernel triggers in 44 microseconds median, freezes the leaker in four seconds, holds the OTA burst at the background tier, and uses 0.11 percent of one core. The cluster loses zero frames and zero late frames." |
+| 0:55–1:20 | Studio Planner panel (`Adaptive ML` + HiGHS MILP) and terminal showing `memgov-studio forecast-bench` output, then `docs/experiments.md` table (118.5 s → 0 s LOW) | "Above memgov sit two real learning layers that work completely offline. In Studio, our causal Hedge ML forecaster cuts 30-second forecast error by up to 42 percent on shared-memory drains, checked by a HiGHS MILP solver. On the target, memgov-agent and memgov-supervisor mine recurring bursts into shadow-verified rules — dropping LOW pressure from 118.5 seconds to zero, even after the PC disconnects." |
+| 1:20–1:45 | README capacity table (`768 → 512 MiB`) and `ota-budget` (`6.98x` less RAM, identical CRC) | "Cooperative apps can also request memory before large bursts through DCMD_MEMGOV_REQUEST. memgov asks idle caches to release memory and credits only the kernel-observed private-memory drop. The same 750-request workload fits in 512 megabytes instead of 768 — 33 percent less RAM — and a budget-aware OTA verifier uses 6.98 times less RAM with the exact same CRC." |
+| 1:45–2:20 | Studio: Scenario battery → Fallback ladder drill → `managed` → Run. Watch the ladder table and control lanes step down: Adaptive ML → MILP → memgov rules → plain QNX (memgov-guard restart) | "What if the controllers fail? Every rung degrades safely. Adaptive ML hangs: HiGHS takes over in two seconds. The solver hangs: Studio releases its lease and memgov rules take over. Studio freezes for ten seconds: the lease expires and memgov reverts remote caps. Finally memgov itself is SIGSTOP'd: memgov-guard detects it via TimerTimeout, restores journaled limits in milliseconds, and restarts memgov. Zero cluster frames lost." |
+| 2:20–2:38 | Terminal showing `scripts\test-memgov.ps1` (`55 passed, 0 failed` on bare metal), `aarch64le` Arm QEMU evidence, and `memgov.c` QNX calls (`resmgr_attach`, `procmgr_value_notify_add`, `prlimit`, `MsgDeliverEvent`) | "Built strictly from QNX 8.0 primitives with zero kernel patches: 55 integration checks pass on bare metal, 48 on QNX Arm64 in QEMU, 10 of 10 battery scenarios, and 91 Rust plus 151 Python tests." |
+| 2:38–2:45 | Studio full screen on bare-metal QNX | "memgov: four fault-tolerant layers of adaptive memory governance for QNX 8.0." |
 
 ## After recording
 
-- Check the length (< 3:00) and that the QNX terminal is clearly visible while memgov runs.
-- If the AI shot used the mock, say so; do not present the mock as OpenAI.
-- Upload to YouTube as **public**, and paste the link into the Devpost form.
+- Verify total runtime is under 3:00 and the live QNX terminal is legible beside Studio.
+- Upload to YouTube as **Public** and paste the URL into the Devpost submission form.

@@ -1,7 +1,7 @@
 # Bare metal: AMD laptop, 2026-12-09
 
 **Target.** A laptop with an AMD Ryzen 5 3500U (4 cores / 8 threads), 8 GB. QNX sees 7122 MiB
-(7,468,675,072 B). QNX OS 8.0.0 boots from a USB stick built in `..\qnx_amd_image` (image SHA-256
+(7,468,675,072 B). QNX OS 8.0.0 boots from a USB stick built from [`image/`](../../../image/) (image SHA-256
 193b4512...35c3) and runs from RAM. Networking is USB Ethernet (ASIX AX88772C), and the target is reached as
 `qnx-amd.local`. No RAM limit is set.
 
@@ -10,12 +10,12 @@ commit's sources. The sessions record `working_tree_dirty: true` because the RAM
 committed after the runs.
 
     scripts\deploy.ps1 -HostAddress qnx-amd.local
-    scripts\test-memgov.ps1 -HostAddress qnx-amd.local -NoBuild           # test-memgov.txt: 48 passed, 0 failed
+    scripts\test-memgov.ps1 -HostAddress qnx-amd.local -NoBuild           # test-memgov.txt: 55 passed, 0 failed
     scripts\run-battery.ps1 -HostAddress qnx-amd.local -NoBuild -NoDeploy  # battery.md, battery.json, paired.json
 
 **Results.**
-- Integration checks: 48 of 48 passed. The reclaim check sized its grant reserve to 90% from the measured free RAM.
-- Battery: 10 of 10 scenarios passed, and all 12 judged runs passed.
+- Integration checks: **55 of 55 passed** (`test-memgov.txt`, re-run 2026-12-10 after QNX hardening: original 48 plus target-side rule/agent unit tests, `memgov-identify`, `io_unblock`, `resume-memgov`, expired-lease takeover, and `memgov-agent` `/dev/shmem` orphan detection via `DCMD_PROC_MAPINFO`). The reclaim check sized its grant reserve to 90% from the measured free RAM.
+- Battery: 10 of 10 scenarios passed, and all 12 judged runs passed (plus a 2026-12-10 bare-metal re-validation of `cockpit` and `fallback-drill` with the built-in offline `Adaptive ML` advisor and active-first ladder, both PASS with 0 lost and 0 late cluster frames; used for [`docs/img/memgov-studio.png`](../../img/memgov-studio.png) and [`docs/img/memgov-studio-ladder.png`](../../img/memgov-studio-ladder.png)).
 - Scaling: the 7 scenarios marked `scale_with_ram` ran with sizes x6.95, and memgov ran with
   `leak.growth_mib=222` (`ram-memgov-battery.conf`). The factor and the RAM size are in each session's
   `meta.json` (`ram`).

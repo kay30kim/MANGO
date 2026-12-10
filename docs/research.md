@@ -126,7 +126,7 @@ What this means for the tool:
 
 - `cluster` (critical): allocates per-frame buffers and must not miss frames.
 - `media-indexer` (background): leaks.
-- `nav-cache` (normal): spikes, and cooperates by dropping its cache when warned. This is the existing AM workload.
+- `nav-cache` (normal): spikes, and cooperates by dropping its cache when warned.
 
 ## (d) Policy model: discrete, continuous or hybrid
 
@@ -139,7 +139,7 @@ What this means for the tool:
 | Fit for an optimizer or AI | Good: a small, safe action space (classification) | Poor: unbounded action space and easy to starve a process | Good: choose a class, then a value clamped to that class's bounds by deterministic guards |
 | Failure mode of a bad decision | Coarse but bounded | A wrong cap can break a process at once | Bounded by class limits and guards |
 
-**Recommendation: hybrid.** This confirms your hypothesis, with one refinement: every class maps to concrete QNX primitives.
+**Recommendation: hybrid.** Every class maps directly to concrete QNX primitives:
 
 - **The class decides the kernel tier** (`RLIMIT_FREEMEM`) and the behaviour under pressure: who gets warned, who gets frozen, who may be terminated.
 - **The continuous part is optional and bounded:** an `RLIMIT_DATA` cap within `[min, max]` for that class, used mainly to freeze a detected leaker at its current usage.
@@ -171,11 +171,11 @@ reserve shortfall), and (options per process)^(processes) combinations.
 | Heuristics (simulated annealing, genetic) | No optimality bound, harder to explain to a safety reviewer | No |
 
 What we measured with `memgov-studio bench` (8 preloaded cases, this host): on quiet cases the MILP
-solves in about 2 ms; with growing processes in 28–370 ms to optimality; with 12 and 41 processes it
-stops at the 0.5% gap or the 0.8 s limit. Because it is warm-started with the grid's plan it is never
-worse than the grid. It is clearly better when several processes grow at once (12 processes: cost
-8,340 vs 30,642) or when a budget beats a freeze (a 20 MiB/s leak: 789 vs 2,324), because the grid can
-only freeze.
+solves in 1.0–2.7 ms; with growing processes in 16–520 ms to optimality; with 12 and 41 processes it
+stops at the 0.8 s time limit with a better plan than the grid. Because it is warm-started with the
+grid's plan (and strictly dominance-checked under the exact 1 s simulation) it is never worse than the
+grid. It is clearly better when several processes grow at once (12 processes: cost 23,744 vs 30,642) or
+when a budget beats a freeze (a 20 MiB/s leak: 789 vs 2,324), because the grid can only freeze.
 
 Two modelling details came from comparing the MILP with the simulation:
 
@@ -201,7 +201,7 @@ Three more came from the scenario battery on the target:
 | # | Finding | Basis |
 |---|---|---|
 | 9 | `rename()` does not work inside `/dev/shmem` on our image (`mv` succeeds because it copies). State files there must be written in place, in one `write()`. | Verified |
-| 10 | `/tmp` on our image is a symlink to `/data/var/tmp`, on disk (63 MB), not RAM. | Verified |
+| 10 | On the VirtualBox VM image `/tmp` is a symlink to `/data/var/tmp` (63 MB disk); on the custom USB/QEMU image (`image/`) `/tmp` is RAM-backed (`/dev/shmem`). | Verified |
 | 11 | `TimerTimeout(_NTO_TIMEOUT_SEND \| _NTO_TIMEOUT_REPLY)` before a `devctl()` detects a stopped resource manager in exactly the timeout: a `SIGSTOP`ped memgov was reported "status request not received within 1500 ms". A server stuck *inside* a handler stays reply-blocked (it never handles the unblock pulse), so memgov-guard also watches the probe thread. | Doc + Verified |
 | 12 | `prlimit()` from root on another user's running process works for both `RLIMIT_DATA` and `RLIMIT_FREEMEM` (every enforcing run). | Verified |
 | 13 | Shared memory (`shm_open` + `ftruncate` + `mmap(MAP_SHARED)`) is **not** in a process's `PRIVATE_MEM` (0.56 MiB reported while holding 564 MiB) and is **not** capped by `RLIMIT_DATA` (an 8 MiB cap: the process kept growing from 40 to 130 MiB with no failure). It **is** stopped by `RLIMIT_FREEMEM`: the background tier (75%) made its allocations fail at 75% system use (318 failures). Tiers are therefore the defense against shared-memory leaks. | Verified (scenario `shm-gap` and a direct test) |

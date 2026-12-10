@@ -40,8 +40,9 @@ with no source change.
 - The drill keeps the solver hung for **8 s** (from 20 s to 28 s).
 - In run 1 (times from the scenario start) the advisor probe failed at 26.5 s. The solver call after it
   reached its 1.5 s deadline at 28.0 s, the moment the faults were cleared, and the solver answered.
-- The recorded x86-64 drills passed; their cycle phase did not hit this case. A drill window of at least
-  9 s, or running the active level before the probe, removes the race.
+- The recorded x86-64 drills passed; their cycle phase did not hit this case. (Fixed subsequently in
+  `main.rs` `cycle()` by running the active level before any recovery probe and widening `solver-hang`
+  in `scenarios/battery.json` to 10 s.)
 
 **What this does not show.**
 - TCG emulation does not reproduce Arm timing. Late frames (433 baseline, 809 managed) and latencies

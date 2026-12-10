@@ -21,16 +21,16 @@ changed a measurement are listed first; each one was fixed in the code and is co
 | A11 | QNX gives a process a new start time at `exec` (measured: +24 ms), so a start time read at fork never matches later | The first identity check declared a live process "gone" (existing crash-recovery check failed) | Identity is read when a limit is applied and again when memgov sees the exec | same VM checks, crash-recovery check |
 | A12 | The journal was written after a limit was applied, in place with `O_TRUNC` | A crash between the two left a limit nobody would undo; a torn write lost the record | Write-ahead, CRC32, two alternating slots | `memgov_policy_test` journal tests (torn newest slot falls back to the previous one) |
 | A13 | The minimum-RAM experiment's first contract used a 5 ms end-to-end deadline | It would have measured VirtualBox: an idle probe wakes 2.5 ms late at p50, 12–20 ms at p95, 40 ms max | The contract judges CPU per answer (mean service time; a cache miss costs ~4 ms); end-to-end latency is reported, not judged | `tile_service_mean_us.*` in `ram-contract`; probe numbers in this file |
-| A15 | VirtualBox backs guest RAM lazily: right after a boot, the first touch of each page is slow | The first sweep run after each reboot failed its contract for the VM's reason (192 MiB cache filled in 2.0 s instead of 0.8 s, service p99 72 ms) while the next run passed | `ram-sweep.ps1` touches 85% of the free RAM once after each boot, before measuring; the effect is a host artefact, absent on real hardware | sweep log line "touched N MiB of guest RAM once" |
 | A14 | A planner that missed its deadline was left running, one more thread per miss; the injected solver hang slept 30 s whatever happened | Unbounded threads under a persistent hang | At most 2 hung planner threads; beyond that the call fails at once (ladder steps down). The injected hang ends when the fault is cleared | `control::tests::hung_planners_cannot_pile_up_threads` |
+| A15 | VirtualBox backs guest RAM lazily: right after a boot, the first touch of each page is slow | The first sweep run after each reboot failed its contract for the VM's reason (192 MiB cache filled in 2.0 s instead of 0.8 s, service p99 72 ms) while the next run passed | `ram-sweep.ps1` touches 85% of the free RAM once after each boot, before measuring; the effect is a host artefact, absent on real hardware | sweep log line "touched N MiB of guest RAM once" |
 
 ## Inventory
 
 | Test or benchmark | Objective | What it measures | How it could pass wrongly | Guard | Last result |
 |---|---|---|---|---|---|
 | `tests/memgov_policy_test.c` (host gcc and target qcc) | The policy engine decides correctly | Actions from synthetic observations: config, classes, levels, leak vs spike vs jump vs slow growth, freezes and backoff, termination, remote guards, lease and fallback, budgets | Synthetic time; decisions are not applied | Same code runs on QNX; effects checked in the VM tests | `MEMGOV_POLICY_TEST_PASS` on both |
-| `cargo test` (memgov-studio and the shadow evaluator, 87 + 2 ignored diagnostics) | Host logic is right | Simulator, grid, MILP (never worse than the grid, never caps critical or memgov-capped processes, objective vs simulation, 40 processes in time), ladder and deadlines, advisor validation, scenario judging, paired statistics, footprint parsing, report metrics, archived sessions re-judged from raw evidence | Tests on synthetic data only | One test re-judges every archived VM session (`rejudges_every_archived_scenario_from_raw_evidence`) | 87 passed |
-| `scripts/test-memgov.ps1` (VM, 48 checks) | memgov works on QNX | Registration, leak freeze of another user's process, every guard, host disconnect, limits restored, lease expiry and release, crash recovery, memgov-guard on hang and kill, budgets and `DCMD_MEMGOV_POLICY`, original limits (clean stop, crash, guard), PID reuse, torn journal, admission with verified reclaim between two real processes | Timing-based waits could hide a slow path | Each check reads the effect from the kernel (`memgovctl limits`: soft/hard limit, start time) or from the telemetry ledger (credited = min(acked, observed)), not only a log line | 48 passed on x86-64 (VM, QEMU, laptop) and on QNX 8.0 `aarch64le` in QEMU ([evidence](sessions/qemu-aarch64/)) |
+| `cargo test` (memgov-studio and the shadow evaluator, 91 + 2 ignored diagnostics) | Host logic is right | Simulator, grid, MILP (never worse than the grid, never caps critical or memgov-capped processes, objective vs simulation, 40 processes in time), adaptive ML Hedge forecaster, ladder and deadlines, advisor validation, scenario judging, paired statistics, footprint parsing, report metrics, archived sessions re-judged from raw evidence | Tests on synthetic data only | One test re-judges every archived VM session (`rejudges_every_archived_scenario_from_raw_evidence`), plus `forecast-bench` replays 795 recorded QNX windows causally | 91 passed (HiGHS and microlp) |
+| `scripts/test-memgov.ps1` (target, 55 checks) | memgov works on QNX | Registration, leak freeze of another user's process, every guard, host disconnect, limits restored, lease expiry and release, crash recovery, memgov-guard on hang and kill, budgets and `DCMD_MEMGOV_POLICY`, original limits (clean stop, crash, guard), PID reuse, torn journal, admission with verified reclaim between two real processes, learned-rule & agent target tests, `io_unblock`, `resume-memgov`, expired-lease takeover, `memgov-agent` `/dev/shmem` orphan detection (`DCMD_PROC_MAPINFO`), `memgov-identify` | Timing-based waits could hide a slow path | Each check reads the effect from the kernel (`memgovctl limits`: soft/hard limit, start time) or from the telemetry ledger (credited = min(acked, observed)), not only a log line | 55 passed on bare metal (`qnx-amd.local`); 48/48 on VirtualBox VM, QEMU x86-64, and QNX 8.0 `aarch64le` in QEMU ([evidence](sessions/qemu-aarch64/)) |
 | Scenario battery (`scenarios/battery.json`, 10 scenarios) | End-to-end outcomes on the target | Recorded sessions judged by expectations | Workload not running; partial evidence; wrong mode | A4–A6: mode recorded, workloads observed, durations, activity checks, raw-evidence re-judging with `verify` | 10/10 PASS (validation run, 2026-11-30) |
 | `memgov-studio verify` | Anyone can re-judge a recorded run | Re-reads saved scenario definition, stream and terminal logs | — | Fails on any inconsistency (counters, clocks, gaps) | archived sessions pass |
 | Paired comparisons (`--repeat`, `paired.json`) | A/B differences are not order artifacts | Within-round difference and factor on the scenario's metric, plus companion metrics | Few rounds | Report complete/attempted pairs and min/max, not only the median | ota-budget 4/4 pairs |
@@ -59,11 +59,14 @@ Reading:
 - **RAM.** With the same workload, memgov cut the peak RAM held by non-critical processes by 1.41x in
   the cockpit (821 → 583 MiB) while doubling the frames delivered on time. That memory was a leak and
   an oversized burst, not useful work.
-- **Forecast.** The planner is accurate on trends (2.5 MiB median error on the slow leak) and blind to
-  unannounced bursts (the 600 MiB OTA appears at once in the cockpit). That is by design: bursts are
-  stopped by kernel tiers and memgov's rules, below the planner. An admission-control API (a process
-  announces a large allocation before making it) would let the planner see bursts coming; it is the
-  next improvement proposed, not built.
+- **Forecast.** The linear baseline is accurate on steady trends (2.5 MiB median error on the slow
+  leak) and blind to unannounced bursts (the 600 MiB OTA appears at once in the cockpit) or unmodeled
+  `/dev/shmem` allocations (`shm-gap`). Bursts are stopped by kernel tiers and memgov's rules below the
+  planner; cooperative admission control (`DCMD_MEMGOV_REQUEST` + verified reclaim, built and verified in
+  `ram-contract` and `test-memgov.ps1`) lets elastic services announce large allocations in advance; and
+  the causal online Adaptive ML forecaster (`memgov-studio advisor-ml`, evaluated by `forecast-bench`)
+  reduces 30 s `min_free` MAE by 5.7% across 334 archived VM windows and 9.0% across 461 bare-metal
+  windows (and up to 42.1% on `shm-gap`).
 
 ## Final validation run (all 10 scenarios, final binaries)
 
@@ -77,9 +80,9 @@ that the README cockpit tables use.
 
 | Pair | Primary metric | Companion metrics |
 |---|---|---|
-| cockpit, baseline vs managed | on-time frames 2.00x (+43.36 pp) | non-critical peak RAM 874 → 624 MB; peak RAM in use 1,073 → 825 MB; CRITICAL 31.5 → 0 s |
+| cockpit, baseline vs managed | on-time frames 2.00x (+43.36 pp) | non-critical peak RAM 833 → 595 MiB; peak RAM in use 1,023 → 787 MiB; CRITICAL 31.5 → 0 s |
 | ota-budget, baseline vs managed | private RAM 6.98x lower, PASS (min factor 3) | buffer 8,388,645 → 720,896 B; service 41.0 → 39.7 ms |
-| slow-leak, rules only vs managed | CRITICAL 14.0 → 0 s | min free 127 → 174 MB; non-critical peak 694 → 648 MB; on-time frames 83.6% → 84.0% |
+| slow-leak, rules only vs managed | CRITICAL 14.0 → 0 s | min free 121 → 166 MiB; non-critical peak 662 → 618 MiB; on-time frames 83.6% → 84.0% |
 | ram-contract at 1 GiB, plain / static vs adaptive | all three pass; same peak RAM (no reclaim is needed when RAM is plentiful) | mean CPU per answer 82–96 µs in every mode |
 
 On-time frame shares move by several points between single runs on this VM (slow-leak: 96% in the
