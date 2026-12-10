@@ -1314,9 +1314,14 @@ static void ocb_free(IOFUNC_OCB_T *o) {
 /* Cleans up held _RESMGR_NOREPLY requests (blocked stream reads and held admission grants) when a
  * client is interrupted by a signal or a kernel timeout. */
 static int mg_unblock(resmgr_context_t *ctp, io_pulse_t *msg, RESMGR_OCB_T *o) {
+    struct _msg_info info;
+    if (MsgInfo(ctp->rcvid, &info) == -1 || !(info.flags & _NTO_MI_UNBLOCK_REQ))
+        return _RESMGR_NOREPLY;
+    int held = 0;
     if (o && o->pending == ctp->rcvid) {
         o->pending = 0;
         o->pending_n = 0;
+        held = 1;
     }
     for (int k = 0; k < MAX_GRANTS; ++k) {
         grant_t *g = &grants[k];
@@ -1324,9 +1329,13 @@ static int mg_unblock(resmgr_context_t *ctp, io_pulse_t *msg, RESMGR_OCB_T *o) {
         withdraw_donors(g, 0);
         grant_event("grant_cancelled", g, "\"reason\":\"client unblocked\"");
         memset(g, 0, sizeof *g);
+        held = 1;
+    }
+    if (held) {
+        MsgError(ctp->rcvid, EINTR);
+        return _RESMGR_NOREPLY;
     }
     if (o) return iofunc_unblock_default(ctp, msg, &o->hdr);
-    MsgError(ctp->rcvid, EINTR);
     return _RESMGR_NOREPLY;
 }
 

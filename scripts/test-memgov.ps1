@@ -14,7 +14,7 @@ $script:passed = 0
 
 function Remote([string]$user, [string]$command) {
     $ErrorActionPreference = 'Continue'
-    $out = & ssh @Ssh "$user@$HostAddress" $command 2>&1 | ForEach-Object { "$_" }
+    $out = & ssh -n @Ssh "$user@$HostAddress" $command 2>&1 | ForEach-Object { "$_" }
     return ($out -join "`n")
 }
 function Check([string]$name, [bool]$ok, [string]$detail = '') {
@@ -33,13 +33,14 @@ if (-not $NoBuild) {
     if ($LASTEXITCODE -ne 0) { throw 'QNX test build failed' }
 }
 $qnx = Join-Path $Root $(if ($Arch -eq 'x86_64') { '.build\qnx' } else { ".build\qnx-$Arch" })
+Remote 'root' "for p in memgov-guard memgov media-indexer ota-update; do slay -s TERM `$p >/dev/null 2>&1; done; sleep 1; rm -f /dev/shmem/memgov.state" | Out-Null
 $ErrorActionPreference = 'Continue'
 & scp @Ssh (Join-Path $qnx 'memgov') (Join-Path $qnx 'memgovctl') (Join-Path $qnx 'memgov-guard') (Join-Path $qnx 'memgov_policy_test') (Join-Path $Root 'config\memgov-cockpit.conf') "root@${HostAddress}:$Dir/" 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not install fresh policy test binaries' }
 & scp @Ssh (Join-Path $qnx 'mem-hog') "qnxuser@${HostAddress}:memgov-demo/media-indexer" 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not install the test workload' }
 $ErrorActionPreference = 'Stop'
-Remote 'root' "chmod 755 $Dir/memgov $Dir/memgovctl $Dir/memgov-guard $Dir/memgov_policy_test; for p in memgov-guard memgov media-indexer; do slay -s TERM `$p >/dev/null 2>&1; done; sleep 1; rm -f /dev/shmem/memgov.state" | Out-Null
+Remote 'root' "chmod 755 $Dir/memgov $Dir/memgovctl $Dir/memgov-guard $Dir/memgov_policy_test" | Out-Null
 Remote 'qnxuser' 'chmod 755 memgov-demo/media-indexer' | Out-Null
 
 Write-Host "`n== engine unit tests on the target"
