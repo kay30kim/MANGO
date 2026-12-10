@@ -71,9 +71,9 @@ Legend: TODO / IN_PROGRESS / DONE. Record commit SHA and validation output when 
 | 1 | Hygiene (path scrub, script fixes), Makefile, host test coverage | DONE | see git log | host C/C++ tests pass (policy, rules, agent, platform, 3 C++); cargo 87 pass; python 151 pass; 0 leaked paths in files and zips |
 | 2 | QNX C hardening (memgov, policy, guard, ctl, agent, supervisor) | DONE | c11f59a, e3813bc | host C/C++ all pass; QNX x86_64 16/16 and aarch64le 16/16 `-Werror` pass; **live 48/48 PASS on bare-metal `qnx-amd.local`** |
 | 3 | Solver fixes, ladder order, advisor-ml, forecast-bench, UI fixes | DONE | 3acafce | Rust HiGHS 91/91 & microlp 91/91 pass; `verify` 100% pass; `bench` MILP<=grid all 8 cases; `forecast-bench` MAE -5.7% (334 VM windows) & -9.0% (461 bare-metal windows), bias -24% to -29% |
-| 4 | Target validation (bare metal), 55/55 checks, learning evidence, screenshots | DONE | see git log | **55/55 PASS** on bare-metal `qnx-amd.local`; `cockpit` + Adaptive ML `fallback-drill` PASS (0 lost, 0 late); learning Modes E (0.20–0.24 ms), F (2.76–3.25 s), standalone Hedge planner, and `ai-replay` (`io-usb-otg` static-safety rejection) archived under `docs/sessions/learning/`; fresh bare-metal Studio screenshots verified |
-| 5 | Docs cleanup, demo script, Devpost text | DONE | see git log | Unified 4-layer story across README, architecture, test-audit, research, platform, experiments, advisor README, session READMEs; regenerated `report.md`, `bench.md`, `plms-rlimits.txt`; rewrote `demo-script.md` (2:45) and `submission.md` |
-| 6 | Final verification and handoff | IN_PROGRESS | | |
+| 4 | Target validation (bare metal), 55/55 checks, learning evidence, screenshots | DONE | 7f36f7a | **55/55 PASS** on bare-metal `qnx-amd.local`; `cockpit` + Adaptive ML `fallback-drill` PASS (0 lost, 0 late); learning Modes E (0.20–0.24 ms), F (2.76–3.25 s), standalone Hedge planner, and `ai-replay` (`io-usb-otg` static-safety rejection) archived under `docs/sessions/learning/`; fresh bare-metal Studio screenshots verified |
+| 5 | Docs cleanup, demo script, Devpost text | DONE | b3488bc | Unified 4-layer story across README, architecture, test-audit, research, platform, experiments, advisor README, session READMEs; regenerated `report.md`, `bench.md`, `plms-rlimits.txt`; rewrote `demo-script.md` (2:45) and `submission.md` |
+| 6 | Final verification and handoff | DONE | see git log | QNX `x86_64` & `aarch64le` (`-Werror`), Host C/C++ 7/7 suites, Rust HiGHS 91/91 & `microlp` 91/91, Python 151/151, `memgov-studio verify` 100%, `multi-benchmark/verify.py` 4/4 ZIPs, `BROKEN_LINKS=0`, `FORBIDDEN_LICENSE_FILES=0`, `LEAKS_INCL_ZIPS=0`, clean git tree |
 
 ### Phase 1 checklist
 - [x] Scrub the author's absolute Windows session paths from 6 JSON files and 3 ZIPs under `docs/sessions/`
@@ -110,7 +110,7 @@ Legend: TODO / IN_PROGRESS / DONE. Record commit SHA and validation output when 
 - [x] Doc contradictions (test-audit, architecture, research, platform, experiments, advisor README, session READMEs)
 - [x] README unified story + `forecast-bench` + `Makefile` instructions
 - [x] `demo-script.md` rewritten, `submission.md` rewritten
-- [ ] Final verification suite, hygiene scan, clean git status
+- [x] Final verification suite, hygiene scan, clean git status
 
 ## Open issues and deviations log
 
