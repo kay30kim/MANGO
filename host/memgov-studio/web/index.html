@@ -9,7 +9,8 @@
   color-scheme: light;
   --page: #f9f9f9; --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666;
   --grid: #e7e7e7; --axis: #c2c2c2; --ring: rgba(11,11,11,0.10);
-  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600; --other: #c2c2c2;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --series-5: #8e44ad; --series-6: #e84393; --series-7: #0097e6; --series-8: #6ab04c; --other: #c2c2c2;
   --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d; --wash: rgba(11,11,11,0.04);
 }
 @media (prefers-color-scheme: dark) {
@@ -17,7 +18,8 @@
     color-scheme: dark;
     --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
     --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
-    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --other: #5a5a5a; --wash: rgba(255,255,255,0.05);
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-5: #a55eea; --series-6: #fd79a8; --series-7: #45aaf2; --series-8: #7bed9f; --other: #5a5a5a; --wash: rgba(255,255,255,0.05);
   }
 }
 :root[data-theme="dark"] .viz-root {
@@ -44,6 +46,7 @@ button:hover:not(:disabled) { background: var(--wash); }
 button:disabled, select:disabled, input:disabled { opacity: 0.45; cursor: default; }
 button.on { box-shadow: 0 0 0 1.5px var(--series-1); }
 button.fault { font-size: 12px; padding: 4px 9px; }
+button.fault.danger { box-shadow: 0 0 0 1px var(--critical); color: var(--critical); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 12px; }
 .tile, .card { background: var(--surface-1); border-radius: 12px; box-shadow: 0 0 0 1px var(--ring); }
 .tile { padding: 12px 14px; }
@@ -136,13 +139,13 @@ tr.chosen td { background: var(--wash); }
       <div class="chart lanes" id="chart-lanes"><canvas></canvas><div class="tip"></div></div>
       <div class="controls">
         <span class="sub">Inject a fault:</span>
-        <button class="fault" data-fault="advisor-hang" title="the demo advisor process stops answering">Hang mock</button>
+        <button class="fault" data-fault="advisor-hang" title="the top-rung advisor process stops answering">Hang advisor</button>
         <button class="fault" data-fault="solver-hang" title="the solver thread never returns">Hang solver</button>
         <button class="fault" data-fault="studio-hang 10" title="the studio's controller and lease heartbeat stop for 10 s">Hang studio 10 s</button>
-        <button class="fault" data-fault="memgov-hang" title="SIGSTOP memgov on the target; memgov-guard must recover">Hang memgov</button>
-        <button class="fault" data-fault="memgov-kill" title="SIGKILL memgov on the target">Kill memgov</button>
+        <button class="fault danger" data-fault="memgov-hang" title="SIGSTOP memgov on the target; memgov-guard must recover">Hang memgov</button>
+        <button class="fault danger" data-fault="memgov-kill" title="SIGKILL memgov on the target">Kill memgov</button>
         <button class="fault" data-fault="clear">Clear faults</button>
-        <button id="adv-btn" class="fault" title="Local grid heuristic for demonstrations; no AI API calls">Mock (demo): off</button>
+        <button id="adv-btn" class="fault" title="Built-in online Hedge forecaster + per-program signatures (runs locally, zero API calls)">Adaptive ML: off</button>
         <span id="fault-msg" class="sub"></span>
       </div>
       <div class="controls">
@@ -196,6 +199,11 @@ tr.chosen td { background: var(--wash); }
     </div>
   </div>
 
+  <div class="card" id="learn-card" hidden style="margin-bottom:12px">
+    <div class="card-head"><h2>Learned rules &amp; verified reclaim</h2><span class="sub" id="learn-sub">shadow-verified rules and kernel-verified cooperative reclaim</span></div>
+    <div class="scroll short"><table><thead><tr><th>Time</th><th>Kind</th><th>Detail</th></tr></thead><tbody id="learn-events"></tbody></table></div>
+  </div>
+
   <div class="card" style="margin-bottom:12px">
     <div class="card-head"><h2>Processes</h2><span class="sub">table view of the charts; exact bytes on hover</span></div>
     <div class="scroll"><table><thead><tr><th>Process</th><th>PID</th><th>Class</th><th class="num">Private</th><th class="num">Cap</th><th>Cap by</th><th class="num">Tier</th><th>State</th><th></th></tr></thead><tbody id="procs"></tbody></table></div>
@@ -209,27 +217,42 @@ const MIB = 1048576;
 const fresh = () => ({
   t0: null, samples: [], decisions: [], optimizer: null, colors: new Map(), order: [], cluster: [], clusterLast: null,
   decisionCount: 0, rejected: 0, lastLatency: [], events: [], marks: [], lanes: [], memgovFallbacks: 0, lastFallback: null, guard: null, linkDown: null,
+  learnEvents: [], creditedBytes: 0, grantsCount: 0, rulesVersion: 0, rulesCount: 0, htmlCache: {},
 });
 const state = Object.assign({ next: 0, status: {}, start: null, scenario: null, battery: null }, fresh());
+const setHtml = (id, html) => { if (state.htmlCache[id] !== html) { state.htmlCache[id] = html; $(id).innerHTML = html; } };
 const css = (v) => getComputedStyle($("root")).getPropertyValue(v).trim();
 const fmtMiB = (b) => b == null ? "-" : (b / MIB >= 100 ? (b / MIB).toFixed(0) : (b / MIB).toFixed(1)) + " MiB";
 const secs = (t) => state.t0 == null ? 0 : (t - state.t0) / 1e9;
 const fmtT = (t) => { if (!t) return "-"; const s = secs(t); return (s < 0 ? "-" : "") + Math.floor(Math.abs(s) / 60) + ":" + String(Math.floor(Math.abs(s) % 60)).padStart(2, "0"); };
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function advisorLabel() {
+  const ctl = state.status.control || {};
+  const spec = ctl.advisor_spec || "";
+  const lbl = (ctl.advisor || "").toLowerCase();
+  const expl = (state.optimizer?.stats?.explanation || "").toLowerCase();
+  if (spec === "ml" || lbl.includes("adaptive ml") || expl.includes("adaptive ml")) return "Adaptive ML";
+  if (spec === "mock" || lbl.includes("mock") || expl.includes("mock advisor")) return "Mock (demo)";
+  if (ctl.advisor) return "External AI";
+  return "Adaptive ML";
+}
 const LEVELS = [
-  { key: "advisor", label: "Mock (demo)", color: "--series-1" },
+  { key: "advisor", label: "Adaptive ML", color: "--series-1" },
   { key: "solver", label: "Solver (MILP)", color: "--series-3" },
   { key: "rules", label: "memgov rules", color: "--warning" },
   { key: "plain", label: "plain QNX", color: "--critical" },
 ];
-const levelOf = (k) => LEVELS.find((l) => l.key === k) || LEVELS[2];
+const levelOf = (k) => {
+  const base = LEVELS.find((l) => l.key === k) || LEVELS[2];
+  return base.key === "advisor" ? { ...base, label: advisorLabel() } : base;
+};
 
-// One color per process, in fixed order of first appearance; a fifth or later one folds into "other".
+// One color per process (up to 8 distinct series), in fixed order of first appearance; later ones fold into "other".
 function colorOf(name) {
   if (!state.colors.has(name)) {
     const slot = state.order.length;
     state.order.push(name);
-    state.colors.set(name, slot < 4 ? "--series-" + (slot + 1) : null);
+    state.colors.set(name, slot < 8 ? "--series-" + (slot + 1) : null);
   }
   return state.colors.get(name);
 }
@@ -254,7 +277,8 @@ function ingest(rec) {
   if (rec.t_ns && state.t0 == null) state.t0 = rec.t_ns;
   const plat = rec.type === "hello" ? rec.platform : rec.type === "event" && rec.kind === "platform" ? rec.platform : null;
   if (plat && plat.detected) {
-    $("plat").textContent = plat.detected;
+    const brand = (plat.evidence?.cpuid?.brand || "").replace(/\s+with\s+.*$/i, "").replace(/\(R\)|\(TM\)/gi, "").trim();
+    $("plat").textContent = brand ? `${plat.detected} (${brand})` : plat.detected;
     $("plat-pill").title = (plat.reasons || []).join("; ") || $("plat-pill").title;
   }
   switch (rec.type) {
@@ -304,6 +328,18 @@ function ingest(rec) {
         lane(rec.t_ns, "rules");
       }
       if (rec.kind === "stale_limits_cleared") event(rec.t_ns, "stale limits", `cleared ${rec.cleared} of ${rec.found} limits left by a dead memgov`);
+      if (["ruleset_loaded", "rule_would_fire", "rule_fired", "rule_demoted", "grant", "reclaim_ack", "proactive_reclaim"].includes(rec.kind)) {
+        if (rec.kind === "ruleset_loaded") { state.rulesVersion = rec.version || 0; state.rulesCount = rec.rules || 0; }
+        if (rec.kind === "grant") state.grantsCount++;
+        if (rec.kind === "reclaim_ack" || rec.kind === "proactive_reclaim") state.creditedBytes += rec.credited || 0;
+        const det = rec.kind === "ruleset_loaded" ? `v${rec.version} (${rec.rules} rules, source ${rec.source || "?"})` :
+          rec.kind === "rule_fired" || rec.kind === "rule_would_fire" ? `${rec.rule} (${rec.mode}) -> ${rec.action || ""} ${rec.bytes ? fmtMiB(rec.bytes) : ""}` :
+          rec.kind === "rule_demoted" ? `${rec.rule}: ${rec.reason || ""}` :
+          rec.kind === "grant" ? `${rec.name || "pid " + rec.pid}: granted ${fmtMiB(rec.granted)} of ${fmtMiB(rec.want)} (${rec.ms || 0} ms)` :
+          `${rec.name || rec.source || ""}: credited ${fmtMiB(rec.credited)} of ${fmtMiB(rec.asked)} (${rec.ms || 0} ms)`;
+        state.learnEvents.push({ t: rec.t_ns, kind: rec.kind, detail: det });
+        if (state.learnEvents.length > 40) state.learnEvents.shift();
+      }
       if (rec.kind === "report" && (rec.subscriber === "cluster" || rec.name === "cluster") && rec.items) {
         const it = rec.items;
         const prev = state.clusterLast;
@@ -411,9 +447,9 @@ function drawSystem() {
   const total = s[s.length - 1].total, yMax = total;
   const x0 = s[0].t_ns, x1 = s[s.length - 1].t_ns;
   axes(c, x0, x1, yMax, (v) => (v / MIB).toFixed(0));
-  const names = state.order.slice(0, 4);
+  const names = state.order.slice(0, 8);
   const layers = [{ key: "system", color: "--other", label: "system & kernel" }].concat(names.map((n) => ({ key: n, color: colorOf(n), label: n })));
-  if (state.order.length > 4) layers.push({ key: "__more", color: "--other", label: "other managed" });
+  if (state.order.length > 8) layers.push({ key: "__more", color: "--other", label: "other managed" });
   const stackAt = (smp) => {
     const used = smp.total - smp.free, vals = {};
     let sum = 0;
@@ -467,7 +503,7 @@ function drawProcs() {
   const el = $("chart-proc"), s = windowed();
   const c = setup(el);
   if (!s.length) return;
-  const names = state.order.slice(0, 4);
+  const names = state.order.slice(0, 8);
   let maxV = 32 * MIB;
   for (const smp of s) for (const p of smp.procs) if (names.includes(p.name)) { maxV = Math.max(maxV, p.private, Math.min(p.cap || 0, p.private * 3)); }
   const yMax = niceMax(maxV / MIB) * MIB;
@@ -510,9 +546,10 @@ function drawLanes() {
   const laneH = (h - pad.t - pad.b) / LEVELS.length;
   g.font = "11px system-ui, -apple-system, Segoe UI, sans-serif"; g.textBaseline = "middle"; g.textAlign = "right";
   LEVELS.forEach((L, i) => {
+    const lbl = L.key === "advisor" ? advisorLabel() : L.label;
     const y = pad.t + laneH * i;
     g.fillStyle = css("--wash"); g.fillRect(pad.l, y + 2, c.w - pad.l - pad.r, laneH - 4);
-    g.fillStyle = css("--text-secondary"); g.fillText(L.label, pad.l - 8, y + laneH / 2);
+    g.fillStyle = css("--text-secondary"); g.fillText(lbl, pad.l - 8, y + laneH / 2);
   });
   const segs = state.lanes;
   for (let i = 0; i < segs.length; i++) {
@@ -606,9 +643,10 @@ function tiles() {
   const live = st.mode === "live";
   document.querySelectorAll("button.fault[data-fault]").forEach((b) => { b.disabled = !live || (b.dataset.fault === "advisor-hang" && !ctl.advisor); });
   $("adv-btn").disabled = !live;
-  $("adv-btn").textContent = "Mock (demo): " + (ctl.advisor ? "on" : "off");
+  $("adv-btn").textContent = (ctl.advisor ? advisorLabel() : "Adaptive ML") + ": " + (ctl.advisor ? "on" : "off");
   $("adv-btn").classList.toggle("on", !!ctl.advisor);
   const ai = ctl.external_advisor || {};
+  if (ai.status && ai.status !== "paused" && ai.status !== "error") state.aiError = "";
   $("ai-once-btn").disabled = !live || !st.optimizer || !ai.configured || !!ctl.scenario_running || !!ai.pending || !!ai.busy || !!ai.guarding_applied_plan || ["received", "validated", "sent"].includes(ai.status);
   $("ai-once-btn").title = ctl.scenario_running ? "Finish the scenario before asking AI for manually started apps" : !st.optimizer ? "Turn Planning on before asking AI" : !ai.configured ? "Launch with an external AI adapter to enable requests" : ai.guarding_applied_plan ? "Cancel the active AI trial before asking again; its policy will be released" : "Send one paid AI request; no automatic repeat or retry";
   $("ai-cancel-btn").disabled = !live || !ai.configured || (!ai.pending && !ai.busy && !ai.guarding_applied_plan && !["received", "validated", "sent"].includes(ai.status));
@@ -665,8 +703,8 @@ function ladderPanel() {
   const ai = ctl.external_advisor || {};
   rows.push(row({ ...LEVELS[0], label: "External AI" }, ai.status === "confirmed" ? ICON.ok : ai.busy ? ICON.warn : ICON.idle, ai.configured ? ai.status || "paused" : "not configured",
     ai.configured ? esc(ai.detail || "Ask AI once sends one request; solver remains active") : "External AI requires an adapter; no API requests are sent"));
-  if (ctl.advisor) rows.push(row({ ...LEVELS[0], label: "Mock (demo)" }, eff === "advisor" ? ICON.ok : ctl.advisor_hang ? ICON.bad : ICON.warn, eff === "advisor" ? "in control" : ctl.advisor_hang ? "hung (fault)" : "standby",
-    esc(ctl.advisor) + (last?.stats?.explanation ? `<br>${esc(last.stats.explanation)}` : "") + (last?.stats?.solver_check?.overruled === false ? " <span class='tag'>checked by the solver</span>" : "")));
+  if (ctl.advisor || eff === "advisor") rows.push(row({ ...LEVELS[0], label: advisorLabel() }, eff === "advisor" ? ICON.ok : ctl.advisor_hang ? ICON.bad : ICON.warn, eff === "advisor" ? "in control" : ctl.advisor_hang ? "hung (fault)" : "standby",
+    esc(ctl.advisor || advisorLabel()) + (last?.stats?.explanation ? `<br>${esc(last.stats.explanation)}` : "") + (last?.stats?.solver_check?.overruled === false ? " <span class='tag'>checked by the solver</span>" : "")));
   // Solver
   const solverState = eff === "solver" ? "in control" : eff === "advisor" ? "checking the advisor" : faults.solver_hang ? "hung (fault)" : faults.solver_error ? "failing (fault)" : ladder.active === "rules" ? "failed, probing" : "standby";
   rows.push(row(LEVELS[1], eff === "solver" || eff === "advisor" ? ICON.ok : faults.solver_hang || faults.solver_error ? ICON.bad : ICON.warn, solverState,
@@ -677,12 +715,20 @@ function ladderPanel() {
   // plain QNX
   rows.push(row(LEVELS[3], eff === "plain" ? ICON.bad : ICON.idle, eff === "plain" ? (live && !st.connected ? "memgov unreachable" : "active") : "standby",
     g ? `memgov-guard: ${esc(g.state)}, ${g.restarts} restart(s); ${esc(g.last_reason || "")}${g.last_cleared != null ? `, cleared ${g.last_cleared} limits in ${g.last_recovery_ms} ms` : ""}` : "memgov-guard clears every limit and restarts memgov if it dies or hangs"));
-  $("ladder").innerHTML = rows.join("");
+  setHtml("ladder", rows.join(""));
   const probe = ladder.next_probe_s != null ? ` next probe of the level above in ${ladder.next_probe_s.toFixed(0)} s.` : "";
   const hang = faults.studio_hang_s ? ` Studio hang: ${faults.studio_hang_s.toFixed(0)} s left.` : "";
   $("fault-msg").textContent = (probe + hang).trim();
   const ev = state.events.slice(-30).reverse().map((e) => `<tr><td class="num">${fmtT(e.t)}</td><td><span class="tag">${esc(e.kind)}</span></td><td class="why">${esc(e.detail)}</td></tr>`);
-  $("events").innerHTML = ev.join("") || '<tr><td colspan="3" class="empty">No control events yet.</td></tr>';
+  setHtml("events", ev.join("") || '<tr><td colspan="3" class="empty">No control events yet.</td></tr>');
+}
+function learnPanel() {
+  const has = state.learnEvents.length > 0;
+  $("learn-card").hidden = !has;
+  if (!has) return;
+  $("learn-sub").textContent = `ruleset v${state.rulesVersion} (${state.rulesCount} rules) · ${state.grantsCount} grant(s) · ${fmtMiB(state.creditedBytes)} kernel-verified reclaim`;
+  const rows = state.learnEvents.slice(-20).reverse().map((e) => `<tr><td class="num">${fmtT(e.t)}</td><td><span class="tag">${esc(e.kind)}</span></td><td class="why">${esc(e.detail)}</td></tr>`).join("");
+  setHtml("learn-events", rows);
 }
 function decisionsTable() {
   const rows = state.decisions.slice(-120).reverse().map((d) => {
@@ -695,20 +741,20 @@ function decisionsTable() {
       `<td>${esc(d.name || d.class || (d.pid ? d.pid : ""))}</td><td class="num">${change}</td><td class="why">${esc(d.reason)}${d.error ? ` <span class="err">${esc(d.error)}</span>` : ""}</td>` +
       `<td class="num">${d.latency_ns != null && d.trigger !== "request" ? (d.latency_ns / 1000).toFixed(0) + " us" : ""}</td></tr>`;
   });
-  $("decisions").innerHTML = rows.join("") || '<tr><td colspan="7" class="empty">No decisions yet.</td></tr>';
+  setHtml("decisions", rows.join("") || '<tr><td colspan="7" class="empty">No decisions yet.</td></tr>');
 }
 function procsTable() {
   const s = state.samples[state.samples.length - 1];
   if (!s) return;
   const list = s.procs.slice().sort((a, b) => (managed(b) - managed(a)) || b.private - a.private);
-  $("procs").innerHTML = list.map((p) => {
+  setHtml("procs", list.map((p) => {
     const color = managed(p) ? colorOf(p.name) : null;
     const flags = [p.leak ? "leak" : "", p.cap ? (s.dry_run ? "would cap (dry-run)" : "capped") : "", p.protected ? "protected" : ""].filter(Boolean).map((f) => `<span class="tag">${f}</span>`).join(" ");
     const action = state.status.mode === "live" && managed(p) && p.class !== "critical" ? `<button data-pid="${p.pid}" data-cap="${p.private + MIB}" class="freeze" title="set-proc ${p.pid} cap=current+1MiB">Freeze</button>` : "";
     return `<tr><td>${color ? `<i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:var(${color})"></i> ` : ""}${esc(p.name)}</td><td class="num">${p.pid}</td><td>${esc(p.protected ? "protected" : p.class)}</td>` +
       `<td class="num" title="${p.private.toLocaleString()} bytes">${fmtMiB(p.private)}</td><td class="num" title="${p.cap ? p.cap.toLocaleString() + " bytes" : ""}">${p.cap ? fmtMiB(p.cap) : "-"}</td>` +
       `<td>${p.cap ? esc(p.cap_reason || "") : ""}</td><td class="num">${p.tier ? (p.tier / 10).toFixed(1) + "%" : "-"}</td><td>${flags}</td><td>${action}</td></tr>`;
-  }).join("");
+  }).join(""));
 }
 const planText = (pl, models) => {
   if (!pl) return "-";
@@ -731,9 +777,9 @@ function optimizerPanel() {
   ];
   if (grid) rows.push({ name: "Grid search (heuristic)", plan: grid.best, res: grid.predicted, chosen: false, time: grid.elapsed_us + " us" });
   if (chosen.startsWith("milp")) rows.push({ name: "MILP solver", plan: o.best, res: p.best, chosen: true, time: milp?.solve_ms + " ms" });
-  if (chosen === "advisor") rows.push({ name: "Mock (demo grid)", plan: o.best, res: p.best, chosen: true, time: st.advisor_ms + " ms" });
+  if (chosen === "advisor") rows.push({ name: advisorLabel(), plan: o.best, res: p.best, chosen: true, time: st.advisor_ms + " ms" });
   if (chosen === "advisor-external") rows.push({ name: "External AI proposal (forecast)", plan: o.best, res: p.best, chosen: true, time: st.advisor_ms.toFixed(1) + " ms" });
-  if (chosen.startsWith("milp") && st.advisor) rows.push({ name: "Mock (overruled)", plan: st.advisor.plan, res: { cost: st.advisor.check.advisor_cost }, chosen: false });
+  if (chosen.startsWith("milp") && st.advisor) rows.push({ name: `${advisorLabel()} (overruled)`, plan: st.advisor.plan, res: { cost: st.advisor.check.advisor_cost }, chosen: false });
   const tbl = rows.map((r) => `<tr class="${r.chosen ? "chosen" : ""}"><td>${r.chosen ? "<b>" + esc(r.name) + "</b>" : esc(r.name)}${r.chosen ? ' <span class="tag">chosen</span>' : ""}</td>` +
     `<td class="num">${r.plan ? r.plan.tier_normal + "/" + r.plan.tier_background : "-"}</td><td>${planText(r.plan, o.models)}</td>` +
     `<td class="num">${r.res?.min_free != null ? fmtMiB(r.res.min_free) : "-"}</td><td class="num">${r.res?.cost ?? "-"}</td><td class="num">${r.time || ""}</td></tr>`).join("");
@@ -767,11 +813,18 @@ function scenarioPanel() {
 function showScenarioDesc() {
   const b = state.battery; if (!b) return;
   const s = b.scenarios.find((x) => x.name === $("sc-select").value);
+  if (s) {
+    const modeNames = Array.isArray(s.modes) && s.modes.length ? s.modes : (s.variants && Object.keys(s.variants).length ? Object.keys(s.variants) : ["managed", "rules", "baseline"]);
+    const modeLabels = { managed: "managed", rules: "memgov rules only", baseline: "baseline (dry-run)" };
+    const cur = $("sc-mode").value;
+    $("sc-mode").innerHTML = modeNames.map((m) => `<option value="${esc(m)}">${esc(modeLabels[m] || m)}</option>`).join("");
+    if (modeNames.includes(cur)) $("sc-mode").value = cur;
+  }
   $("sc-desc").textContent = s ? `${s.description} (${s.seconds} s${s.faults ? ", faults: " + s.faults.map((f) => f.at_s + " s " + f.fault).join(", ") : ""})` : "";
 }
 function render() {
   if (render.paused) { tiles(); return; }
-  tiles(); drawSystem(); drawProcs(); drawLanes(); drawCluster(); ladderPanel(); decisionsTable(); procsTable(); optimizerPanel(); scenarioPanel();
+  tiles(); drawSystem(); drawProcs(); drawLanes(); drawCluster(); ladderPanel(); learnPanel(); decisionsTable(); procsTable(); optimizerPanel(); scenarioPanel();
 }
 
 async function post(path, body) {
@@ -798,14 +851,14 @@ document.querySelectorAll("button.fault[data-fault]").forEach((b) => b.addEventL
   const j = await post("/api/fault", b.dataset.fault);
   $("fault-msg").textContent = j.ok ? j.message : "not done: " + j.error;
 }));
-$("adv-btn").addEventListener("click", () => post("/api/advisor", state.status.control?.advisor ? "off" : "mock"));
+$("adv-btn").addEventListener("click", () => post("/api/advisor", state.status.control?.advisor ? "off" : "ml"));
 $("ai-once-btn").addEventListener("click", async () => {
   state.aiError = "";
   const result = await post("/api/advisor", "once");
   if (!result.ok) state.aiError = result.error || "AI request rejected";
   tiles();
 });
-$("ai-cancel-btn").addEventListener("click", () => post("/api/advisor", "off"));
+$("ai-cancel-btn").addEventListener("click", () => { state.aiError = ""; post("/api/advisor", "off"); });
 $("opt-btn").addEventListener("click", () => post("/api/optimizer", state.status.optimizer ? "off" : "on"));
 $("sc-select").addEventListener("change", showScenarioDesc);
 $("sc-run").addEventListener("click", async () => {
@@ -813,16 +866,26 @@ $("sc-run").addEventListener("click", async () => {
   $("sc-msg").textContent = j.ok ? "starting (memgov restarts first)..." : "not started: " + j.error;
 });
 $("bench-run").addEventListener("click", async () => {
+  const btn = $("bench-run");
+  btn.disabled = true;
   $("bench").innerHTML = '<tr><td colspan="7" class="empty">Running...</td></tr>';
-  const r = await (await fetch("/api/bench")).json();
-  $("bench").innerHTML = r.map((c) => c.rows.map((row, i) => {
-    const best = Math.min(...c.rows.filter((x) => x.cost != null).map((x) => x.cost));
-    const time = row.including_grid_us ?? row.time_us;
-    return `<tr class="${row.cost === best && i > 0 ? "chosen" : ""}"><td>${i ? "" : `<b>${esc(c.case)}</b><div class="why">${esc(c.what)}</div>`}</td><td>${esc(row.planner)}</td>` +
-      `<td class="num">${row.cost ?? esc(row.error)}</td><td class="num">${row.min_free_mib != null ? row.min_free_mib + " MiB" : ""}</td>` +
-      `<td>${row.keeps_reserve == null ? "" : row.keeps_reserve ? '<span class="status">' + ICON.ok + 'kept</span>' : '<span class="status">' + ICON.warn + 'short</span>'}</td>` +
-      `<td class="num">${row.caps ?? ""}</td><td class="num">${!time ? "-" : time < 1000 ? time + " us" : (time / 1000).toFixed(1) + " ms"}</td></tr>`;
-  }).join("")).join("");
+  try {
+    const resp = await fetch("/api/bench");
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const r = await resp.json();
+    $("bench").innerHTML = r.map((c) => c.rows.map((row, i) => {
+      const best = Math.min(...c.rows.filter((x) => x.cost != null).map((x) => x.cost));
+      const time = row.including_grid_us ?? row.time_us;
+      return `<tr class="${row.cost === best && i > 0 ? "chosen" : ""}"><td>${i ? "" : `<b>${esc(c.case)}</b><div class="why">${esc(c.what)}</div>`}</td><td>${esc(row.planner)}</td>` +
+        `<td class="num">${row.cost ?? esc(row.error)}</td><td class="num">${row.min_free_mib != null ? row.min_free_mib + " MiB" : ""}</td>` +
+        `<td>${row.keeps_reserve == null ? "" : row.keeps_reserve ? '<span class="status">' + ICON.ok + 'kept</span>' : '<span class="status">' + ICON.warn + 'short</span>'}</td>` +
+        `<td class="num">${row.caps ?? ""}</td><td class="num">${!time ? "-" : time < 1000 ? time + " us" : (time / 1000).toFixed(1) + " ms"}</td></tr>`;
+    }).join("")).join("");
+  } catch (e) {
+    $("bench").innerHTML = `<tr><td colspan="7" class="err">Bench failed: ${esc(e.message || e)}</td></tr>`;
+  } finally {
+    btn.disabled = false;
+  }
 });
 $("theme-btn").addEventListener("click", () => {
   const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");

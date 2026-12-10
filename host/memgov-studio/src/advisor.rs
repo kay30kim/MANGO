@@ -20,6 +20,7 @@ use std::thread;
 use std::time::Duration;
 
 pub struct Advisor {
+    pub spec: String,
     pub command: Vec<String>,
     pub label: String,
     child: Option<Child>,
@@ -31,17 +32,19 @@ pub struct Advisor {
 
 impl Advisor {
     pub fn from_command(command: Vec<String>) -> Advisor {
-        Advisor { command, label: "external AI advisor (manual requests)".into(), child: None, stdin: None, rx: None, hang: false }
+        Advisor { spec: "external".into(), command, label: "external AI advisor (manual requests)".into(), child: None, stdin: None, rx: None, hang: false }
     }
-    /// `spec` is "mock" (the built-in stand-in) or a command line.
+    /// `spec` is "ml" (built-in adaptive Hedge forecaster), "mock" (grid stand-in), or a command line.
     pub fn new(spec: &str) -> Advisor {
-        let (command, label) = if spec == "mock" {
-            let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "memgov-studio".into());
-            (vec![exe, "advisor-mock".into()], "mock advisor (grid heuristic standing in for the AI model)".to_string())
+        let exe = || std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "memgov-studio".into());
+        let (command, label) = if spec == "ml" {
+            (vec![exe(), "advisor-ml".into()], "Adaptive ML advisor (online Hedge forecaster + per-program signatures)".to_string())
+        } else if spec == "mock" {
+            (vec![exe(), "advisor-mock".into()], "mock advisor (grid heuristic standing in for the AI model)".to_string())
         } else {
             (spec.split_whitespace().map(str::to_string).collect(), format!("external advisor: {spec}"))
         };
-        Advisor { command, label, child: None, stdin: None, rx: None, hang: false }
+        Advisor { spec: spec.to_string(), command, label, child: None, stdin: None, rx: None, hang: false }
     }
 
     fn spawn(&mut self) -> Result<(), String> {

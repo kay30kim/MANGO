@@ -24,6 +24,7 @@
 
 mod advisor;
 mod manual_advisor;
+mod ml_advisor;
 mod capacity;
 mod elastic;
 mod bench;
@@ -144,6 +145,7 @@ impl Shared {
         json!({
             "ladder": c.ladder.to_json(now),
             "advisor": c.advisor.as_ref().map(|a| a.label.clone()),
+            "advisor_spec": c.advisor.as_ref().map(|a| a.spec.clone()),
             "advisor_hang": c.advisor.as_ref().map(|a| a.hang).unwrap_or(false),
             "external_advisor": self.manual_advisor.lock().unwrap().to_json(self.args.advisor_command.is_some()),
             "faults": {"solver_hang": self.faults.solver_hang.load(Ordering::Relaxed), "solver_error": self.faults.solver_error.load(Ordering::Relaxed),
@@ -198,7 +200,7 @@ pub struct Args {
 fn usage() -> ! {
     eprintln!("SSH options: --identity <path> --known-hosts <path>\nExternal AI (paused until Ask AI once): --advisor-command <JSON argv array> --advisor-deadline-ms 30000");
     eprintln!(
-        "usage:\n  memgov-studio live --host <ip> [--user root] [--port 22] [--target-profile qemu|bare-metal] [--ctl <path>] [--record <name>] [--sessions <dir>]\n                     [--no-optimizer] [--dry-run] [--interval <s>] [--reserve-mib <n>] [--advisor mock|<cmd>]\n                     [--advisor-deadline-ms <n>] [--solver-deadline-ms <n>] [--retry-s <s>] [--http <addr>] [--duration <s>] [--open]\n  memgov-studio battery --host <ip> [--only a,b] [--modes managed,baseline] [--repeat 1..100] [--seconds <s>] [--battery <file>] [--open]\n  memgov-studio replay <session> [--speed <x>] [--optimizer] [--http <addr>] [--open]\n  memgov-studio optimize <session> [--every <s>]\n  memgov-studio bench [--json]\n  memgov-studio plms <memgov.conf> [--session <dir>]\n  memgov-studio report <session>... [--json]\n  memgov-studio verify <scenario-session>... [--json]\n  memgov-studio capacity <sweep-dir>... [--scenario ram-contract] [--reference static] [--target adaptive] [--json]\n  memgov-studio advisor-mock"
+        "usage:\n  memgov-studio live --host <ip> [--user root] [--port 22] [--target-profile qemu|bare-metal] [--ctl <path>] [--record <name>] [--sessions <dir>]\n                     [--no-optimizer] [--dry-run] [--interval <s>] [--reserve-mib <n>] [--advisor ml|mock|<cmd>]\n                     [--advisor-deadline-ms <n>] [--solver-deadline-ms <n>] [--retry-s <s>] [--http <addr>] [--duration <s>] [--open]\n  memgov-studio battery --host <ip> [--only a,b] [--modes managed,baseline] [--repeat 1..100] [--seconds <s>] [--battery <file>] [--open]\n  memgov-studio replay <session> [--speed <x>] [--optimizer] [--http <addr>] [--open]\n  memgov-studio optimize <session> [--every <s>]\n  memgov-studio bench [--json]\n  memgov-studio forecast-bench <session>... [--json]\n  memgov-studio plms <memgov.conf> [--session <dir>]\n  memgov-studio report <session>... [--json]\n  memgov-studio verify <scenario-session>... [--json]\n  memgov-studio capacity <sweep-dir>... [--scenario ram-contract] [--reference static] [--target adaptive] [--json]\n  memgov-studio advisor-ml\n  memgov-studio advisor-mock"
     );
     std::process::exit(2)
 }
@@ -244,7 +246,7 @@ fn parse_args_from(raw: Vec<String>) -> Args {
         json: false,
         raw: raw.clone(),
     };
-    if matches!(a.cmd.as_str(), "report" | "verify" | "capacity" | "advisor-mock") {
+    if matches!(a.cmd.as_str(), "report" | "verify" | "capacity" | "advisor-mock" | "advisor-ml" | "forecast-bench") {
         return a; // report takes several session paths and --json; read from `raw`
     }
     let mut i = 2;
@@ -299,9 +301,9 @@ fn parse_args_from(raw: Vec<String>) -> Args {
     if a.cmd == "replay" {
         a.optimizer = explicit_optimizer;
     }
-    // External programs are always user-triggered. Legacy command strings are
-    // accepted for compatibility; JSON argv preserves spaces without a shell.
-    if let Some(spec) = a.advisor.as_ref().filter(|s| s.as_str() != "mock") {
+    // External programs are always user-triggered. Built-in advisors ("ml", "mock") run on the
+    // ladder. Legacy command strings are accepted for compatibility; JSON argv preserves spaces.
+    if let Some(spec) = a.advisor.as_ref().filter(|s| !matches!(s.as_str(), "mock" | "ml")) {
         if a.advisor_command.is_none() { a.advisor_command = Some(spec.split_whitespace().map(str::to_string).collect()); }
         a.advisor = None;
     }
@@ -560,27 +562,10 @@ fn cycle(shared: &Arc<Shared>, guards: &mut Guards, started: Instant) -> Option<
     let now_s = started.elapsed().as_secs_f64();
     let t0 = Instant::now();
 
-    // A probe of the level above, when one is due.
-    let probe = shared.ctl.lock().unwrap().ladder.probe_due(now_s);
+    // Run the active level FIRST so a timed-out recovery probe above never delays detecting a
+    // failure at the active rung (for example solver-hang during a fallback drill).
     let mut outcome = None;
-    if let Some(up) = probe {
-        let r = if up == Level::Advisor { run_advisor(shared, &obs) } else { run_solver(shared, &obs) };
-        let mut c = shared.ctl.lock().unwrap();
-        match r {
-            Ok(o) => {
-                let (from, to) = c.ladder.recover(now_s, up);
-                drop(c);
-                control_event(shared, "recovered", from, to, &format!("{} answered again", up.label()));
-                outcome = Some(o);
-            }
-            Err(e) => {
-                c.ladder.probe_failed(now_s, &e);
-                drop(c);
-                shared.host_record(json!({"type": "control", "t_ns": shared.t_ns(), "event": "probe_failed", "level": up.name(), "reason": e}));
-            }
-        }
-    }
-    // The active level.
+    let mut active_fell = false;
     while outcome.is_none() {
         let active = shared.ctl.lock().unwrap().ladder.active;
         let r = match active {
@@ -591,11 +576,33 @@ fn cycle(shared: &Arc<Shared>, guards: &mut Guards, started: Instant) -> Option<
         match r {
             Ok(o) => outcome = Some(o),
             Err(e) => {
+                active_fell = true;
                 let (from, to) = shared.ctl.lock().unwrap().ladder.fail(now_s, &e);
                 control_event(shared, "fallback", from, to, &e);
                 if to == Level::Rules && live && !dry {
                     // step back explicitly: memgov undoes our tiers and caps at once
                     let _ = shared.send_line(&format!("lease 0 holder={} mode={}", lease_holder(&shared.args), from.name()), false);
+                }
+            }
+        }
+    }
+    // Probe the level above when due, provided the active level did not just fall back this cycle.
+    if !active_fell {
+        let probe = shared.ctl.lock().unwrap().ladder.probe_due(now_s);
+        if let Some(up) = probe {
+            let r = if up == Level::Advisor { run_advisor(shared, &obs) } else { run_solver(shared, &obs) };
+            let mut c = shared.ctl.lock().unwrap();
+            match r {
+                Ok(o) => {
+                    let (from, to) = c.ladder.recover(now_s, up);
+                    drop(c);
+                    control_event(shared, "recovered", from, to, &format!("{} answered again", up.label()));
+                    outcome = Some(o);
+                }
+                Err(e) => {
+                    c.ladder.probe_failed(now_s, &e);
+                    drop(c);
+                    shared.host_record(json!({"type": "control", "t_ns": shared.t_ns(), "event": "probe_failed", "level": up.name(), "reason": e}));
                 }
             }
         }
@@ -688,12 +695,12 @@ fn new_shared(status: Status, a: Arc<Args>, battery: Value) -> Arc<Shared> {
     })
 }
 
-/// Turns the advisor slot on (`Some("mock")` or a command) or back to what the command line asked
-/// for (`None`). With `reset` the ladder restarts at its top.
+/// Turns the advisor slot on (`Some("ml")`, `Some("mock")`, or a command) or back to what the
+/// command line asked for (`None`). With `reset` the ladder restarts at its top.
 pub fn set_advisor(shared: &Arc<Shared>, spec: Option<&str>, reset: bool) {
     let mut c = shared.ctl.lock().unwrap();
     match spec.or(shared.args.advisor.as_deref()) {
-        Some(s) if c.advisor.is_none() => c.advisor = Some(Advisor::new(s)),
+        Some(s) if c.advisor.as_ref().map(|a| a.spec.as_str()) != Some(s) => c.advisor = Some(Advisor::new(s)),
         Some(_) => {}
         None => c.advisor = None,
     }
@@ -1056,6 +1063,23 @@ fn optimize_offline(a: Arc<Args>) {
     println!("{cycles} planning cycles");
 }
 
+fn parse_size_bytes(s: &str) -> Option<u64> {
+    let s = s.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let last = s.as_bytes()[s.len() - 1];
+    // Bare integers on `rule=...:budget=N` are MiB (matching memgov_policy.h).
+    let (num, mult) = match last {
+        b'b' | b'B' => (&s[..s.len() - 1], 1u64),
+        b'k' | b'K' => (&s[..s.len() - 1], 1024u64),
+        b'm' | b'M' => (&s[..s.len() - 1], 1024u64 * 1024),
+        b'g' | b'G' => (&s[..s.len() - 1], 1024u64 * 1024 * 1024),
+        _ => (s, 1024u64 * 1024),
+    };
+    num.parse::<u64>().ok().and_then(|v| v.checked_mul(mult))
+}
+
 /// Prints PLMS `rlimits` lines for every rule of a memgov config, with tiers from the config or
 /// from the last sample of a session (the tuned values).
 fn plms(a: &Args) {
@@ -1065,7 +1089,7 @@ fn plms(a: &Args) {
         std::process::exit(1)
     });
     let mut tiers = std::collections::HashMap::from([("normal".to_string(), 900u64), ("background".to_string(), 750u64)]);
-    let mut rules = Vec::new();
+    let mut rules: Vec<(String, String, bool, Option<u64>)> = Vec::new();
     for line in text.lines() {
         let line = line.split('#').next().unwrap_or("").trim();
         let Some((k, v)) = line.split_once('=') else { continue };
@@ -1073,7 +1097,16 @@ fn plms(a: &Args) {
             "rule" => {
                 let mut it = v.trim().split(':');
                 if let (Some(p), Some(c)) = (it.next(), it.next()) {
-                    rules.push((p.to_string(), c.to_string(), it.next() == Some("killable")));
+                    let mut killable = false;
+                    let mut budget: Option<u64> = None;
+                    for tok in it {
+                        if tok == "killable" {
+                            killable = true;
+                        } else if let Some(b) = tok.strip_prefix("budget=") {
+                            budget = parse_size_bytes(b);
+                        }
+                    }
+                    rules.push((p.to_string(), c.to_string(), killable, budget));
                 }
             }
             "tier.normal" => {
@@ -1087,27 +1120,41 @@ fn plms(a: &Args) {
     }
     let mut source = format!("{}", path.display());
     if let Some(dir) = &a.session {
-        if let Ok(lines) = session::read_stream(dir) {
-            if let Some(last) = lines.iter().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| v["type"] == "sample") {
-                for c in ["normal", "background"] {
-                    if let Some(t) = last["tiers"][c].as_u64() {
-                        tiers.insert(c.into(), t);
+        match session::read_stream(dir) {
+            Ok(lines) => {
+                if let Some(last) = lines.iter().rev().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|v| v["type"] == "sample") {
+                    for c in ["normal", "background"] {
+                        if let Some(t) = last["tiers"][c].as_u64() {
+                            tiers.insert(c.into(), t);
+                        }
                     }
+                    source = format!("{} with tiers tuned in {}", path.display(), dir.display());
+                } else {
+                    eprintln!("memgov-studio: warning: session {} contains no sample records; using config tiers", dir.display());
                 }
-                source = format!("{} with tiers tuned in {}", path.display(), dir.display());
+            }
+            Err(e) => {
+                eprintln!("memgov-studio: warning: cannot read session {}: {e}; using config tiers", dir.display());
             }
         }
     }
     println!("# PLMS launch limits generated by memgov-studio from {source}");
     println!("# Paste each rlimits line into the task block that starts the matching program.");
-    println!("# RLIMIT_FREEMEM is in tenths of a percent of total RAM; memgov keeps adjusting it at run time.");
-    for (pattern, class, killable) in rules {
-        match class.as_str() {
-            "normal" | "background" => {
-                println!("\n# {pattern}: class {class}{}", if killable { ", killable" } else { "" });
-                println!("rlimits = [\"FREEMEM:{}\"]", tiers[&class]);
-            }
-            _ => println!("\n# {pattern}: class {class}: no FREEMEM tier (inherits unlimited)"),
+    println!("# RLIMIT_FREEMEM is in tenths of a percent of total RAM; RLIMIT_DATA is in bytes.");
+    for (pattern, class, killable, budget) in rules {
+        let mut rlimits = Vec::new();
+        if matches!(class.as_str(), "normal" | "background") {
+            rlimits.push(format!("\"FREEMEM:{}\"", tiers[&class]));
+        }
+        if let Some(b) = budget {
+            rlimits.push(format!("\"DATA:{b}\""));
+        }
+        let budget_note = budget.map(|b| format!(", budget={b} bytes")).unwrap_or_default();
+        if rlimits.is_empty() {
+            println!("\n# {pattern}: class {class}: no FREEMEM tier or DATA budget (inherits unlimited)");
+        } else {
+            println!("\n# {pattern}: class {class}{}{budget_note}", if killable { ", killable" } else { "" });
+            println!("rlimits = [{}]", rlimits.join(", "));
         }
     }
 }
@@ -1131,7 +1178,18 @@ fn main() {
             }
         }
         "plms" => plms(&a),
+        "advisor-ml" => ml_advisor::run_ml(),
         "advisor-mock" => advisor::run_mock(),
+        "forecast-bench" => {
+            let dirs: Vec<String> = a.raw.iter().skip(2).filter(|x| *x != "--json").cloned().collect();
+            if dirs.is_empty() || dirs.iter().any(|d| d.starts_with("--")) {
+                usage();
+            }
+            let as_json = a.raw.iter().any(|x| x == "--json");
+            if !ml_advisor::forecast_bench(&dirs, as_json) {
+                std::process::exit(1);
+            }
+        }
         "capacity" => std::process::exit(capacity::command(&a.raw)),
         "report" | "verify" => {
             let dirs: Vec<String> = a.raw.iter().skip(2).filter(|x| *x != "--json").cloned().collect();

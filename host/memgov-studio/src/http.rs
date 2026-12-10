@@ -94,6 +94,8 @@ fn advisor_action(head: &str, body: &str) -> Result<String, &'static str> {
 }
 
 fn handle(mut s: TcpStream, shared: &Arc<Shared>) -> io::Result<()> {
+    let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+    let _ = s.set_write_timeout(Some(std::time::Duration::from_secs(10)));
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
     let header_end = loop {
@@ -210,12 +212,12 @@ fn handle(mut s: TcpStream, shared: &Arc<Shared>) -> io::Result<()> {
                 let mut c = shared.ctl.lock().unwrap();
                 c.advisor = None;
                 c.ladder = crate::control::Ladder::new(crate::control::Level::Solver, shared.args.retry_s);
-            } else if body == "mock" {
+            } else if body == "mock" || body == "ml" {
                 let _action = shared.planning_action.lock().unwrap();
                 crate::manual_advisor::withdraw(shared);
-                crate::set_advisor(shared, Some("mock"), true);
+                crate::set_advisor(shared, Some(&body), true);
             } else {
-                return respond(&mut s, "400 Bad Request", "application/json", br#"{"ok":false,"error":"expected once, mock, or off"}"#);
+                return respond(&mut s, "400 Bad Request", "application/json", br#"{"ok":false,"error":"expected once, ml, mock, or off"}"#);
             }
             respond(&mut s, "200 OK", "application/json", br#"{"ok":true}"#)
         }

@@ -245,17 +245,19 @@ fn command(sample: &Value, plan: &Plan, reserve: u64, request_id: u64) -> Result
     if sample["dry_run"] != false || plan.caps.len() > 4 { return Err("invalid_live_plan".into()); }
     identity(sample, false)?;
     let mut line = format!("live-plan {} {} {} {} {} {} {} {}", request_id,
-        sample["t_ns"].as_u64().ok_or("missing_sample_time")?, sample["governor_start_ns"].as_u64().unwrap(),
+        sample["t_ns"].as_u64().ok_or("missing_sample_time")?, sample["governor_start_ns"].as_u64().ok_or("missing_governor_identity")?,
         reserve, sample["tiers"]["normal"].as_u64().ok_or("missing_tiers")?,
         sample["tiers"]["background"].as_u64().ok_or("missing_tiers")?, plan.tier_normal, plan.tier_background);
+    let procs = sample["procs"].as_array().ok_or("missing_procs")?;
     for (pid, cap) in &plan.caps {
-        let p = sample["procs"].as_array().unwrap().iter().find(|p| p["pid"].as_i64() == Some(*pid)).ok_or("process_gone")?;
+        let p = procs.iter().find(|p| p["pid"].as_i64() == Some(*pid)).ok_or("process_gone")?;
         let class = match p["class"].as_str() { Some("normal") => 1, Some("background") => 2, _ => return Err("protected_process".into()) };
         if p["protected"].as_i64().unwrap_or(1) != 0 || (p["cap"].as_u64().unwrap_or(0)>0 && p["cap_reason"] != "remote") {
             return Err("rule_owned_or_protected_process".into());
         }
         if *cap>0 && *cap < p["private"].as_u64().ok_or("missing_private_memory")? { return Err("cap_below_current_usage".into()); }
-        line += &format!(" {}:{}:{}:{}:{}",pid,p["start_ns"].as_u64().unwrap(),p["cap"].as_u64().unwrap_or(0),cap,class);
+        let start_ns = p["start_ns"].as_u64().ok_or("missing_process_identity")?;
+        line += &format!(" {}:{}:{}:{}:{}",pid,start_ns,p["cap"].as_u64().unwrap_or(0),cap,class);
     }
     Ok(line)
 }
@@ -280,8 +282,12 @@ pub fn apply(shared: &Shared, obs: &optimizer::Observation, out: &Outcome, dry: 
     let line = match command(&sample, &out.best, crate::settings(&shared.args, obs).reserve_bytes as u64, request_id) {
         Ok(v) => v, Err(e) => { m.status("rejected", &e); return format!("not sent: {e}"); }
     };
-    m.trial = Some(Trial { identity:identity(&sample,false).unwrap(), reserve, health:m.health.clone(), bad_windows:BTreeMap::new() });
-    m.sent = Some(Sent { request_id, identity:identity(&sample,false).unwrap(), plan:out.best.clone(), at:Instant::now(), acknowledged:false, matched:false, sample_ns:sample["t_ns"].as_u64().unwrap() });
+    let (Ok(trial_id), Some(sample_ns)) = (identity(&sample, false), sample["t_ns"].as_u64()) else {
+        m.status("rejected", "missing_process_identity");
+        return "not sent: missing process identity".into();
+    };
+    m.trial = Some(Trial { identity: trial_id.clone(), reserve, health:m.health.clone(), bad_windows:BTreeMap::new() });
+    m.sent = Some(Sent { request_id, identity: trial_id, plan:out.best.clone(), at:Instant::now(), acknowledged:false, matched:false, sample_ns });
     m.status("sent", "Awaiting target reply and matching enforcement sample");
     drop(m);
     match shared.send_command(&line) {
@@ -342,7 +348,7 @@ pub fn observe(shared: &Shared, record: &Value) {
             && record["control"]["lease"] == true && record["control"]["holder"] == "ai-live"
             && record["tiers"]["normal"].as_u64() == Some(sent.plan.tier_normal as u64)
             && record["tiers"]["background"].as_u64() == Some(sent.plan.tier_background as u64)
-            && sent.plan.caps.iter().all(|(pid,cap)| record["procs"].as_array().unwrap().iter().any(|p| p["pid"].as_i64()==Some(*pid) && p["cap"].as_u64()==Some(*cap)));
+            && record["procs"].as_array().map(|ps| sent.plan.caps.iter().all(|(pid,cap)| ps.iter().any(|p| p["pid"].as_i64()==Some(*pid) && p["cap"].as_u64()==Some(*cap)))).unwrap_or(false);
     }
     if sent.acknowledged && sent.matched { m.sent=None; m.status("confirmed", "Target policy readback confirmed; memory benefit is not yet measured"); }
 }

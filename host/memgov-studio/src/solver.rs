@@ -262,28 +262,42 @@ pub fn solve(obs: &Observation, cfg: &Settings, sc: &SolverConfig, warm: Option<
 
     // Per-step memory balance. Tiers are checked against the whole system's use (that is what
     // RLIMIT_FREEMEM does): normal allocations see what background held at the previous step, as in
-    // the simulation, which grants in class order within a step.
+    // the simulation, which grants in class order within a step. Background allocations refused by
+    // the tier are bounded by incremental growth above `bg_prev` so already-held memory is never
+    // retroactively reclaimed.
     let mut bg_prev = Tracked::constant(ms.iter().filter(|m| m.class == optimizer::Class::Background).map(|m| m.current / MIB).sum());
     for t in 0..np {
         let dt = blocks[t].1; // seconds this point stands for
         let core = add(&add(&held[t][0], &held[t][1]), &Tracked::constant(other));
         let o_n = b.refused(&growth[t][1], &sub(&add(&core, &bg_prev), &tier_mib[0]));
         let u_all = add(&core, &held[t][2]);
-        let o_b = b.refused(&growth[t][2], &sub(&sub(&u_all, &o_n), &tier_mib[1]));
+        let mut bg_grow = sub(&held[t][2], &bg_prev);
+        bg_grow.lo = bg_grow.lo.max(0.0);
+        bg_grow.warm = bg_grow.warm.max(0.0);
+        let o_b = b.refused(&bg_grow, &sub(&sub(&u_all, &o_n), &tier_mib[1]));
         let in_use = sub(&sub(&u_all, &o_n), &o_b);
         bg_prev = sub(&held[t][2], &o_b);
         objective += (dt * W_NORMAL) * o_n.e.clone() + (dt * W_BACKGROUND) * o_b.e.clone();
-        if in_use.hi + reserve - total > 0.0 {
-            let short = b.vars.add(variable().min(0.0));
-            b.initial.push((short, (in_use.warm + reserve - total).max(0.0)));
-            b.cons.push(Expression::from(short).geq(in_use.e.clone() + (reserve - total)));
-            objective += (dt * W_RESERVE) * short;
-        }
-        if in_use.hi - total > 0.0 {
+        let over_var = if in_use.hi - total > 0.0 {
             let over = b.vars.add(variable().min(0.0));
             b.initial.push((over, (in_use.warm - total).max(0.0)));
-            b.cons.push(Expression::from(over).geq(in_use.e - total));
+            b.cons.push(Expression::from(over).geq(in_use.e.clone() - total));
             objective += (dt * W_CRITICAL) * over;
+            Some(over)
+        } else {
+            None
+        };
+        if in_use.hi + reserve - total > 0.0 {
+            let short = b.vars.add(variable().min(0.0));
+            let clamped_warm = in_use.warm.min(total);
+            b.initial.push((short, (clamped_warm + reserve - total).max(0.0)));
+            // Subtract `over` so memory beyond `total` pays W_CRITICAL once instead of W_CRITICAL + W_RESERVE.
+            let rhs = match over_var {
+                Some(ov) => in_use.e.clone() - ov + (reserve - total),
+                None => in_use.e.clone() + (reserve - total),
+            };
+            b.cons.push(Expression::from(short).geq(rhs));
+            objective += (dt * W_RESERVE) * short;
         }
     }
 
@@ -292,47 +306,58 @@ pub fn solve(obs: &Observation, cfg: &Settings, sc: &SolverConfig, warm: Option<
     let binaries = b.binaries;
     let built_us = started.elapsed().as_micros() as u64;
     let solve_start = Instant::now();
-    let (values, status, objective_value) = run(b, objective, sc.time_limit_s, sc.mip_gap, &choice, &tier_vars)?;
-    let solve_ms = solve_start.elapsed().as_secs_f64() * 1e3;
-
-    // Read the plan back.
-    let mut plan = Plan::keep(obs.tier_normal, obs.tier_background);
-    let mut vi = 0;
-    for (i, opts) in &choice {
-        let mut best = (f64::MIN, 0usize);
-        for k in 0..opts.len() {
-            if values[vi] > best.0 {
-                best = (values[vi], k);
-            }
-            vi += 1;
-        }
-        let o = &opts[best.1].1;
-        if !o.current {
-            plan.caps.push((ms[*i].pid, o.cap));
-        }
-    }
-    for (c, list) in tier_vars.iter().enumerate() {
-        let mut best = (f64::MIN, 0u32);
-        for (_, tau) in list {
-            if values[vi] > best.0 {
-                best = (values[vi], *tau);
-            }
-            vi += 1;
-        }
-        if c == 0 {
-            plan.tier_normal = best.1;
-        } else {
-            plan.tier_background = best.1;
-        }
-    }
     let current_result = optimizer::simulate(obs, &ms, &current, cfg, &current);
-    let best_result = optimizer::simulate(obs, &ms, &plan, cfg, &current);
+    let warm_result = optimizer::simulate(obs, &ms, &warm, cfg, &current);
+    let (mut plan, status, objective_value, mut best_result, mut warm_kept) = match run(b, objective, sc.time_limit_s, sc.mip_gap, &choice, &tier_vars) {
+        Ok((values, status, objective_value)) => {
+            // Read the plan back.
+            let mut plan = Plan::keep(obs.tier_normal, obs.tier_background);
+            let mut vi = 0;
+            for (i, opts) in &choice {
+                let mut best = (f64::MIN, 0usize);
+                for k in 0..opts.len() {
+                    if values[vi] > best.0 {
+                        best = (values[vi], k);
+                    }
+                    vi += 1;
+                }
+                let o = &opts[best.1].1;
+                if !o.current {
+                    plan.caps.push((ms[*i].pid, o.cap));
+                }
+            }
+            for (c, list) in tier_vars.iter().enumerate() {
+                let mut best = (f64::MIN, 0u32);
+                for (_, tau) in list {
+                    if values[vi] > best.0 {
+                        best = (values[vi], *tau);
+                    }
+                    vi += 1;
+                }
+                if c == 0 {
+                    plan.tier_normal = best.1;
+                } else {
+                    plan.tier_background = best.1;
+                }
+            }
+            let best_result = optimizer::simulate(obs, &ms, &plan, cfg, &current);
+            (plan, status, objective_value, best_result, false)
+        }
+        Err(_) => (warm.clone(), "warm start fallback (solver limit)", warm_result.cost, warm_result.clone(), true),
+    };
+    let solve_ms = solve_start.elapsed().as_secs_f64() * 1e3;
+    // Guarantee the returned plan is never worse than the warm start under exact 1 s simulation.
+    if warm_result.cost + 1e-9 < best_result.cost {
+        plan = warm.clone();
+        best_result = warm_result;
+        warm_kept = true;
+    }
     let combos: f64 = choice.iter().map(|(_, o)| o.len() as f64).product::<f64>() * tier_vars.iter().map(|l| l.len() as f64).product::<f64>();
     let stats = json!({
         "engine": ENGINE, "status": status, "objective": (objective_value * 100.0).round() / 100.0,
         "variables": n_vars, "binaries": binaries, "constraints": n_cons, "processes": ms.len(), "decided": choice.len(),
         "policy_sets": combos, "time_points": np, "step_s": sc.step_s, "build_us": built_us, "solve_ms": (solve_ms * 100.0).round() / 100.0, "time_limit_s": sc.time_limit_s,
-        "warm_start": warm.to_json(),
+        "warm_start": warm.to_json(), "warm_start_kept": warm_kept,
     });
     let candidates = combos.min(usize::MAX as f64) as usize;
     Ok(Outcome { current, best: plan, current_result, best_result, candidates, models: ms, planner: "milp".into(), stats })
@@ -422,7 +447,7 @@ mod tests {
         ]);
         let s = Settings::default();
         let (grid, milp) = solve_with_grid(&o, &s);
-        assert!(milp.best_result.cost <= grid.best_result.cost + 1.0, "milp {} vs grid {}", milp.best_result.cost, grid.best_result.cost);
+        assert!(milp.best_result.cost <= grid.best_result.cost + 1e-6, "milp {} vs grid {}", milp.best_result.cost, grid.best_result.cost);
     }
 
     #[test]
@@ -482,7 +507,7 @@ mod tests {
         let out = solve(&o, &s, &sc, Some(&grid.best)).unwrap();
         assert!(t.elapsed().as_secs_f64() < sc.time_limit_s + 1.0, "{:.2}s", t.elapsed().as_secs_f64());
         assert_eq!(out.stats["decided"], 40);
-        assert!(out.best_result.cost <= grid.best_result.cost + 1.0, "milp {} grid {}", out.best_result.cost, grid.best_result.cost);
+        assert!(out.best_result.cost <= grid.best_result.cost + 1e-6, "milp {} grid {}", out.best_result.cost, grid.best_result.cost);
     }
 
     // microlp does not implement HiGHS' incumbent warm start. A hard deadline

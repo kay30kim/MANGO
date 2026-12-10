@@ -373,6 +373,56 @@ pub fn class_weight(c: Class) -> f64 {
     }
 }
 
+/// Simulates a policy using custom per-model demand trajectories `wants[model_idx][step - 1]`
+/// (bytes wanted at each 1 s step 1..=horizon_s).
+pub fn simulate_trajectories(obs: &Observation, ms: &[Model], wants: &[Vec<f64>], plan: &Plan, cfg: &Settings, current: &Plan) -> SimResult {
+    let total = obs.total as f64;
+    let used = (obs.total - obs.free.min(obs.total)) as f64;
+    let managed: f64 = ms.iter().map(|m| m.current).sum();
+    let other = (used - managed).max(0.0);
+    let mut order: Vec<usize> = (0..ms.len()).collect();
+    order.sort_by(|&a, &b| ms[a].class.cmp(&ms[b].class).then(ms[a].name.cmp(&ms[b].name)));
+    let mut held: Vec<f64> = order.iter().map(|&idx| ms[idx].current).collect();
+    let mut deficit = [0.0f64; 3];
+    let mut budget = [0.0f64; 3];
+    let mut min_free = total - used;
+    let mut shortfall = 0.0f64;
+    for step in 1..=cfg.horizon_s as usize {
+        for (pos, &idx) in order.iter().enumerate() {
+            let m = &ms[idx];
+            let raw_want = wants.get(idx).and_then(|v| v.get(step - 1)).copied().unwrap_or_else(|| m.want(step as f64));
+            let cap = plan.effective_cap(m);
+            let want = if cap > 0.0 { raw_want.min(cap) } else { raw_want };
+            budget[(m.class as usize).min(2)] += (raw_want - want).max(0.0) / MIB;
+            if want <= held[pos] {
+                held[pos] = want;
+                continue;
+            }
+            let used_now = other + held.iter().sum::<f64>();
+            let limit = match m.class {
+                Class::Critical => total,
+                Class::Normal => plan.tier_normal as f64 * total / 1000.0,
+                _ => plan.tier_background as f64 * total / 1000.0,
+            };
+            let room = (limit.min(total) - used_now).max(0.0);
+            let grant = (want - held[pos]).min(room);
+            held[pos] += grant;
+            let k = (m.class as usize).min(2);
+            deficit[k] += (want - held[pos]) / MIB;
+        }
+        let free = total - other - held.iter().sum::<f64>();
+        min_free = min_free.min(free);
+        shortfall += ((cfg.reserve_bytes - free) / MIB).max(0.0);
+    }
+    let changes = (plan.tier_normal != current.tier_normal) as u32
+        + (plan.tier_background != current.tier_background) as u32
+        + plan.caps.iter().filter(|(pid, c)| ms.iter().find(|m| m.pid == *pid).map(|m| m.cap != *c as f64).unwrap_or(false)).count() as u32;
+    let slack = (obs.bounds_normal.1.saturating_sub(plan.tier_normal) + obs.bounds_background.1.saturating_sub(plan.tier_background)) as f64;
+    let held_back = W_BUDGET * (W_CRITICAL * budget[0] + W_NORMAL * budget[1] + W_BACKGROUND * budget[2]);
+    let cost = W_CRITICAL * deficit[0] + W_NORMAL * deficit[1] + W_BACKGROUND * deficit[2] + held_back + W_RESERVE * shortfall + W_CHANGE * changes as f64 + W_SLACK * slack;
+    SimResult { deficit_mib_s: deficit, budget_mib_s: budget, min_free, cost }
+}
+
 pub fn simulate(obs: &Observation, ms: &[Model], plan: &Plan, cfg: &Settings, current: &Plan) -> SimResult {
     let total = obs.total as f64;
     let used = (obs.total - obs.free.min(obs.total)) as f64;
@@ -456,7 +506,9 @@ pub fn optimize(obs: &Observation, cfg: &Settings) -> Outcome {
 pub fn optimize_models(obs: &Observation, ms: Vec<Model>, cfg: &Settings) -> Outcome {
     let current = Plan::keep(obs.tier_normal, obs.tier_background);
     let current_result = simulate(obs, &ms, &current, cfg, &current);
-    let freezable: Vec<&Model> = ms.iter().filter(|m| m.freezable).take(3).collect();
+    let mut freezable: Vec<&Model> = ms.iter().filter(|m| m.freezable).collect();
+    freezable.sort_by(|a, b| b.slope.partial_cmp(&a.slope).unwrap_or(std::cmp::Ordering::Equal));
+    freezable.truncate(3);
     let mut best = current.clone();
     let mut best_result = current_result.clone();
     let mut candidates = 0;

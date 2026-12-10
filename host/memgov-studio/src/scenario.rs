@@ -328,7 +328,8 @@ pub fn run(shared: &Arc<Shared>, a: &Args, host: &str, battery: &Value, sc: &Val
         let sc = &scaled;
         note(shared, "preparing", json!({"name": name, "mode": mode, "title": sc["title"], "description": sc["description"], "seconds": seconds, "expect": sc["expect"], "faults": sc["faults"]}));
         crate::apply_fault(shared, "clear")?;
-        crate::set_advisor(shared, if sc["advisor"] == true { Some("mock") } else { None }, true);
+        let advisor_spec = sc["advisor"].as_str().or_else(|| if sc["advisor"] == true { Some("mock") } else { None });
+        crate::set_advisor(shared, advisor_spec, true);
         ssh_run(a, "root", host, &stop_command(&names), to)?;
         let ram_config = format!("ram-{config}");
         let config = if ram_k > 1.0 && battery["ram_scaling"]["config"].as_object().is_some_and(|m| !m.is_empty()) {

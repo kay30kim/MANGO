@@ -69,36 +69,36 @@ Legend: TODO / IN_PROGRESS / DONE. Record commit SHA and validation output when 
 |---|---|---|---|---|
 | 0 | This plan | DONE | 0a0afbc | |
 | 1 | Hygiene (path scrub, script fixes), Makefile, host test coverage | DONE | see git log | host C/C++ tests pass (policy, rules, agent, platform, 3 C++); cargo 87 pass; python 151 pass; 0 leaked paths in files and zips |
-| 2 | QNX C hardening (memgov, policy, guard, ctl, agent, supervisor) | DONE | see git log | host C/C++ all pass (incl. new hardening tests); QNX x86_64 16/16 and aarch64le 16/16 build cleanly with -Werror |
-| 3 | Solver fixes, ladder order, advisor-ml, forecast-bench, UI fixes | TODO | | |
-| 4 | Target validation (bare metal + Arm), new checks, learning evidence, screenshots | TODO | | |
+| 2 | QNX C hardening (memgov, policy, guard, ctl, agent, supervisor) | DONE | c11f59a, e3813bc | host C/C++ all pass; QNX x86_64 16/16 and aarch64le 16/16 `-Werror` pass; **live 48/48 PASS on bare-metal `qnx-amd.local`** |
+| 3 | Solver fixes, ladder order, advisor-ml, forecast-bench, UI fixes | DONE | see git log | Rust HiGHS 91/91 & microlp 91/91 pass; `verify` 100% pass; `bench` MILP<=grid all 8 cases; `forecast-bench` MAE -5.7% (334 VM windows) & -9.0% (461 bare-metal windows), bias -24% to -29% |
+| 4 | Target validation (bare metal + Arm), new checks, learning evidence, screenshots | IN_PROGRESS | | |
 | 5 | Docs cleanup, demo script, Devpost text | TODO | | |
 | 6 | Final verification and handoff | TODO | | |
 
 ### Phase 1 checklist
-- [ ] Scrub the author's absolute Windows session paths from 6 JSON files and 3 ZIPs under `docs/sessions/`
-- [ ] `host/benchmark_dashboard.html`: remove Malgun Gothic and ko-KR
-- [ ] `image/qemu-aarch64` scripts: build.cmd message, `QEMU_DIR`
-- [ ] `image/build-image.ps1`, `configure.py`: SDP/BSP/SSH-key overrides
-- [ ] `scripts/demo.ps1`: microlp fallback
-- [ ] `scripts/ram-sweep.ps1`, `run-learning.ps1`: default host resolution
-- [ ] `main.rs`: cross-platform `--open`
-- [ ] Root `Makefile`; `scripts/build-host.ps1` also runs policy + C++ tests
+- [x] Scrub the author's absolute Windows session paths from 6 JSON files and 3 ZIPs under `docs/sessions/`
+- [x] `host/benchmark_dashboard.html`: remove Malgun Gothic and ko-KR
+- [x] `image/qemu-aarch64` scripts: build.cmd message, `QEMU_DIR`
+- [x] `image/build-image.ps1`, `configure.py`: SDP/BSP/SSH-key overrides
+- [x] `scripts/demo.ps1`: microlp fallback
+- [x] `scripts/ram-sweep.ps1`, `run-learning.ps1`: default host resolution
+- [x] `main.rs`: cross-platform `--open`
+- [x] Root `Makefile`; `scripts/build-host.ps1` also runs policy + C++ tests
 
 ### Phase 2 checklist
-- [x] memgov.c: unblock, ctp->size, MsgVerifyEvent, OCB reserve, escaping, lease takeover, rule identity, misc
+- [x] memgov.c: unblock (with `MsgInfo(_NTO_MI_UNBLOCK_REQ)` + `MsgError(EINTR)`), ctp->size, MsgVerifyEvent, OCB reserve, escaping, lease takeover, rule identity, misc
 - [x] memgov_policy.h: leak lockout, remote uncap of leak, history spacing (+ tests)
 - [x] memgov_guard.c: probe epoch, timeouts, orphan child
 - [x] memgovctl.c: resume-memgov, escaping, strerror_r
 - [x] agent / supervisor / learn-report fixes
 
 ### Phase 3 checklist
-- [ ] solver.rs fixes + warm-start dominance + microlp fallback
-- [ ] optimizer.rs: sort by slope; censored demand
-- [ ] main.rs cycle order; battery.json drill window
-- [ ] http.rs timeouts; manual_advisor.rs unwraps; plms budgets
-- [ ] ml_advisor.rs, `advisor-ml`, `forecast-bench`
-- [ ] web/index.html fixes (labels, ram-contract variants, >4 procs, platform badge, rules strip)
+- [x] solver.rs fixes (overflow double-count, retroactive bg reclaim, warm-start dominance, microlp fallback)
+- [x] optimizer.rs: sort freezable by descending slope; `simulate_trajectories`
+- [x] main.rs active-first cycle order; battery.json `advisor: "ml"` + `20..30` drill window
+- [x] http.rs timeouts + `"ml"` action; manual_advisor.rs unwraps removed; plms `DATA` budgets + stderr warnings
+- [x] ml_advisor.rs, `advisor-ml`, `forecast-bench` (strictly causal Hedge + ProfileBank + system drawdown)
+- [x] web/index.html fixes (dynamic Adaptive ML label, ram-contract variants, 8 process colors, CPU brand badge, learned-rules/reclaim strip, danger fault buttons, HTML caching)
 
 ### Phase 4 checklist
 - [ ] New integration checks in `scripts/test-memgov.ps1` (existing 48 untouched)
@@ -114,7 +114,8 @@ Legend: TODO / IN_PROGRESS / DONE. Record commit SHA and validation output when 
 
 ## Open issues and deviations log
 
-(Append here. Format: date, what, why, decision.)
+- **2026-12-10, `mg_unblock` on QNX 8.0:** Initial `iofuncs.unblock` cleared `o->pending` and delegated to `iofunc_unblock_default()`, which does not call `MsgError(ctp->rcvid, EINTR)` for custom held `_RESMGR_NOREPLY` requests, causing `kill` on `memgovctl stream` to hang. Fixed with textbook QNX `MsgInfo(_NTO_MI_UNBLOCK_REQ)` + `MsgError(ctp->rcvid, EINTR)` (commit `e3813bc`); verified 48/48 PASS live on `qnx-amd.local` (including `MsgVerifyEvent` with `qnxuser` workloads).
+- **2026-12-10, `forecast-bench` honesty gate:** First draft of `MlForecaster` diluted `linear_ramp` with a flat `persistence` expert and regressed MAE by -9.6% because real QNX sessions (`cockpit`, `ota-under-load`, `shm-gap`) have large *optimistic* bias (+63 to +448 MiB) from unmodeled `/dev/shmem` and fast ramp onsets. Replaced with 4 complementary causal experts (`linear_ramp`, `damped_profile`, `fast_velocity`, `system_drawdown`) + causal 8 s Hedge updates + residual guard. Verified strictly causal gains on both archived datasets: VM 334 windows MAE `100.8 -> 95.1 MiB` (-5.7%), RMSE `179.2 -> 167.2 MiB` (-6.7%), bias `+63.3 -> +47.9 MiB`; bare-metal 461 windows MAE `673.3 -> 612.6 MiB` (-9.0%), RMSE `1377.6 -> 1251.1 MiB` (-9.2%), bias `+448.2 -> +317.3 MiB`.
 
 ## Re-plan triggers
 
