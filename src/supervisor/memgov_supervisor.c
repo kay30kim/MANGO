@@ -44,6 +44,7 @@
 #include <direct.h>
 #else
 #include <fcntl.h>
+#include <poll.h>
 #include <spawn.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -197,6 +198,9 @@ typedef struct {
 
 static int child_spawn(child_t *c, const char *cmd, int keep_stderr) {
     memset(c, 0, sizeof *c);
+#ifndef _WIN32
+    c->in_w = c->out_r = -1;
+#endif
 #ifdef _WIN32
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE in_r, in_w, out_r, out_w;
@@ -293,7 +297,7 @@ static void child_close_in(child_t *c) {
 #ifdef _WIN32
     if (c->in_w) { CloseHandle(c->in_w); c->in_w = NULL; }
 #else
-    if (c->in_w > 0) { close(c->in_w); c->in_w = -1; }
+    if (c->in_w >= 0) { close(c->in_w); c->in_w = -1; }
 #endif
 }
 
@@ -327,7 +331,7 @@ static int child_reap(child_t *c, int ms) {
         mgu_sleep_ms(20);
     }
     child_close_in(c);
-    if (c->out_r > 0) { close(c->out_r); c->out_r = -1; }
+    if (c->out_r >= 0) { close(c->out_r); c->out_r = -1; }
 #endif
     c->running = 0;
     return code;
@@ -434,12 +438,26 @@ static void link_close(void) {
     L.wstop = 1;
     pthread_cond_broadcast(&L.wcv);
     pthread_mutex_unlock(&L.mu);
+    /* Reap (and SIGKILL if stuck/SIGSTOP'd) BEFORE joining link_reader so stdout closes and read() unblocks. */
 #ifdef _WIN32
-    /* a blocked ReadFile/WriteFile ends when the process dies and its pipe ends close */
+    if (WaitForSingleObject(L.ch.proc, 500) != WAIT_OBJECT_0) { TerminateProcess(L.ch.proc, 1); WaitForSingleObject(L.ch.proc, 1500); }
+#else
+    {
+        int st = 0;
+        for (int waited = 0; waited < 500; waited += 20) {
+            pid_t r = waitpid(L.ch.pid, &st, WNOHANG);
+            if (r == L.ch.pid || r < 0) goto reaped;
+            mgu_sleep_ms(20);
+        }
+        kill(-L.ch.pid, SIGKILL);
+        kill(L.ch.pid, SIGKILL);
+        waitpid(L.ch.pid, &st, 0);
+    reaped:;
+    }
 #endif
     pthread_join(L.rd, NULL);
     pthread_join(L.wr, NULL);
-    child_reap(&L.ch, 1000);
+    child_reap(&L.ch, 200);
     pthread_mutex_lock(&L.mu);
     while (L.n) { free(L.q[L.head]); L.head = (L.head + 1) % LQ_CAP; L.n--; }
     while (L.wn) { free(L.wq[L.whead]); L.whead = (L.whead + 1) % 256; L.wn--; }
@@ -634,8 +652,9 @@ static void forecast_sample(uint64_t t, double freeb, double total) {
     fh_head = (fh_head + 1) % 96;
     if (fh_n < 96) fh_n++;
     double h = (double)cfg.plan_horizon_ms / 1000.0;
-    uint64_t t2, t10;
-    double f2 = fh_at(t - 2000000000ull, &t2), f10 = fh_at(t - 10000000000ull, &t10);
+    uint64_t t2 = 0, t10 = 0;
+    double f2 = t >= 2000000000ull ? fh_at(t - 2000000000ull, &t2) : -1;
+    double f10 = t >= 10000000000ull ? fh_at(t - 10000000000ull, &t10) : -1;
     double s2 = f2 >= 0 && t > t2 && t2 ? (freeb - f2) / ((double)(t - t2) / 1e9) : 0;
     double s10 = f10 >= 0 && t > t10 && t10 ? (freeb - f10) / ((double)(t - t10) / 1e9) : 0;
     fpred_t p;
@@ -1243,11 +1262,31 @@ static char *read_all_child(child_t *c, size_t cap, int timeout_s, int *timed_ou
     *timed_out = 0;
     if (!buf) return NULL;
     for (;;) {
+        uint64_t now = mgu_now_ms();
+        if (now >= deadline) { *timed_out = 1; break; }
+#ifdef _WIN32
+        DWORD avail = 0;
+        if (!PeekNamedPipe(c->out_r, NULL, 0, NULL, &avail, NULL)) break;
+        if (avail == 0) {
+            if (WaitForSingleObject(c->proc, 50) == WAIT_OBJECT_0) {
+                if (!PeekNamedPipe(c->out_r, NULL, 0, NULL, &avail, NULL) || avail == 0) break;
+            }
+            continue;
+        }
         long got = child_read(c, buf + n, cap - n);
+#else
+        struct pollfd pfd = { .fd = c->out_r, .events = POLLIN };
+        int rem = (int)(deadline - now);
+        if (rem > 500) rem = 500;
+        int pr = poll(&pfd, 1, rem);
+        if (pr < 0 && errno == EINTR) continue;
+        if (pr == 0) continue;
+        if (pr < 0) break;
+        long got = child_read(c, buf + n, cap - n);
+#endif
         if (got <= 0) break;
         n += (size_t)got;
         if (n >= cap) break;
-        if (mgu_now_ms() > deadline) { *timed_out = 1; break; }
     }
     buf[n] = 0;
     return buf;
@@ -1329,6 +1368,14 @@ static char *provider_openai(const char *request, char *err, size_t errn) {
     int n = snprintf(conf, sizeof conf,
                      "url = \"https://api.openai.com/v1/responses\"\nheader = \"Authorization: Bearer %s\"\nheader = \"Content-Type: application/json\"\n"
                      "data-binary = \"@%s\"\nwrite-out = \"\\n@@http %%{http_code}\\n\"\n", key, path);
+    if (n < 0 || (size_t)n >= sizeof conf) {
+        memset(conf, 0, sizeof conf);
+        child_kill(&c);
+        child_reap(&c, 500);
+        remove(path);
+        snprintf(err, errn, "curl config too large");
+        return NULL;
+    }
     child_write(&c, conf, (size_t)n);
     memset(conf, 0, sizeof conf);
     child_close_in(&c);
@@ -1425,7 +1472,7 @@ static void ai_submit(void) {
     /* provider-neutral request: instructions, schema, and the evidence as one JSON input string */
     size_t cap = strlen(AJ.incident) + (AJ.probe_results ? AJ.probe_len : 0) + 16384;
     char *inbuf = malloc(cap), *req = malloc(cap * 2 + 4096);
-    if (!inbuf || !req) { free(inbuf); free(req); AJ.state = AJ_IDLE; return; }
+    if (!inbuf || !req) { free(inbuf); free(req); pthread_mutex_lock(&AJ.mu); AJ.state = AJ_IDLE; pthread_mutex_unlock(&AJ.mu); return; }
     mw_buf w;
     mw_init(&w, inbuf, cap);
     mw(&w, "{\"round\":%d,\"rounds\":%d,\"deterministic_cause\":\"%s\",\"incident\":", AJ.round, cfg.ai_rounds, AJ.det_cause);
@@ -1447,7 +1494,7 @@ static void ai_submit(void) {
     mw_str(&r, inbuf);
     mw(&r, ",\"schema\":%s}", ai_schema());
     free(inbuf);
-    if (w.overflow || r.overflow) { free(req); AJ.state = AJ_IDLE; logj("ai_error", "\"error\":\"evidence too large\""); return; }
+    if (w.overflow || r.overflow) { free(req); pthread_mutex_lock(&AJ.mu); AJ.state = AJ_IDLE; pthread_mutex_unlock(&AJ.mu); logj("ai_error", "\"error\":\"evidence too large\""); return; }
     pthread_mutex_lock(&AJ.mu);
     free(AJ.request);
     AJ.request = req;
@@ -1469,7 +1516,12 @@ static void ai_gate(const char *incident_json, uint64_t id, const char *fp, cons
         int recent = 0;
         for (int i = 0; i < nai_times; ++i) if (now - ai_times[i] < 3600000ull) recent++;
         if (!skip && recent >= cfg.ai_max_per_hour) skip = "hourly_budget";
-        if (!skip && AJ.state != AJ_IDLE) skip = "busy";
+        if (!skip) {
+            pthread_mutex_lock(&AJ.mu);
+            int busy = AJ.state != AJ_IDLE;
+            pthread_mutex_unlock(&AJ.mu);
+            if (busy) skip = "busy";
+        }
     }
     if (skip) {
         gate_skips++;
@@ -1540,8 +1592,10 @@ static void ai_finish(void) {
         mw_str(&w, ans ? "answer failed validation (schema)" : err);
         mw(&w, "}");
         free(ans);
-        if (!w.overflow) { ailog_add(rec); logj("ai_answer", "%s", rec + 1 > rec ? "\"ok\":false" : ""); }
+        if (!w.overflow) { ailog_add(rec); logj("ai_answer", "\"ok\":false"); }
+        pthread_mutex_lock(&AJ.mu);
         AJ.state = AJ_IDLE;
+        pthread_mutex_unlock(&AJ.mu);
         return;
     }
     int agree = !strcmp(cause, AJ.det_cause);
@@ -1687,8 +1741,8 @@ static void on_tel(const mj_doc *d) {
             kb_save();
         }
     } else if (!strcmp(kind, "ruleset_loaded")) {
-        S.target_rules_version = (uint32_t)mj_int(d, mj_get(d, rec, "version"), S.target_rules_version);
-    } else if (!strcmp(kind, "lease_preempted") || !strcmp(kind, "lease_expired")) {
+        S.target_rules_version = (uint32_t)mj_int(d, mj_get(d, rec, "set_version"), S.target_rules_version);
+    } else if (!strcmp(kind, "lease_preempt") || !strcmp(kind, "fallback")) {
         logj("lease_event", "\"kind\":\"%s\"", kind);
     }
 }
@@ -1961,7 +2015,12 @@ int main(int argc, char **argv) {
         if (cfg.stop_file[0] && now - stop_checked >= 500) {
             stop_checked = now;
             FILE *sf = fopen(cfg.stop_file, "r");
-            if (sf) { fclose(sf); logj("stop_file", "\"path\":\"%s\"", cfg.stop_file); break; }
+            if (sf) {
+                fclose(sf);
+                char esc[512]; mw_buf ew; mw_init(&ew, esc, sizeof esc); mw_str(&ew, cfg.stop_file);
+                logj("stop_file", "\"path\":%s", ew.overflow ? "\"\"" : esc);
+                break;
+            }
         }
         if (!L.up) {
             if (now < S.link_retry_ms) { mgu_sleep_ms(100); continue; }
@@ -1969,13 +2028,14 @@ int main(int argc, char **argv) {
             S.connected = 0; S.holds = 0; S.lease_pending = 0; S.deploy_pending = 0; S.lease_holder_known = 0; S.lease_free_since_ms = 0;
             memset(reqs, 0, sizeof reqs);
             if (link_open() != 0) {
-                logj("link_failed", "\"command\":\"%s\"", cfg.link);
+                char esc[1200]; mw_buf ew; mw_init(&ew, esc, sizeof esc); mw_str(&ew, cfg.link);
+                logj("link_failed", "\"command\":%s", ew.overflow ? "\"\"" : esc);
                 S.link_retry_ms = now + (uint64_t)S.link_backoff_ms;
                 if (S.link_backoff_ms < 30000) S.link_backoff_ms *= 2;
                 continue;
             }
             S.link_up_ms = S.last_rx_ms = now;
-            logj("link_up", "\"command\":\"%s\"", cfg.link);
+            { char esc[1200]; mw_buf ew; mw_init(&ew, esc, sizeof esc); mw_str(&ew, cfg.link); logj("link_up", "\"command\":%s", ew.overflow ? "\"\"" : esc); }
             send_req(RQ_HELLO, 0, "\"type\":\"hello\",\"controller\":\"%s\",\"role\":\"%s\",\"priority\":%d,\"telemetry\":\"%s\"", cfg.name,
                      !strcmp(cfg.role, "observer") ? "observer" : cfg.role, cfg.priority, cfg.telemetry);
         }

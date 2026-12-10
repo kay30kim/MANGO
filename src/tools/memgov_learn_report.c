@@ -55,6 +55,7 @@ static char *slurp(const char *path, long *len) {
     if (!f) return NULL;
     fseek(f, 0, SEEK_END);
     long n = ftell(f);
+    if (n < 0) { fclose(f); return NULL; }
     fseek(f, 0, SEEK_SET);
     char *b = malloc((size_t)n + 1);
     if (!b) { fclose(f); return NULL; }

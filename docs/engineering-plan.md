@@ -69,7 +69,7 @@ Legend: TODO / IN_PROGRESS / DONE. Record commit SHA and validation output when 
 |---|---|---|---|---|
 | 0 | This plan | DONE | 0a0afbc | |
 | 1 | Hygiene (path scrub, script fixes), Makefile, host test coverage | DONE | see git log | host C/C++ tests pass (policy, rules, agent, platform, 3 C++); cargo 87 pass; python 151 pass; 0 leaked paths in files and zips |
-| 2 | QNX C hardening (memgov, policy, guard, ctl, agent, supervisor) | TODO | | |
+| 2 | QNX C hardening (memgov, policy, guard, ctl, agent, supervisor) | DONE | see git log | host C/C++ all pass (incl. new hardening tests); QNX x86_64 16/16 and aarch64le 16/16 build cleanly with -Werror |
 | 3 | Solver fixes, ladder order, advisor-ml, forecast-bench, UI fixes | TODO | | |
 | 4 | Target validation (bare metal + Arm), new checks, learning evidence, screenshots | TODO | | |
 | 5 | Docs cleanup, demo script, Devpost text | TODO | | |
@@ -86,11 +86,11 @@ Legend: TODO / IN_PROGRESS / DONE. Record commit SHA and validation output when 
 - [ ] Root `Makefile`; `scripts/build-host.ps1` also runs policy + C++ tests
 
 ### Phase 2 checklist
-- [ ] memgov.c: unblock, ctp->size, MsgVerifyEvent, OCB reserve, escaping, lease takeover, rule identity, misc
-- [ ] memgov_policy.h: leak lockout, remote uncap of leak, history spacing (+ tests)
-- [ ] memgov_guard.c: probe epoch, timeouts, orphan child
-- [ ] memgovctl.c: resume-memgov, escaping, strerror_r
-- [ ] agent / supervisor / learn-report fixes
+- [x] memgov.c: unblock, ctp->size, MsgVerifyEvent, OCB reserve, escaping, lease takeover, rule identity, misc
+- [x] memgov_policy.h: leak lockout, remote uncap of leak, history spacing (+ tests)
+- [x] memgov_guard.c: probe epoch, timeouts, orphan child
+- [x] memgovctl.c: resume-memgov, escaping, strerror_r
+- [x] agent / supervisor / learn-report fixes
 
 ### Phase 3 checklist
 - [ ] solver.rs fixes + warm-start dominance + microlp fallback

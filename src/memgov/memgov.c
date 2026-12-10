@@ -57,7 +57,7 @@ struct mg_ocb;
 #include <sys/wait.h>
 
 #define MAX_PROCS   256
-#define MAX_OCBS    64
+#define MAX_OCBS    128
 #define MAX_ACTIONS 64
 #define RING_N      256
 #define LINE_CAP    8192
@@ -441,7 +441,11 @@ static void apply_action(const mg_action *a, const char *source, const char *tri
     char buf[1024];
     jbuf j;
     record_begin(&j, buf, sizeof buf, "decision", done);
-    jb(&j, ",\"source\":\"%s\",\"trigger\":\"%s\",\"action\":\"%s\",\"pid\":%d", source, trigger, mg_action_names[a->kind], a->pid);
+    jb(&j, ",\"source\":");
+    jb_str(&j, source);
+    jb(&j, ",\"trigger\":");
+    jb_str(&j, trigger);
+    jb(&j, ",\"action\":\"%s\",\"pid\":%d", mg_action_names[a->kind], a->pid);
     if (i >= 0) { jb(&j, ",\"name\":"); jb_str(&j, procs[i].name); jb(&j, ",\"class\":\"%s\"", mg_class_names[procs[i].cls]); }
     if (a->kind == MG_ACT_LEVEL) jb(&j, ",\"old\":\"%s\",\"new\":\"%s\",\"warned\":%d", mg_level_names[a->old_value], mg_level_names[a->new_value], warned);
     else jb(&j, ",\"old\":%llu,\"new\":%llu", (unsigned long long)a->old_value, (unsigned long long)a->new_value);
@@ -704,7 +708,9 @@ typedef struct {
     /* Proactive reclaim (a learned rule or the supervisor anticipates demand): donors are asked the
      * same way, nobody is granted anything, the verified credit is only recorded. */
     int proactive;
-    int rule;                       /* index in the ruleset, -1 for a supervisor command */
+    char rule_id[MGR_ID];           /* empty for a supervisor command; matched by id+hash on completion */
+    uint32_t rule_hash;
+    uint32_t set_version;
     char source[24];
 } grant_t;
 
@@ -1061,19 +1067,23 @@ static void emit_rule_event(const char *kind, const mgr_rule *r, const char *fmt
 
 /* Asks cooperative donors (only those the rule or command names) to release `bytes` now. Returns the
  * number of donors asked (0: nobody eligible; nothing is pending then). */
-static int proactive_reclaim(uint64_t bytes, uint64_t rule_bit, const char *glob, int rule, const char *source, uint64_t now) {
+static int proactive_reclaim(uint64_t bytes, uint64_t rule_bit, const char *glob, const mgr_rule *rule, const char *source, uint64_t now) {
     int waiting = 0;
     grant_t *g = NULL;
     for (int k = 0; k < MAX_GRANTS; ++k) {
         if (grants[k].used && grants[k].waiting) waiting++;
-        if (grants[k].used && grants[k].proactive && grants[k].rule == rule && rule >= 0) return 0;   /* one at a time per rule */
+        if (grants[k].used && grants[k].proactive && rule && strcmp(grants[k].rule_id, rule->id) == 0 && grants[k].rule_hash == rule->hash) return 0; /* one at a time per rule */
         if (!grants[k].used && !g) g = &grants[k];
     }
     if (!g || waiting >= MAX_WAITING) return 0;
     memset(g, 0, sizeof *g);
     g->used = 1;
     g->proactive = 1;
-    g->rule = rule;
+    if (rule) {
+        safe_copy(g->rule_id, sizeof g->rule_id, rule->id);
+        g->rule_hash = rule->hash;
+        g->set_version = rules.version;
+    }
     safe_copy(g->source, sizeof g->source, source);
     g->id = next_grant_id++;
     g->pid = 0;
@@ -1091,14 +1101,22 @@ static void proactive_done(grant_t *g, uint64_t now) {
     int refused = 0, timed_out = 0;
     for (int m = 0; m < g->ndonors; ++m) { asked += g->d[m].asked; refused += g->d[m].refused; timed_out += g->d[m].timed_out; }
     char extra[384];
-    snprintf(extra, sizeof extra, "\"id\":%u,\"source\":\"%s\",\"want\":%llu,\"asked\":%llu,\"credited\":%llu,\"donors\":%d,\"refused\":%d,\"timed_out\":%d,\"ms\":%llu",
-             g->id, g->source, (unsigned long long)g->want, (unsigned long long)asked, (unsigned long long)g->credited, g->ndonors, refused, timed_out,
-             (unsigned long long)((now - g->t_req) / MG_MS));
-    emit_proc_event("proactive_reclaim", NULL, 0, extra);
-    if (g->rule >= 0 && g->rule < rules.nrules) {
-        char why[96];
-        mgr_rule *r = &rules.r[g->rule];
-        if (mgr_note_credit(r, g->credited, why, sizeof why)) emit_rule_event("rule_demoted", r, "\"reason\":\"%s\"", why);
+    jbuf ej = { extra, sizeof extra, 0, 0 };
+    jb(&ej, "\"id\":%u,\"source\":", g->id);
+    jb_str(&ej, g->source);
+    jb(&ej, ",\"want\":%llu,\"asked\":%llu,\"credited\":%llu,\"donors\":%d,\"refused\":%d,\"timed_out\":%d,\"ms\":%llu",
+       (unsigned long long)g->want, (unsigned long long)asked, (unsigned long long)g->credited, g->ndonors, refused, timed_out,
+       (unsigned long long)((now - g->t_req) / MG_MS));
+    emit_proc_event("proactive_reclaim", NULL, 0, ej.overflow ? NULL : extra);
+    if (g->rule_id[0]) {
+        for (int k = 0; k < rules.nrules; ++k) {
+            mgr_rule *r = &rules.r[k];
+            if (strcmp(r->id, g->rule_id) == 0 && r->hash == g->rule_hash) {
+                char why[96];
+                if (mgr_note_credit(r, g->credited, why, sizeof why)) emit_rule_event("rule_demoted", r, "\"reason\":\"%s\"", why);
+                break;
+            }
+        }
     }
     memset(g, 0, sizeof *g);
 }
@@ -1134,11 +1152,12 @@ static void run_learned_rules(uint64_t now) {
             snprintf(trig, sizeof trig, "rule:%s", r->id);
             if (a->kind == MGR_A_RECLAIM) {
                 uint64_t want = (uint64_t)a->mib * MG_MIB, most = st.total * cfg.grant_max_pct / 100;
-                asked = proactive_reclaim(want < most ? want : most, bit, NULL, fire[k].rule, trig, now);
+                asked = proactive_reclaim(want < most ? want : most, bit, NULL, r, trig, now);
             } else if (a->kind == MGR_A_FREEZE) {
                 for (int i = 0; i < nprocs; ++i) {
                     mg_proc *p = &procs[i];
                     if (!(qs[i].rx.mask & bit) || !mgr_target_ok(p)) continue;
+                    if (p->cap && p->cap_reason == MG_CAP_LEAK) continue; /* never downgrade a sticky leak freeze */
                     uint64_t v = mg_freeze_value(&cfg, p);
                     if (p->cap && p->cap <= v) continue;
                     mg_action act = { .kind = MG_ACT_CAP, .pid = p->pid, .old_value = p->cap, .new_value = v };
@@ -1172,9 +1191,11 @@ static void rules_install(const mgr_set *next, const char *source, uint64_t now)
     int act = 0, sh = 0, dis = 0;
     for (int r = 0; r < rules.nrules; ++r) { if (rules.r[r].mode == MGR_ACTIVE) act++; else if (rules.r[r].mode == MGR_SHADOW) sh++; else dis++; }
     char extra[192];
-    snprintf(extra, sizeof extra, "\"source\":\"%s\",\"set_version\":%u,\"rules\":%d,\"active\":%d,\"shadow\":%d,\"disabled\":%d", source, rules.version,
-             rules.nrules, act, sh, dis);
-    emit_proc_event("ruleset_loaded", NULL, 0, extra);
+    jbuf ej = { extra, sizeof extra, 0, 0 };
+    jb(&ej, "\"source\":");
+    jb_str(&ej, source);
+    jb(&ej, ",\"set_version\":%u,\"rules\":%d,\"active\":%d,\"shadow\":%d,\"disabled\":%d", rules.version, rules.nrules, act, sh, dis);
+    emit_proc_event("ruleset_loaded", NULL, 0, ej.overflow ? NULL : extra);
     (void)now;
 }
 
@@ -1260,25 +1281,53 @@ static int on_pulse(message_context_t *ctp, int code, unsigned flags, void *hand
 
 /* ---------- resource manager ---------- */
 
+static int caller_allowed(resmgr_context_t *ctp);
+
 static IOFUNC_OCB_T *ocb_calloc(resmgr_context_t *ctp, IOFUNC_ATTR_T *a) {
-    (void)ctp; (void)a;
+    (void)a;
+    int used = 0, slot = -1;
+    for (int i = 0; i < MAX_OCBS; ++i) {
+        if (ocbs[i]) used++;
+        else if (slot < 0) slot = i;
+    }
+    /* Reserve the last 16 OCB slots for privileged callers (memgov-guard, memgovctl, memgov-agent). */
+    if (slot < 0 || (used >= MAX_OCBS - 16 && !caller_allowed(ctp))) { errno = EMFILE; return NULL; }
     struct mg_ocb *o = calloc(1, sizeof *o);
     if (!o) return NULL;
-    for (int i = 0; i < MAX_OCBS; ++i) if (!ocbs[i]) { ocbs[i] = o; return o; }
-    free(o);
-    errno = EMFILE;
-    return NULL;
+    ocbs[slot] = o;
+    return o;
 }
 
 static void ocb_free(IOFUNC_OCB_T *o) {
     for (int i = 0; i < MAX_OCBS; ++i) if (ocbs[i] == o) ocbs[i] = NULL;
     if (o->subscribed) {
-        char extra[64];
-        snprintf(extra, sizeof extra, "\"subscriber\":\"%s\"", o->sub_name);
-        emit_proc_event("unsubscribe", NULL, o->sub_pid, extra);
+        char extra[96];
+        jbuf ej = { extra, sizeof extra, 0, 0 };
+        jb(&ej, "\"subscriber\":");
+        jb_str(&ej, o->sub_name);
+        emit_proc_event("unsubscribe", NULL, o->sub_pid, ej.overflow ? NULL : extra);
     }
     free(o->status);
     free(o);
+}
+
+/* Cleans up held _RESMGR_NOREPLY requests (blocked stream reads and held admission grants) when a
+ * client is interrupted by a signal or a kernel timeout. */
+static int mg_unblock(resmgr_context_t *ctp, io_pulse_t *msg, RESMGR_OCB_T *o) {
+    if (o && o->pending == ctp->rcvid) {
+        o->pending = 0;
+        o->pending_n = 0;
+    }
+    for (int k = 0; k < MAX_GRANTS; ++k) {
+        grant_t *g = &grants[k];
+        if (!g->used || !g->waiting || g->proactive || g->rcvid != ctp->rcvid) continue;
+        withdraw_donors(g, 0);
+        grant_event("grant_cancelled", g, "\"reason\":\"client unblocked\"");
+        memset(g, 0, sizeof *g);
+    }
+    if (o) return iofunc_unblock_default(ctp, msg, &o->hdr);
+    MsgError(ctp->rcvid, EINTR);
+    return _RESMGR_NOREPLY;
 }
 
 static iofunc_funcs_t ocb_funcs = { .nfuncs = _IOFUNC_NFUNCS, .ocb_calloc = ocb_calloc, .ocb_free = ocb_free };
@@ -1311,6 +1360,7 @@ static int mg_read(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *o) {
     if ((msg->i.xtype & _IO_XTYPE_MASK) != _IO_XTYPE_NONE) return ENOSYS;
     size_t nbytes = msg->i.nbytes;
     if (o->stream) {
+        if (o->pending) return EBUSY;
         if (!stream_reply(o, ctp->rcvid, nbytes)) { o->pending = ctp->rcvid; o->pending_n = nbytes; }
         return _RESMGR_NOREPLY;
     }
@@ -1364,18 +1414,24 @@ static void decision_reject(const char *source, const char *action, int pid, con
     char buf[768];
     jbuf j;
     record_begin(&j, buf, sizeof buf, "decision", now_ns());
-    jb(&j, ",\"source\":\"%s\",\"trigger\":\"request\",\"action\":\"%s\",\"pid\":%d,\"reason\":", source, action, pid);
+    jb(&j, ",\"source\":");
+    jb_str(&j, source);
+    jb(&j, ",\"trigger\":\"request\",\"action\":\"%s\",\"pid\":%d,\"reason\":", action, pid);
     jb_str(&j, why);
     jb(&j, ",\"applied\":false,\"dry_run\":%s,\"rejected\":%s,\"error\":", dry_run ? "true" : "false", err ? "true" : "false");
     jb_str(&j, errno_name(err));
     record_end(&j, "decision");
 }
 
+/* Verifies that both the client-declared nbytes and the kernel-delivered ctp->size cover the input. */
+static int devctl_in_ok(const resmgr_context_t *ctp, const io_devctl_t *msg, size_t need) {
+    return msg->i.nbytes >= need && (size_t)ctp->size >= sizeof msg->i + need;
+}
+
 static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
     int status = iofunc_devctl_default(ctp, msg, &o->hdr);
     if (status != _RESMGR_DEFAULT) return status;
     void *data = _DEVCTL_DATA(msg->i);
-    size_t in = msg->i.nbytes;
     size_t out = 0;
     uint64_t now = now_ns();
     switch ((unsigned)msg->i.dcmd) {
@@ -1384,8 +1440,9 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         out = sizeof(memgov_status_t);
         break;
     case (unsigned)DCMD_MEMGOV_SUBSCRIBE: {
-        if (in < sizeof(memgov_subscribe_t)) return EINVAL;
+        if (!devctl_in_ok(ctp, msg, sizeof(memgov_subscribe_t))) return EINVAL;
         memgov_subscribe_t *s = data;
+        if (MsgVerifyEvent(ctp->rcvid, &s->event) == -1) return EINVAL;
         o->subscribed = 1;
         o->sub_rcvid = ctp->rcvid;
         o->sub_ev = s->event;
@@ -1401,7 +1458,7 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         break;
     }
     case (unsigned)DCMD_MEMGOV_REPORT: {
-        if (in < sizeof(memgov_report_t)) return EINVAL;
+        if (!devctl_in_ok(ctp, msg, sizeof(memgov_report_t))) return EINVAL;
         memgov_report_t *r = data;
         char extra[512];
         jbuf ej = { extra, sizeof extra, 0, 0 };
@@ -1424,7 +1481,7 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         break;
     }
     case (unsigned)DCMD_MEMGOV_LIVE_PLAN: {
-        if (in < sizeof(memgov_live_plan_t)) return EINVAL;
+        if (!devctl_in_ok(ctp, msg, sizeof(memgov_live_plan_t))) return EINVAL;
         memgov_live_plan_t req = ((memgov_live_plan_msg_t *)data)->in;
         memgov_result_t *res = &((memgov_live_plan_msg_t *)data)->out;
         mg_config next_cfg = cfg;
@@ -1486,7 +1543,7 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         break;
     }
     case (unsigned)DCMD_MEMGOV_SET_PROC: {
-        if (in < sizeof(memgov_set_proc_t)) return EINVAL;
+        if (!devctl_in_ok(ctp, msg, sizeof(memgov_set_proc_t))) return EINVAL;
         memgov_set_proc_t req = ((memgov_set_proc_msg_t *)data)->in;
         memgov_result_t *res = &((memgov_set_proc_msg_t *)data)->out;
         char source[17], reason[121], msgtxt[160];
@@ -1510,13 +1567,14 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         else {
             if (has_cap) { apply_action(&cap_act, source, "request", now, why); res->applied = 1; }
             run_rules(now, "request", now);
-            if (i >= 0) arm_grow(find_proc(req.pid));
+            int pi = find_proc(req.pid);
+            if (pi >= 0) arm_grow(pi);
         }
         out = sizeof(memgov_result_t);
         break;
     }
     case (unsigned)DCMD_MEMGOV_SET_TIER: {
-        if (in < sizeof(memgov_set_tier_t)) return EINVAL;
+        if (!devctl_in_ok(ctp, msg, sizeof(memgov_set_tier_t))) return EINVAL;
         memgov_set_tier_t req = ((memgov_set_tier_msg_t *)data)->in;
         memgov_result_t *res = &((memgov_set_tier_msg_t *)data)->out;
         char source[17], reason[121], msgtxt[160];
@@ -1537,8 +1595,10 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
             char buf[768];
             jbuf j;
             record_begin(&j, buf, sizeof buf, "decision", now_ns());
-            jb(&j, ",\"source\":\"%s\",\"trigger\":\"request\",\"action\":\"class_tier\",\"pid\":0,\"class\":\"%s\",\"old\":%u,\"new\":%u,\"reason\":",
-               source, mg_class_names[req.cls], old, cfg.tier[req.cls]);
+            jb(&j, ",\"source\":");
+            jb_str(&j, source);
+            jb(&j, ",\"trigger\":\"request\",\"action\":\"class_tier\",\"pid\":0,\"class\":\"%s\",\"old\":%u,\"new\":%u,\"reason\":",
+               mg_class_names[req.cls], old, cfg.tier[req.cls]);
             jb_str(&j, why);
             jb(&j, ",\"applied\":true,\"dry_run\":false,\"error\":\"\",\"trigger_t_ns\":%llu,\"latency_ns\":0", (unsigned long long)now);
             record_end(&j, "decision");
@@ -1549,7 +1609,7 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         break;
     }
     case (unsigned)DCMD_MEMGOV_LEASE: {
-        if (in < sizeof(memgov_lease_t)) return EINVAL;
+        if (!devctl_in_ok(ctp, msg, sizeof(memgov_lease_t))) return EINVAL;
         memgov_lease_t req = ((memgov_lease_msg_t *)data)->in;
         memgov_result_t *res = &((memgov_lease_msg_t *)data)->out;
         char holder[MG_HOLDER], mode[MG_HOLDER];
@@ -1562,6 +1622,12 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
             res->result = EBUSY;
             snprintf(res->message, sizeof res->message, "fenced: %s holds the control lease (epoch %llu)", lease.holder, (unsigned long long)lease.epoch);
         } else {
+            if (mg_lease_expired(&lease, now)) {
+                char why[96];
+                snprintf(why, sizeof why, "lease expired before takeover by %s", holder);
+                lease.active = 0;
+                lease_fallback(now, "lease_expired", why);
+            }
             int r = mg_lease_update(&lease, holder, mode, req.ms, now);
             if (r == MG_LEASE_GRANTED) emit_lease_event("lease", NULL, now, 0, 0);
             if (r == MG_LEASE_RELEASED) {
@@ -1577,7 +1643,7 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         break;
     }
     case (unsigned)DCMD_MEMGOV_LEASE2: {
-        if (in < sizeof(memgov_lease2_t)) return EINVAL;
+        if (!devctl_in_ok(ctp, msg, sizeof(memgov_lease2_t))) return EINVAL;
         memgov_lease2_t req = ((memgov_lease2_msg_t *)data)->in;
         memgov_lease2_reply_t *res = &((memgov_lease2_msg_t *)data)->out;
         char holder[MG_HOLDER], mode[MG_HOLDER];
@@ -1590,6 +1656,12 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
             err = EINVAL;
             snprintf(msgtxt, sizeof msgtxt, "lease must be 200..60000 ms (0 releases it), priority 1..9");
         } else {
+            if (mg_lease_expired(&lease, now)) {
+                char why[96];
+                snprintf(why, sizeof why, "lease expired before takeover by %s", holder);
+                lease.active = 0;
+                lease_fallback(now, "lease_expired", why);
+            }
             int live = lease.active && now <= lease.expires_ns;
             uint32_t held = live ? (lease.fenced ? lease.priority : 0) : 0;
             /* Preemption: undo the old holder's changes before the new one takes over. */
@@ -1622,7 +1694,7 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         break;
     }
     case (unsigned)DCMD_MEMGOV_COMMAND: {
-        if (in < sizeof(memgov_command_t)) return EINVAL;
+        if (!devctl_in_ok(ctp, msg, sizeof(memgov_command_t))) return EINVAL;
         memgov_command_t req = ((memgov_command_msg_t *)data)->in;
         memgov_result_t *res = &((memgov_command_msg_t *)data)->out;
         char source[17], reason[97], glob[MG_NAME], msgtxt[160] = "";
@@ -1649,8 +1721,10 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
                 char buf[768];
                 jbuf j;
                 record_begin(&j, buf, sizeof buf, "decision", now_ns());
-                jb(&j, ",\"source\":\"%s\",\"trigger\":\"command\",\"action\":\"class_tier\",\"pid\":0,\"class\":\"%s\",\"old\":%u,\"new\":%u,\"epoch\":%llu,\"reason\":",
-                   source, mg_class_names[req.cls], old, cfg.tier[req.cls], (unsigned long long)lease.epoch);
+                jb(&j, ",\"source\":");
+                jb_str(&j, source);
+                jb(&j, ",\"trigger\":\"command\",\"action\":\"class_tier\",\"pid\":0,\"class\":\"%s\",\"old\":%u,\"new\":%u,\"epoch\":%llu,\"reason\":",
+                   mg_class_names[req.cls], old, cfg.tier[req.cls], (unsigned long long)lease.epoch);
                 jb_str(&j, reason);
                 jb(&j, ",\"applied\":true,\"dry_run\":false,\"error\":\"\",\"trigger_t_ns\":%llu,\"latency_ns\":0", (unsigned long long)now);
                 record_end(&j, "decision");
@@ -1665,7 +1739,7 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
             else {
                 char src[24];
                 snprintf(src, sizeof src, "cmd:%s", source);
-                int asked = proactive_reclaim(req.bytes, 0, glob, -1, src, now);
+                int asked = proactive_reclaim(req.bytes, 0, glob, NULL, src, now);
                 snprintf(msgtxt, sizeof msgtxt, asked ? "asked %d donors" : "no eligible donor (cooperative, declared reclaimable, not busy)", asked);
                 applied = asked > 0;
             }
@@ -1683,11 +1757,11 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         break;
     }
     case (unsigned)DCMD_MEMGOV_RULES: {
-        if (in < offsetof(memgov_rules_load_t, text)) return EINVAL;
+        if (!devctl_in_ok(ctp, msg, offsetof(memgov_rules_load_t, text))) return EINVAL;
         memgov_rules_load_t *req = &((memgov_rules_msg_t *)data)->in;
         static char text[MEMGOV_RULES_TEXT + 1];
         size_t len = req->len < MEMGOV_RULES_TEXT ? req->len : MEMGOV_RULES_TEXT;
-        if (in < offsetof(memgov_rules_load_t, text) + len) return EINVAL;
+        if (!devctl_in_ok(ctp, msg, offsetof(memgov_rules_load_t, text) + len)) return EINVAL;
         memcpy(text, req->text, len);
         text[len] = 0;
         uint64_t epoch = req->epoch, nonce = req->nonce;
@@ -1772,7 +1846,7 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         break;
     }
     case (unsigned)DCMD_MEMGOV_REQUEST: {
-        if (in < sizeof(memgov_request_t)) return EINVAL;
+        if (!devctl_in_ok(ctp, msg, sizeof(memgov_request_t))) return EINVAL;
         if (grant_request(ctp, (memgov_request_msg_t *)data, now)) return _RESMGR_NOREPLY;
         out = sizeof(memgov_grant_t);
         break;
@@ -1790,12 +1864,12 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         break;
     }
     case (unsigned)DCMD_MEMGOV_RECLAIM_ACK: {
-        if (in < sizeof(memgov_ack_t)) return EINVAL;
+        if (!devctl_in_ok(ctp, msg, sizeof(memgov_ack_t))) return EINVAL;
         grant_ack(ctp->info.pid, (memgov_ack_t *)data, now);
         break;
     }
     case (unsigned)DCMD_MEMGOV_STREAM: {
-        uint32_t backlog = in >= sizeof(memgov_stream_t) ? ((memgov_stream_t *)data)->backlog : 0;
+        uint32_t backlog = devctl_in_ok(ctp, msg, sizeof(memgov_stream_t)) ? ((memgov_stream_t *)data)->backlog : 0;
         uint64_t avail = ring_next - ring_oldest();
         o->stream = 1;
         o->next_seq = ring_next - (backlog < avail ? backlog : avail);
@@ -1921,6 +1995,7 @@ static void probe_platform(const char *helper) {
             posix_spawn_file_actions_init(&fa);
             posix_spawn_file_actions_adddup2(&fa, fds[1], STDOUT_FILENO);
             posix_spawn_file_actions_addclose(&fa, fds[0]);
+            posix_spawn_file_actions_addclose(&fa, fds[1]);
             char *args[] = { (char *)helper, "--json", NULL };
             extern char **environ;
             if (posix_spawn(&child, helper, &fa, NULL, args, environ) != 0) child = -1;
@@ -1931,8 +2006,11 @@ static void probe_platform(const char *helper) {
                 uint64_t t = now_ns();
                 if (t >= deadline) break;
                 struct pollfd pfd = { .fd = fds[0], .events = POLLIN };
-                if (poll(&pfd, 1, (int)((deadline - t) / MG_MS) + 1) <= 0) break;
+                int pr = poll(&pfd, 1, (int)((deadline - t) / MG_MS) + 1);
+                if (pr < 0 && errno == EINTR) continue;
+                if (pr <= 0) break;
                 ssize_t k = read(fds[0], out + n, sizeof out - 1 - n);
+                if (k < 0 && errno == EINTR) continue;
                 if (k <= 0) break;
                 n += (size_t)k;
             }
@@ -1996,9 +2074,17 @@ int main(int argc, char **argv) {
     signal(SIGHUP, SIG_IGN);
     signal(SIGPIPE, SIG_IGN);
     if (!identify) {
-        /* next to this program: memgov-guard and the scripts start it as ./memgov or by full path */
-        const char *slash = strrchr(argv[0], '/');
-        snprintf(identify_default, sizeof identify_default, "%.*s/memgov-identify", slash ? (int)(slash - argv[0]) : 1, slash ? argv[0] : ".");
+        /* next to this program: prefer /proc/self/exefile so PATH launches also find memgov-identify */
+        char selfexe[PATH_MAX] = "";
+        int sfd = open("/proc/self/exefile", O_RDONLY);
+        if (sfd != -1) {
+            ssize_t sr = read(sfd, selfexe, sizeof selfexe - 1);
+            close(sfd);
+            if (sr > 0) { selfexe[sr] = 0; while (sr > 0 && (selfexe[sr - 1] == '\n' || selfexe[sr - 1] == 0)) selfexe[--sr] = 0; }
+        }
+        const char *ref = selfexe[0] ? selfexe : argv[0];
+        const char *slash = strrchr(ref, '/');
+        snprintf(identify_default, sizeof identify_default, "%.*s/memgov-identify", slash ? (int)(slash - ref) : 1, slash ? ref : ".");
         identify = identify_default;
     }
     probe_platform(identify);
@@ -2015,6 +2101,7 @@ int main(int argc, char **argv) {
     iofunc_func_init(_RESMGR_CONNECT_NFUNCS, &cfuncs, _RESMGR_IO_NFUNCS, &iofuncs);
     iofuncs.read = mg_read;
     iofuncs.devctl = mg_devctl;
+    iofuncs.unblock = mg_unblock;
     iofunc_attr_init(&attr, S_IFCHR | 0666, NULL, NULL);
     attr.mount = &mountpoint;
     if (resmgr_attach(dpp, &rattr, MEMGOV_PATH, _FTYPE_ANY, 0, &cfuncs, &iofuncs, &attr) == -1) {
@@ -2037,7 +2124,8 @@ int main(int argc, char **argv) {
     free_id = value_read_handle(PROCMGR_VALUE_FREE_MEM, 0);
     if (!total_bytes || free_id == -1) { fprintf(stderr, "memgov: cannot read system memory\n"); return 1; }
     st.total = total_bytes;
-    st.free = (uint64_t)value_now(free_id);
+    long long f0 = value_now(free_id);
+    st.free = f0 >= 0 ? (uint64_t)f0 : 0;
     st.level = MG_OK;
     uint64_t now = now_ns();
     st.level_ns = now;

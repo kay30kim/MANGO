@@ -80,6 +80,7 @@ static inline mg_recovery mg_recover_journal(const char *path) {
     size_t len = 0;
     for (;;) {
         ssize_t k = read(fd, data + len, sizeof data - len);
+        if (k < 0 && errno == EINTR) continue;
         if (k <= 0) break;
         len += (size_t)k;
         if (len == sizeof data) break;
@@ -102,7 +103,7 @@ static inline mg_recovery mg_recover_journal(const char *path) {
         nw.rlim_cur = mg_lim_to(target);
         if (prlimit(e[i].pid, res, &nw, NULL) == 0) r.restored++; else r.failed++;
     }
-    unlink(path);
+    if (r.failed == 0) unlink(path);
     return r;
 }
 

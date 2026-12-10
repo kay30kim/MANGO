@@ -18,6 +18,7 @@
  * Stdin commands use the same syntax as set-proc / set-tier / lease / fault; each gets one
  * {"type":"reply"} line.
  */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -212,18 +213,44 @@ static int run_command(int fd, char *line) {
             else snprintf(res.message, sizeof res.message, "devctl: %s", strerror(err));
         }
     } else if (strcmp(cmd, "fault") == 0) {
-        /* Demo fault injection: stop, kill or resume memgov itself. The pid comes from the status. */
+        /* Demo fault injection: stop, kill or resume memgov itself. resume-memgov locates memgov
+         * via /proc instead of DCMD_MEMGOV_STATUS, because a SIGSTOP'd memgov cannot answer devctls. */
         tok = strtok_r(NULL, " \t\r\n", &save);
         int sig = !tok ? 0 : strcmp(tok, "hang-memgov") == 0 ? SIGSTOP : strcmp(tok, "kill-memgov") == 0 ? SIGKILL :
                   strcmp(tok, "resume-memgov") == 0 ? SIGCONT : 0;
         memgov_status_t st;
         if (!sig) snprintf(res.message, sizeof res.message, "usage: fault <hang-memgov|kill-memgov|resume-memgov>");
-        else if ((err = devctl(fd, DCMD_MEMGOV_STATUS, &st, sizeof st, NULL)) != EOK) snprintf(res.message, sizeof res.message, "status: %s", strerror(err));
-        else {
+        else if (sig == SIGCONT) {
+            int found = 0;
+            DIR *dp = opendir("/proc");
+            if (dp) {
+                struct dirent *de;
+                pid_t self = getpid();
+                while ((de = readdir(dp))) {
+                    char *end;
+                    long p = strtol(de->d_name, &end, 10);
+                    if (*end || p <= 0 || (pid_t)p == self) continue;
+                    char nm[MG_STATE_NAME] = "";
+                    if (mg_read_name((int)p, nm, sizeof nm) == 0 && strcmp(nm, "memgov") == 0) { found = (int)p; break; }
+                }
+                closedir(dp);
+            }
+            if (!found) { err = ESRCH; snprintf(res.message, sizeof res.message, "memgov process not found in /proc"); }
+            else {
+                pid = found;
+                err = kill(found, SIGCONT) == -1 ? errno : 0;
+                res.applied = err == 0;
+                snprintf(res.message, sizeof res.message, "SIGCONT sent to memgov (pid %d)", found);
+            }
+        } else if ((err = devctl(fd, DCMD_MEMGOV_STATUS, &st, sizeof st, NULL)) != EOK) {
+            char eb[64] = "";
+            strerror_r(err, eb, sizeof eb);
+            snprintf(res.message, sizeof res.message, "status: %s", eb);
+        } else {
             pid = st.pid;
             err = kill(st.pid, sig) == -1 ? errno : 0;
             res.applied = err == 0;
-            snprintf(res.message, sizeof res.message, "%s sent to memgov (pid %d)", sig == SIGSTOP ? "SIGSTOP" : sig == SIGKILL ? "SIGKILL" : "SIGCONT", (int)st.pid);
+            snprintf(res.message, sizeof res.message, "%s sent to memgov (pid %d)", sig == SIGSTOP ? "SIGSTOP" : "SIGKILL", (int)st.pid);
         }
     } else {
         snprintf(res.message, sizeof res.message, "unknown command \"%s\"", cmd);
@@ -231,12 +258,14 @@ static int run_command(int fd, char *line) {
     /* A lease renewal every second would flood the telemetry: only grants, releases and errors
      * are reported. */
     if (strcmp(cmd, "lease") == 0 && err == 0 && strncmp(res.message, "renewed", 7) == 0) return 0;
+    char errbuf[64] = "";
+    if (err) strerror_r(err, errbuf, sizeof errbuf);
     pthread_mutex_lock(&out_lock);
     printf("{\"type\":\"reply\",\"cmd\":");
     json_str(stdout, cmd);
     if (strcmp(cmd, "live-plan") == 0) printf(",\"request_id\":%llu", (unsigned long long)request_id);
     printf(",\"pid\":%d,\"result\":%d,\"error\":", pid, err);
-    json_str(stdout, err ? strerror(err) : "");
+    json_str(stdout, errbuf);
     printf(",\"applied\":%s,\"message\":", res.applied ? "true" : "false");
     json_str(stdout, res.message);
     if (err) {
@@ -286,9 +315,11 @@ static int stream(int backlog, int commands, int serial_raw) {
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) {
             /* memgov stopped (the connection is gone) or closed the stream: say so in-band. */
+            char eb[64] = "";
+            if (n < 0) strerror_r(errno, eb, sizeof eb);
             pthread_mutex_lock(&out_lock);
             printf("{\"type\":\"end\",\"reason\":");
-            json_str(stdout, n == 0 ? "end of stream" : strerror(errno));
+            json_str(stdout, n == 0 ? "end of stream" : eb);
             printf("}\n");
             fflush(stdout);
             pthread_mutex_unlock(&out_lock);
@@ -333,8 +364,10 @@ static int print_limits(int pid) {
         if (x[k] == RLIM_INFINITY) snprintf(v[k], sizeof v[k], "\"unlimited\"");
         else snprintf(v[k], sizeof v[k], "%llu", (unsigned long long)x[k]);
     }
-    printf("{\"pid\":%d,\"name\":\"%s\",\"start_ns\":%llu,\"data\":{\"soft\":%s,\"hard\":%s},\"freemem\":{\"soft\":%s,\"hard\":%s}}\n",
-           pid, name, (unsigned long long)mg_read_start_ns(pid), v[0], v[1], v[2], v[3]);
+    printf("{\"pid\":%d,\"name\":", pid);
+    json_str(stdout, name);
+    printf(",\"start_ns\":%llu,\"data\":{\"soft\":%s,\"hard\":%s},\"freemem\":{\"soft\":%s,\"hard\":%s}}\n",
+           (unsigned long long)mg_read_start_ns(pid), v[0], v[1], v[2], v[3]);
     return 0;
 }
 
@@ -382,6 +415,7 @@ int main(int argc, char **argv) {
         size_t len = 0;
         for (int i = 1; i < argc && len < sizeof line - 2; ++i)
             len += (size_t)snprintf(line + len, sizeof line - len, "%s%s", i > 1 ? " " : "", argv[i]);
+        if (strcmp(argv[1], "fault") == 0 && argc > 2 && strcmp(argv[2], "resume-memgov") == 0) return run_command(-1, line);
         int fd = open_memgov();
         return fd == -1 ? 1 : run_command(fd, line);
     }

@@ -40,6 +40,7 @@
 #include <unistd.h>
 #include <devctl.h>
 #include <sys/mman.h>
+#include <sys/neutrino.h>
 #include <sys/procfs.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -246,6 +247,8 @@ static int mg_fd = -1;
 
 static int memgov_fd(void) {
     if (mg_fd >= 0) return mg_fd;
+    uint64_t to = 1500ull * 1000000ull;
+    TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, NULL, &to, NULL);
     mg_fd = open(MEMGOV_PATH, O_RDWR);
     return mg_fd;
 }
@@ -253,8 +256,10 @@ static int memgov_fd(void) {
 static int memgov_devctl(int dcmd, void *data, size_t n) {
     int fd = memgov_fd();
     if (fd < 0) return ENOENT;
+    uint64_t to = 1500ull * 1000000ull;
+    TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, NULL, &to, NULL);
     int err = devctl(fd, dcmd, data, n, NULL);
-    if (err == EBADF || err == ENOENT || err == ESRCH) { close(mg_fd); mg_fd = -1; }
+    if (err == EBADF || err == ENOENT || err == ESRCH || err == ETIMEDOUT) { close(mg_fd); mg_fd = -1; }
     return err;
 }
 
@@ -1177,12 +1182,12 @@ static void status_json(mw_buf *w) {
     mw(w, ",\"ms_left\":%u},\"fallbacks\":%u}", s.lease_ms_left, s.fallbacks);
 }
 
-static int lease_call(client_t *c, uint32_t ms, int release, const char *mode, char *msg, size_t msgn, int *outcome) {
+static int lease_call(client_t *c, uint32_t ms, int release, int fresh, const char *mode, char *msg, size_t msgn, int *outcome) {
     memgov_lease2_msg_t m;
     memset(&m, 0, sizeof m);
     m.in.ms = release ? 0 : ms;
     m.in.priority = (uint32_t)c->priority;
-    if (c->holds) { m.in.epoch = c->epoch; m.in.nonce = c->nonce; }
+    if (c->holds && !fresh) { m.in.epoch = c->epoch; m.in.nonce = c->nonce; }
     snprintf(m.in.holder, sizeof m.in.holder, "%s", c->controller);
     snprintf(m.in.mode, sizeof m.in.mode, "%s", mode && mode[0] ? mode : c->role);
     int err = memgov_devctl(DCMD_MEMGOV_LEASE2, &m, sizeof m);
@@ -1245,7 +1250,7 @@ static void handle_request(client_t *c, char *line, size_t len) {
     int observer = !strcmp(c->role, "observer");
     if (!strcmp(type, "ping")) { send_ack(c, seq, 0, "pong", NULL); return; }
     if (!strcmp(type, "bye")) {
-        if (c->holds) { int oc; lease_call(c, 0, 1, NULL, msg, sizeof msg, &oc); }
+        if (c->holds) { int oc; lease_call(c, 0, 1, 0, NULL, msg, sizeof msg, &oc); }
         send_ack(c, seq, 0, "bye", NULL);
         return;
     }
@@ -1256,11 +1261,11 @@ static void handle_request(client_t *c, char *line, size_t len) {
         mj_str(&d, mj_get(&d, 0, "mode"), mode, sizeof mode);
         uint32_t ms = (uint32_t)mj_int(&d, mj_get(&d, 0, "ms"), 3000);
         int release = !strcmp(op, "release");
-        if (!strcmp(op, "acquire")) { c->holds = 0; c->epoch = c->nonce = 0; }      /* a fresh acquisition */
-        else if (!release && strcmp(op, "renew")) { send_ack(c, seq, EINVAL, "op must be acquire, renew or release", NULL); return; }
-        else if (!c->holds) { send_ack(c, seq, ESTALE, "this session holds no lease", "\"outcome\":\"stale\""); return; }
+        int fresh = !strcmp(op, "acquire");
+        if (!fresh && !release && strcmp(op, "renew")) { send_ack(c, seq, EINVAL, "op must be acquire, renew or release", NULL); return; }
+        if (!fresh && !c->holds) { send_ack(c, seq, ESTALE, "this session holds no lease", "\"outcome\":\"stale\""); return; }
         int outcome = -1;
-        int err = lease_call(c, ms, release, mode, msg, sizeof msg, &outcome);
+        int err = lease_call(c, ms, release, fresh, mode, msg, sizeof msg, &outcome);
         char extra[160];
         snprintf(extra, sizeof extra, "\"outcome\":\"%s\",\"epoch\":%llu,\"holds\":%s", outcome >= 0 && outcome < 6 ? mg_l2_names[outcome] : "error",
                  (unsigned long long)c->epoch, c->holds ? "true" : "false");
@@ -1346,7 +1351,9 @@ static void handle_request(client_t *c, char *line, size_t len) {
         mw_buf w;
         mw_init(&w, extra, sizeof extra);
         uint64_t c0 = mgu_now_ns();
-        mw(&w, "\"probe\":\"%s\",\"data\":{", probe);
+        mw(&w, "\"probe\":");
+        mw_str(&w, probe);
+        mw(&w, ",\"data\":{");
         probe_json(probe, glob, seconds, nmax, &w);
         mw(&w, "},\"cost_us\":%llu", (unsigned long long)((mgu_now_ns() - c0) / 1000));
         if (w.overflow) { send_ack(c, seq, E2BIG, "probe result too large", NULL); return; }
@@ -1371,7 +1378,7 @@ static void client_close(client_t *c) {
     if (c->holds) {
         char msg[128];
         int oc;
-        lease_call(c, 0, 1, NULL, msg, sizeof msg, &oc);
+        lease_call(c, 0, 1, 0, NULL, msg, sizeof msg, &oc);
         logv("agent: %s disconnected while holding the lease: released (%s)\n", c->controller, msg);
     }
     close(c->fd);
@@ -1479,7 +1486,8 @@ static int daemon_main(void) {
     signal(SIGINT, on_signal);
     signal(SIGPIPE, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
-    gethostname(hostname_, sizeof hostname_);
+    gethostname(hostname_, sizeof hostname_ - 1);
+    hostname_[sizeof hostname_ - 1] = 0;
     for (int i = 0; i < MAX_CLIENTS; ++i) client_reset(&clients[i]);
     mkdir(kb_dir, 0700);
     kb_load();
@@ -1618,9 +1626,12 @@ static int probe_main(const char *probe, const char *glob) {
                 ssize_t n = read(fd, buf, sizeof buf - 1);
                 if (n <= 0) break;
                 buf[n] = 0;
-                if (strstr(buf, "\"type\":\"sample\"")) {
-                    char *nl = strchr(buf, '\n');
-                    on_record(buf, nl ? (size_t)(nl - buf) : (size_t)n);
+                char *found = strstr(buf, "\"type\":\"sample\"");
+                if (found) {
+                    char *start = found;
+                    while (start > buf && start[-1] != '\n') start--;
+                    char *nl = strchr(start, '\n');
+                    on_record(start, nl ? (size_t)(nl - start) : strlen(start));
                     break;
                 }
             }
@@ -1632,7 +1643,9 @@ static int probe_main(const char *probe, const char *glob) {
     mw_buf w;
     mw_init(&w, out, sizeof out);
     uint64_t c0 = mgu_now_ns();
-    mw(&w, "{\"probe\":\"%s\",\"tracked\":%d,", probe, ntrack);
+    mw(&w, "{\"probe\":");
+    mw_str(&w, probe);
+    mw(&w, ",\"tracked\":%d,", ntrack);
     probe_json(probe, glob ? glob : "", 10, 4, &w);
     mw(&w, ",\"cost_us\":%llu}\n", (unsigned long long)((mgu_now_ns() - c0) / 1000));
     fputs(w.overflow ? "{\"error\":\"too large\"}\n" : out, stdout);

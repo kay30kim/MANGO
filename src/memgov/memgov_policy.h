@@ -358,6 +358,17 @@ static inline uint32_t mg_effective_tier(const mg_config *c, const mg_proc *p) {
 
 static inline void mg_hist_push(mg_proc *p, uint64_t t_ns, uint64_t bytes) {
     p->priv = bytes;
+    /* Coalesce sub-100ms bursts into the newest slot (keeping the exact latest sample) so 64 history
+     * entries always span >= 6.3 s (> the 5 s leak window) even when kernel triggers fire rapidly. */
+    if (p->hist_n >= 2) {
+        int last = (p->hist_head - 1 + MG_HIST) % MG_HIST;
+        int prev = (p->hist_head - 2 + MG_HIST) % MG_HIST;
+        if (t_ns >= p->hist_t[prev] && t_ns - p->hist_t[prev] < 100 * MG_MS) {
+            p->hist[last] = bytes;
+            p->hist_t[last] = t_ns;
+            return;
+        }
+    }
     p->hist[p->hist_head] = bytes;
     p->hist_t[p->hist_head] = t_ns;
     p->hist_head = (p->hist_head + 1) % MG_HIST;
@@ -489,15 +500,16 @@ static inline int mg_decide(const mg_config *c, mg_state *st, mg_proc *procs, in
         }
         uint64_t span = 0, growth = mg_leak_growth(c, p, now, &span);
         if (growth && !p->leak) {
-            p->leak = 1;
             uint64_t v = mg_freeze_value(c, p);
-            if (!p->cap || p->cap > v) {
-                mg_action *a = mg_push(out, max, &n, MG_ACT_CAP, p->pid, p->cap, v);
-                if (a) {
-                    snprintf(a->reason, MG_REASON, "leak: +%llu bytes in %llu ms and still growing; frozen at current usage",
-                             (unsigned long long)growth, (unsigned long long)(span / MG_MS));
-                    p->cap = v; p->cap_reason = MG_CAP_LEAK; p->cap_ns = now;
-                }
+            uint64_t target = (p->cap && p->cap < v) ? p->cap : v;
+            /* Upgrade an existing non-leak cap (e.g. pressure/remote) or install a new sticky leak cap.
+             * Only set p->leak once the cap action is actually queued (never lock out on full buffer). */
+            mg_action *a = mg_push(out, max, &n, MG_ACT_CAP, p->pid, p->cap, target);
+            if (a) {
+                snprintf(a->reason, MG_REASON, "leak: +%llu bytes in %llu ms and still growing; frozen at current usage",
+                         (unsigned long long)growth, (unsigned long long)(span / MG_MS));
+                p->leak = 1;
+                p->cap = target; p->cap_reason = MG_CAP_LEAK; p->cap_ns = now;
             }
         }
         int pressure = (st->level >= MG_LOW && p->cls == MG_BACKGROUND) || (st->level == MG_CRIT && p->cls == MG_NORMAL);
@@ -564,6 +576,10 @@ static inline int mg_remote_set_proc(const mg_config *c, mg_state *st, mg_proc *
     if (cls == MG_CRITICAL && p->cls != MG_CRITICAL) { snprintf(msg, msgn, "the critical class is assigned by configuration only"); return 1; }
     if (p->cls == MG_CRITICAL && cls != -1 && cls != MG_CRITICAL) { snprintf(msg, msgn, "%s is critical and cannot be demoted remotely", p->name); return 1; }
     if (p->cls == MG_CRITICAL && cap > 0) { snprintf(msg, msgn, "critical processes are never capped"); return 1; }
+    if (cap >= 0 && p->cap && p->cap_reason == MG_CAP_LEAK && (cap == 0 || (uint64_t)cap > p->cap)) {
+        snprintf(msg, msgn, "%s has a sticky leak cap and cannot be uncapped or loosened remotely", p->name);
+        return 1;
+    }
     if (cap < -1) { snprintf(msg, msgn, "invalid cap"); return 22; }
     if (p->remote_ns && now - p->remote_ns < c->remote_cooldown_ns) {
         snprintf(msg, msgn, "cooldown: last change %llu ms ago (minimum %llu ms)",

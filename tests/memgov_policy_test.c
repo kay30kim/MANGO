@@ -528,6 +528,47 @@ static void test_state_journal(void) {
     CHECK(crc32_known());
 }
 
+static void test_hardening_invariants(void) {
+    mg_config c = config_with_rules();
+    mg_state st = { .total = TOTAL, .free = TOTAL / 2 };
+    mg_action a[16];
+    /* 1. Rapid burst sampling (<100 ms spacing) must not evict the 5 s leak window out of 64 slots. */
+    mg_proc p;
+    mg_proc_init(&c, &p, 10, "media-indexer");
+    int detected = 0;
+    for (int i = 0; i <= 300; ++i) {
+        uint64_t t = (uint64_t)i * 25 * MG_MS; /* 40 Hz bursts for 7.5 s -> 301 samples */
+        mg_hist_push(&p, t, leak_20mib_s(t));
+        int n = mg_decide(&c, &st, &p, 1, t, a, 16);
+        if (find(a, n, MG_ACT_CAP, 10)) { detected = 1; break; }
+    }
+    CHECK(detected && p.leak && p.cap_reason == MG_CAP_LEAK);
+
+    /* 2. Remote controller cannot uncap or loosen a sticky MG_CAP_LEAK cap. */
+    mg_action ca;
+    int has = 0;
+    char msg[160];
+    uint64_t cap0 = p.cap;
+    CHECK(mg_remote_set_proc(&c, &st, &p, -1, 0, 0, 20 * S, &ca, &has, msg, sizeof msg) == 1);
+    CHECK(mg_remote_set_proc(&c, &st, &p, -1, (int64_t)(cap0 + 16 * MG_MIB), 0, 20 * S, &ca, &has, msg, sizeof msg) == 1);
+    CHECK(p.cap == cap0 && p.cap_reason == MG_CAP_LEAK);
+
+    /* 3. Leak confirmed while a temporary pressure cap is already tighter still upgrades to MG_CAP_LEAK
+     *    and never locks out if the action buffer was full. */
+    mg_proc q;
+    mg_proc_init(&c, &q, 11, "media-indexer");
+    mg_state st2 = { .total = TOTAL, .free = TOTAL / 2 };
+    for (int i = 0; i <= 10; ++i) mg_hist_push(&q, (uint64_t)i * 500 * MG_MS, leak_20mib_s((uint64_t)i * 500 * MG_MS));
+    q.tier_set = 1; q.tier_applied = 750;
+    q.cap = 60 * MG_MIB; q.cap_reason = MG_CAP_PRESSURE; q.cap_ns = 4 * S;
+    /* Full action buffer (max = 0): must NOT set q.leak = 1 prematurely */
+    CHECK(mg_decide(&c, &st2, &q, 1, 5 * S, a, 0) == 0);
+    CHECK(!q.leak && q.cap_reason == MG_CAP_PRESSURE);
+    /* With room in action buffer: upgrades pressure cap to sticky leak cap */
+    int n = mg_decide(&c, &st2, &q, 1, 5 * S, a, 16);
+    CHECK(find(a, n, MG_ACT_CAP, 11) && q.leak && q.cap_reason == MG_CAP_LEAK && q.cap == 60 * MG_MIB);
+}
+
 /* Writes a journal by hand, for the VM tests (identity and torn-journal checks):
  *   memgov_policy_test --write-journal <file> <pid> <start_ns> <data|freemem> <applied> <orig|inf> <name> [--tear] */
 static int write_journal(int argc, char **argv) {
@@ -567,6 +608,7 @@ int main(int argc, char **argv) {
     test_budgets();
     test_grants();
     test_state_journal();
+    test_hardening_invariants();
     if (failures) { printf("MEMGOV_POLICY_TEST_FAIL %d\n", failures); return 1; }
     printf("MEMGOV_POLICY_TEST_PASS\n");
     return 0;
