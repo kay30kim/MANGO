@@ -311,6 +311,17 @@ fn parse_args_from(raw: Vec<String>) -> Args {
     a
 }
 
+/// Opens the default browser (Windows, macOS, Linux). Failure is not an error: the URL is printed.
+fn open_browser(url: &str) {
+    #[cfg(target_os = "windows")]
+    let r = Command::new("cmd").args(["/c", "start", "", url]).spawn();
+    #[cfg(target_os = "macos")]
+    let r = Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let r = Command::new("xdg-open").arg(url).spawn();
+    let _ = r;
+}
+
 pub fn git_commit() -> Option<String> {
     let out = Command::new("git").args(["rev-parse", "HEAD"]).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
@@ -765,7 +776,7 @@ fn start_ui(shared: &Arc<Shared>, addr: &str, open: bool) -> thread::JoinHandle<
     println!("memgov-studio: UI at http://{addr}/");
     let _ = std::io::stdout().flush();
     if open {
-        let _ = Command::new("cmd").args(["/c", "start", "", &format!("http://{addr}/")]).spawn();
+        open_browser(&format!("http://{addr}/"));
     }
     h
 }

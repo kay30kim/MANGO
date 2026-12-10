@@ -32,7 +32,7 @@
       }
     ],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-040546-ota-footprint-managed",
+    "session": "20261130-040546-ota-footprint-managed",
     "total_bytes": 1073278976
   },
   {
@@ -43,7 +43,7 @@
     "pass": true,
     "results": [],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-040607-ota-budget-baseline",
+    "session": "20261130-040607-ota-budget-baseline",
     "total_bytes": 1073278976
   },
   {
@@ -95,7 +95,7 @@
       }
     ],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-040627-ota-budget-managed",
+    "session": "20261130-040627-ota-budget-managed",
     "total_bytes": 1073278976
   },
   {
@@ -106,7 +106,7 @@
     "pass": true,
     "results": [],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-040647-cockpit-baseline",
+    "session": "20261130-040647-cockpit-baseline",
     "total_bytes": 1073278976
   },
   {
@@ -158,7 +158,7 @@
       }
     ],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-040758-cockpit-managed",
+    "session": "20261130-040758-cockpit-managed",
     "total_bytes": 1073278976
   },
   {
@@ -169,7 +169,7 @@
     "pass": true,
     "results": [],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-040909-slow-leak-rules",
+    "session": "20261130-040909-slow-leak-rules",
     "total_bytes": 1073278976
   },
   {
@@ -221,7 +221,7 @@
       }
     ],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-041049-slow-leak-managed",
+    "session": "20261130-041049-slow-leak-managed",
     "total_bytes": 1073278976
   },
   {
@@ -265,7 +265,7 @@
       }
     ],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-041229-bursty-apps-managed",
+    "session": "20261130-041229-bursty-apps-managed",
     "total_bytes": 1073278976
   },
   {
@@ -317,7 +317,7 @@
       }
     ],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-041341-ota-under-load-managed",
+    "session": "20261130-041341-ota-under-load-managed",
     "total_bytes": 1073278976
   },
   {
@@ -361,7 +361,7 @@
       }
     ],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-041441-slow-growth-managed",
+    "session": "20261130-041441-slow-growth-managed",
     "total_bytes": 1073278976
   },
   {
@@ -413,7 +413,7 @@
       }
     ],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-041551-shm-gap-managed",
+    "session": "20261130-041551-shm-gap-managed",
     "total_bytes": 1073278976
   },
   {
@@ -465,7 +465,7 @@
       }
     ],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-041646-fallback-drill-managed",
+    "session": "20261130-041646-fallback-drill-managed",
     "total_bytes": 1073278976
   },
   {
@@ -549,7 +549,7 @@
       }
     ],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-041827-ram-contract-plain",
+    "session": "20261130-041827-ram-contract-plain",
     "total_bytes": 1073278976
   },
   {
@@ -633,7 +633,7 @@
       }
     ],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-041937-ram-contract-static",
+    "session": "20261130-041937-ram-contract-static",
     "total_bytes": 1073278976
   },
   {
@@ -717,7 +717,7 @@
       }
     ],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261130-042047-ram-contract-adaptive",
+    "session": "20261130-042047-ram-contract-adaptive",
     "total_bytes": 1073278976
   }
 ]

@@ -1,7 +1,8 @@
 from pathlib import Path
 import re, zipfile, hashlib
 root = Path(__file__).resolve().parents[1]
-sdp = Path.home() / "qnx800"
+import os
+sdp = Path(os.environ.get("QNX_SDP_DIR") or Path.home() / "qnx800")
 archive, = (sdp/"bsp").glob("*JBN836.zip")
 p = "images/generic-uefi/x86_64-generic-uefi.build"
 with zipfile.ZipFile(archive) as z:
@@ -110,7 +111,7 @@ esac
 [perms=0555] /usr/bin/smoke_test=../../../artifacts/smoke_test
 [perms=0555] /usr/bin/validate_target.sh=../../../scripts/validate_target.sh
 """
-key=(Path.home()/".ssh/id_ed25519.pub").read_text().split()
+key=Path(os.environ.get("MEMGOV_SSH_PUBKEY") or Path.home()/".ssh/id_ed25519.pub").read_text().split()
 assert key[0]=="ssh-ed25519" and len(key)>=2
 (root/"config/operator.pub").write_text(" ".join(key[:2])+"\n")
 # Same SSH policy with a RAM host key, used only when /persist does not mount.

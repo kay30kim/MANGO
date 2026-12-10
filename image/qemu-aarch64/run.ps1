@@ -30,8 +30,9 @@ if ($Action -eq 'stop') {
 }
 
 if (Get-OwnQemu) { throw "QEMU from this folder is already running (pid $((Get-OwnQemu).Id)); run.ps1 stop first" }
-foreach ($f in 'ifs.bin', 'disk-qemu') { if (-not (Test-Path (Join-Path $out $f))) { throw "vm\output\$f missing: run build.cmd first" } }
-$qemu = Join-Path ${env:ProgramFiles} 'qemu\qemu-system-aarch64.exe'
+foreach ($f in 'ifs.bin', 'disk-qemu') { if (-not (Test-Path (Join-Path $out $f))) { throw "vm\output\$f missing: run build.ps1 first" } }
+$qemuDir = if ($env:QEMU_DIR) { $env:QEMU_DIR } else { Join-Path ${env:ProgramFiles} 'qemu' }
+$qemu = Join-Path $qemuDir 'qemu-system-aarch64.exe'
 if (-not (Test-Path $qemu)) { throw "QEMU not found at $qemu" }
 $listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
 if ($listener) { throw "port $Port is in use" }

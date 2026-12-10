@@ -1,4 +1,4 @@
-# Engineering plan: hackathon readiness (QNX Global Hackathon 2026)
+﻿# Engineering plan: hackathon readiness (QNX Global Hackathon 2026)
 
 Status file for any agent that resumes this work. Update it after every milestone: what is done, what
 was measured, what is open, and where the work deviated from the plan.
@@ -67,8 +67,8 @@ Legend: TODO / IN_PROGRESS / DONE. Record commit SHA and validation output when 
 
 | Phase | Scope | Status | Commit | Validation |
 |---|---|---|---|---|
-| 0 | This plan | IN_PROGRESS | | |
-| 1 | Hygiene (path scrub, script fixes), Makefile, host test coverage | TODO | | |
+| 0 | This plan | DONE | 0a0afbc | |
+| 1 | Hygiene (path scrub, script fixes), Makefile, host test coverage | DONE | see git log | host C/C++ tests pass (policy, rules, agent, platform, 3 C++); cargo 87 pass; python 151 pass; 0 leaked paths in files and zips |
 | 2 | QNX C hardening (memgov, policy, guard, ctl, agent, supervisor) | TODO | | |
 | 3 | Solver fixes, ladder order, advisor-ml, forecast-bench, UI fixes | TODO | | |
 | 4 | Target validation (bare metal + Arm), new checks, learning evidence, screenshots | TODO | | |
@@ -76,7 +76,7 @@ Legend: TODO / IN_PROGRESS / DONE. Record commit SHA and validation output when 
 | 6 | Final verification and handoff | TODO | | |
 
 ### Phase 1 checklist
-- [ ] Scrub `C:\Users\Nico\Desktop\programas\qnx\...` from 6 JSON files and 3 ZIPs under `docs/sessions/`
+- [ ] Scrub the author's absolute Windows session paths from 6 JSON files and 3 ZIPs under `docs/sessions/`
 - [ ] `host/benchmark_dashboard.html`: remove Malgun Gothic and ko-KR
 - [ ] `image/qemu-aarch64` scripts: build.cmd message, `QEMU_DIR`
 - [ ] `image/build-image.ps1`, `configure.py`: SDP/BSP/SSH-key overrides
@@ -121,3 +121,5 @@ Legend: TODO / IN_PROGRESS / DONE. Record commit SHA and validation output when 
 `MsgVerifyEvent` rejects legitimate non-root subscribers; target unreachable and QEMU cannot boot;
 `forecast-bench` shows no gain for advisor-ml (do not publish a claim; redesign); HiGHS misses its time
 limit on `forty-apps` after solver changes; any existing suite regresses.
+
+- 2026-12-10 Phase 1 deviation: `scripts/ram-sweep.ps1` and `scripts/run-learning.ps1` keep their author-specific default hosts (VirtualBox VM / bare-metal laptop): they are lab scripts tied to that hardware, documented as such. The Makefile is written but could not be executed here (no POSIX make/qcc on this Windows box); it mirrors scripts/build-qnx.ps1 flags.

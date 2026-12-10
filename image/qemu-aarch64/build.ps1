@@ -30,7 +30,7 @@ if ($needed | Where-Object { -not (Test-Path (Join-Path $pkgs $_)) }) {
 Write-Host '== mkqnximage --type=qemu --arch=aarch64le' -ForegroundColor Cyan
 New-Item -ItemType Directory -Force (Join-Path $here 'vm'), (Join-Path $here 'logs') | Out-Null
 $log = Join-Path $here 'logs\mkqnximage.log'
-$qemuDir = Join-Path ${env:ProgramFiles} 'qemu'   # mkqnximage asks qemu-system-aarch64 for its version
+$qemuDir = if ($env:QEMU_DIR) { $env:QEMU_DIR } else { Join-Path ${env:ProgramFiles} 'qemu' }   # mkqnximage asks qemu-system-aarch64 for its version
 $cmd = "set `"PATH=$qemuDir;%PATH%`" && call `"$SdkEnv`" >nul 2>&1 && bash `"$(& $fwd (Join-Path $here 'build.sh'))`" `"$(& $fwd $here)`" `"$(& $fwd $PublicKey)`""
 & cmd /c "$cmd > `"$log`" 2>&1"
 $code = $LASTEXITCODE

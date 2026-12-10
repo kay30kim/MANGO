@@ -19,6 +19,7 @@ $programs = [ordered]@{
     'memgov_agent_test'   = @('tests\memgov_agent_test.c', '-lm')
     'memgov-identify'     = @('src\memgov\memgov_identify.c')
     'memgov_platform_test' = @('tests\memgov_platform_test.c')
+    'memgov_policy_test'  = @('tests\memgov_policy_test.c')
 }
 $failed = $false
 foreach ($name in $programs.Keys) {
@@ -36,12 +37,28 @@ foreach ($name in $programs.Keys) {
 if ($failed) { throw 'host build failed' }
 if (-not $NoTest) {
     $fixtures = Join-Path $Root 'tests\fixtures\platform'
-    foreach ($t in @('memgov_rules_test', 'memgov_agent_test', 'memgov_platform_test')) {
+    foreach ($t in @('memgov_policy_test', 'memgov_rules_test', 'memgov_agent_test', 'memgov_platform_test')) {
         $exe = Join-Path $Out "$t.exe"
         if (-not (Test-Path $exe)) { continue }
         $result = & $exe $fixtures 2>&1 | Select-Object -Last 1
         Write-Host "$t : $result"
         if ($LASTEXITCODE -ne 0) { throw "$t failed" }
+    }
+}
+# C++ workload tests (bounded cache, buffer pool, telemetry), when a C++ compiler is present
+if (Get-Command g++ -ErrorAction SilentlyContinue) {
+    foreach ($t in @('bounded_cache', 'buffer_pool', 'workload_telemetry')) {
+        $exe = Join-Path $Out "cpp_$t.exe"
+        $ErrorActionPreference = 'Continue'
+        & g++ -std=c++17 -Wall -Wextra -Werror (Join-Path $Root "tests\$t.cpp") -o $exe 2>&1 | ForEach-Object { "$_" }
+        $code = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        if ($code -ne 0) { throw "g++ failed for tests\$t.cpp" }
+        if (-not $NoTest) {
+            $result = & $exe 2>&1 | Select-Object -Last 1
+            Write-Host "$t : $result"
+            if ($LASTEXITCODE -ne 0) { throw "$t failed" }
+        }
     }
 }
 Write-Output "Built into $Out"

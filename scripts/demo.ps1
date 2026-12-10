@@ -202,8 +202,14 @@ try {
             $qa = @(); if ($SdkEnv) { $qa = @('-SdkEnv', $SdkEnv) }
             if ((Run-Script $log 'build-qnx.ps1' $qa) -ne 0) { Fail 'QNX build failed' }
             if (-not $env:LIBCLANG_PATH -and (Test-Path 'C:\Program Files\LLVM\bin\libclang.dll')) { $env:LIBCLANG_PATH = 'C:\Program Files\LLVM\bin' }
+            # HiGHS needs CMake and libclang; without them use the pure-Rust MILP solver (same model, slower)
+            $script:StudioFlags = @()
+            if (-not (Get-Command cmake -ErrorAction SilentlyContinue) -or -not ($env:LIBCLANG_PATH -and (Test-Path (Join-Path $env:LIBCLANG_PATH 'libclang.dll')))) {
+                $script:StudioFlags = @('--no-default-features', '--features', 'microlp')
+                Write-LogLine $log 'CMake or libclang not found: building memgov-studio with the microlp solver instead of HiGHS'
+            }
             Push-Location (Join-Path $Root 'host\memgov-studio')
-            try { $code = Invoke-Logged $log { & cargo build --release } } finally { Pop-Location }
+            try { $code = Invoke-Logged $log { & cargo build --release @script:StudioFlags } } finally { Pop-Location }
             if ($code -ne 0) { Fail 'memgov-studio build failed (cargo build --release)' }
             'QNX programs in .build\qnx, memgov-studio built'
         }
@@ -306,7 +312,7 @@ try {
                 $counts.host_unit = 'rules, agent and platform suites pass on this PC'
             } else { $counts.host_unit = 'skipped: no MinGW-w64 gcc on PATH' }
             Push-Location (Join-Path $Root 'host\memgov-studio')
-            try { $code = Invoke-Logged $log { & cargo test --release } } finally { Pop-Location }
+            try { $code = Invoke-Logged $log { & cargo test --release @script:StudioFlags } } finally { Pop-Location }
             if ($code -ne 0) { Fail 'memgov-studio tests failed (cargo test --release)' }
             $studioTests = (Get-Content $log | Select-String 'test result: ok\. (\d+) passed' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value } | Measure-Object -Sum).Sum
             $counts.studio = "$studioTests passed"
