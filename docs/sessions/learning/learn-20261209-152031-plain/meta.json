@@ -1,0 +1,18 @@
+{
+    "run":  "learn-20261209-152031-plain",
+    "mode":  "plain",
+    "host":  "qnx-amd.local",
+    "iterations":  10,
+    "kb":  "learn-20261209-152031-plain",
+    "cut_after":  4,
+    "repeat":  5,
+    "tiles":  384,
+    "burst_mib":  1024,
+    "gap_s":  20,
+    "free_pct":  36,
+    "started":  "2026-12-09T15:20:31",
+    "total_mib":  7122,
+    "free_mib_at_start":  6690,
+    "fill_mib":  3358,
+    "finished":  "2026-12-09T15:30:00"
+}

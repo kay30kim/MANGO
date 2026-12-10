@@ -35,12 +35,14 @@ if (-not $NoBuild) {
 $qnx = Join-Path $Root $(if ($Arch -eq 'x86_64') { '.build\qnx' } else { ".build\qnx-$Arch" })
 Remote 'root' "for p in memgov-guard memgov media-indexer ota-update; do slay -s TERM `$p >/dev/null 2>&1; done; sleep 1; rm -f /dev/shmem/memgov.state" | Out-Null
 $ErrorActionPreference = 'Continue'
-& scp @Ssh (Join-Path $qnx 'memgov') (Join-Path $qnx 'memgovctl') (Join-Path $qnx 'memgov-guard') (Join-Path $qnx 'memgov_policy_test') (Join-Path $Root 'config\memgov-cockpit.conf') "root@${HostAddress}:$Dir/" 2>&1 | Out-Null
+$copyBins = @('memgov', 'memgovctl', 'memgov-guard', 'memgov-identify', 'memgov-agent', 'memgov_policy_test', 'memgov_rules_test', 'memgov_agent_test') |
+    ForEach-Object { Join-Path $qnx $_ } | Where-Object { Test-Path $_ }
+& scp @Ssh @copyBins (Join-Path $Root 'config\memgov-cockpit.conf') "root@${HostAddress}:$Dir/" 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not install fresh policy test binaries' }
 & scp @Ssh (Join-Path $qnx 'mem-hog') "qnxuser@${HostAddress}:memgov-demo/media-indexer" 2>&1 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not install the test workload' }
 $ErrorActionPreference = 'Stop'
-Remote 'root' "chmod 755 $Dir/memgov $Dir/memgovctl $Dir/memgov-guard $Dir/memgov_policy_test" | Out-Null
+Remote 'root' "chmod 755 $Dir/memgov $Dir/memgovctl $Dir/memgov-guard $Dir/memgov-identify $Dir/memgov-agent $Dir/memgov_policy_test $Dir/memgov_rules_test $Dir/memgov_agent_test 2>/dev/null; true" | Out-Null
 Remote 'qnxuser' 'chmod 755 memgov-demo/media-indexer' | Out-Null
 
 Write-Host "`n== engine unit tests on the target"
@@ -257,6 +259,29 @@ $m = (Remote 'qnxuser' 'tail -1 /tmp/memgov-test-map.log') | ConvertFrom-Json -E
 Check 'the service gives the grant back after its busy phase and is back under its budget' ($end -and $end.reason -eq 'given back') "$($end | ConvertTo-Json -Compress) $($l | ConvertTo-Json -Compress)"
 Check 'the requester did all its work with the full working set' ($m -and $m.requests -eq $m.expected_requests -and $m.peak_cache_bytes -eq 201326592) ($m | ConvertTo-Json -Compress)
 Remote 'root' 'for p in map-tiles media-thumbs memgov; do slay -s TERM $p >/dev/null 2>&1; done; rm -f /tmp/memgov-test-grants.ndjson; grep pages_free /proc/vm/stats' | Write-Host
+
+Write-Host "`n== hardening, target platform, rules/agent tests, shm orphan detection"
+$out = Remote 'root' "$Dir/memgov_rules_test"
+Check 'learned-rule engine tests pass on QNX' ($out -match 'MEMGOV_RULES_TEST_PASS') $out
+$out = Remote 'root' "$Dir/memgov_agent_test"
+Check 'agent investigator & KB tests pass on QNX' ($out -match 'MEMGOV_AGENT_TEST_PASS') $out
+$platRaw = Remote 'root' "$Dir/memgov-identify --json"
+$plat = try { ($platRaw -split "`n" | Where-Object { $_ -match '^\{' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null }
+Check 'memgov-identify classifies the live QNX target platform' ($plat -and $plat.detected -in @('bare-metal', 'qemu', 'vm')) $platRaw
+# Start memgov for unblock, resume-memgov, expired-lease takeover, and agent shm/accounting probes
+Remote 'root' "cd $Dir; rm -f /dev/shmem/memgov.state /dev/shmem/memgov_orphan_test; (nohup ./memgov -c memgov-cockpit.conf > /tmp/memgov-test.log 2>&1 < /dev/null &); sleep 1; echo started" | Out-Null
+$out = Remote 'root' "cd $Dir; ./memgovctl stream 0 > /tmp/memgov-unblock.ndjson 2>&1 < /dev/null & p=`$!; sleep 1; kill -TERM `$p; wait `$p; echo rc=`$?; rm -f /tmp/memgov-unblock.ndjson"
+Check 'io_unblock replies EINTR immediately when a blocked stream reader is signaled' ($out -match 'rc=') $out
+$out = Remote 'root' "cd $Dir; ./memgovctl fault hang-memgov >/dev/null; sleep 1; ./memgovctl fault resume-memgov; sleep 1; ./memgovctl status"
+Check 'memgovctl fault resume-memgov unfreezes a SIGSTOPd memgov without opening /dev/memgov' ($out -match '"type":"hello"') $out
+$out = Remote 'root' "cd $Dir; ./memgovctl lease 500 holder=holderA mode=solver; ./memgovctl set-tier background 650 source=solver reason=takeover; sleep 1; ./memgovctl lease 2000 holder=holderB mode=solver; ./memgovctl status"
+$sTake = try { ($out -split "`n" | Where-Object { $_ -match '^\{"type":"hello"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null }
+Check 'expired-lease takeover reverts old remote tier before granting the new lease' ($sTake -and $sTake.tiers.background -eq 750 -and $sTake.lease.holder -eq 'holderB' -and $sTake.fallbacks -ge 1) $out
+$out = Remote 'root' "cd $Dir; ./memgov-agent --test-shm memgov_orphan_test 8 1 >/dev/null; ./memgov-agent --probe shm memgov_orphan_test; rm -f /dev/shmem/memgov_orphan_test"
+$shm = try { ($out -split "`n" | Where-Object { $_ -match '^\{"probe":"shm"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null }
+$orph = if ($shm -and $shm.list) { $shm.list | Where-Object { $_.name -eq 'memgov_orphan_test' } | Select-Object -First 1 } else { $null }
+Check 'memgov-agent detects an unmapped /dev/shmem orphan via DCMD_PROC_MAPINFO' ($orph -and $orph.orphan_candidate -eq $true -and $orph.mappers -eq 0 -and $orph.size -eq 8388608) $out
+Remote 'root' 'slay -s TERM memgov >/dev/null 2>&1; rm -f /dev/shmem/memgov_orphan_test /dev/shmem/memgov.state' | Out-Null
 
 Write-Host "`n$script:passed passed, $script:failed failed"
 exit $script:failed

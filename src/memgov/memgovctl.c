@@ -213,14 +213,15 @@ static int run_command(int fd, char *line) {
             else snprintf(res.message, sizeof res.message, "devctl: %s", strerror(err));
         }
     } else if (strcmp(cmd, "fault") == 0) {
-        /* Demo fault injection: stop, kill or resume memgov itself. resume-memgov locates memgov
-         * via /proc instead of DCMD_MEMGOV_STATUS, because a SIGSTOP'd memgov cannot answer devctls. */
+        /* Demo fault injection: stop, kill or resume memgov itself. Locate memgov via /proc when
+         * fd < 0 (CLI) or resuming, so a SIGSTOP'd memgov never blocks open(), devctl() or close(). */
         tok = strtok_r(NULL, " \t\r\n", &save);
         int sig = !tok ? 0 : strcmp(tok, "hang-memgov") == 0 ? SIGSTOP : strcmp(tok, "kill-memgov") == 0 ? SIGKILL :
                   strcmp(tok, "resume-memgov") == 0 ? SIGCONT : 0;
+        const char *sname = sig == SIGSTOP ? "SIGSTOP" : sig == SIGKILL ? "SIGKILL" : "SIGCONT";
         memgov_status_t st;
         if (!sig) snprintf(res.message, sizeof res.message, "usage: fault <hang-memgov|kill-memgov|resume-memgov>");
-        else if (sig == SIGCONT) {
+        else if (sig == SIGCONT || fd < 0) {
             int found = 0;
             DIR *dp = opendir("/proc");
             if (dp) {
@@ -238,9 +239,9 @@ static int run_command(int fd, char *line) {
             if (!found) { err = ESRCH; snprintf(res.message, sizeof res.message, "memgov process not found in /proc"); }
             else {
                 pid = found;
-                err = kill(found, SIGCONT) == -1 ? errno : 0;
+                err = kill(found, sig) == -1 ? errno : 0;
                 res.applied = err == 0;
-                snprintf(res.message, sizeof res.message, "SIGCONT sent to memgov (pid %d)", found);
+                snprintf(res.message, sizeof res.message, "%s sent to memgov (pid %d)", sname, found);
             }
         } else if ((err = devctl(fd, DCMD_MEMGOV_STATUS, &st, sizeof st, NULL)) != EOK) {
             char eb[64] = "";
@@ -250,7 +251,7 @@ static int run_command(int fd, char *line) {
             pid = st.pid;
             err = kill(st.pid, sig) == -1 ? errno : 0;
             res.applied = err == 0;
-            snprintf(res.message, sizeof res.message, "%s sent to memgov (pid %d)", sig == SIGSTOP ? "SIGSTOP" : "SIGKILL", (int)st.pid);
+            snprintf(res.message, sizeof res.message, "%s sent to memgov (pid %d)", sname, (int)st.pid);
         }
     } else {
         snprintf(res.message, sizeof res.message, "unknown command \"%s\"", cmd);
@@ -415,7 +416,7 @@ int main(int argc, char **argv) {
         size_t len = 0;
         for (int i = 1; i < argc && len < sizeof line - 2; ++i)
             len += (size_t)snprintf(line + len, sizeof line - len, "%s%s", i > 1 ? " " : "", argv[i]);
-        if (strcmp(argv[1], "fault") == 0 && argc > 2 && strcmp(argv[2], "resume-memgov") == 0) return run_command(-1, line);
+        if (strcmp(argv[1], "fault") == 0) return run_command(-1, line);
         int fd = open_memgov();
         return fd == -1 ? 1 : run_command(fd, line);
     }

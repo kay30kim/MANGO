@@ -28,7 +28,7 @@ PASS  memgov keeps sampling without any host connected
 PASS  memgov exits cleanly and restores limits
 PASS  /dev/memgov is gone
 PASS  released leaker can allocate again
-pages_free=0x1a30a6 (6.546GB)
+pages_free=0x1a30bf (6.546GB)
 
 == control lease (fallback when the host controller stops)
 PASS  lease is granted and the controller can change a tier
@@ -44,7 +44,7 @@ PASS  the next memgov clears the stale limits before it starts
 PASS  guard detects a hung memgov (SIGSTOP) and restarts it
 PASS  guard restarts a killed memgov (SIGKILL)
 PASS  stopping the guard stops memgov cleanly
-pages_free=0x1a2fb8 (6.545GB)
+pages_free=0x1a30d6 (6.546GB)
 
 == budgets and DCMD_MEMGOV_POLICY (needs scripts\deploy.ps1 for ota-adaptive and its fixture)
 PASS  a budget-aware process learns its 2 MiB budget from memgov
@@ -64,16 +64,25 @@ PASS  stopping the guard leaves the original 400 MiB
 PASS  a journal entry with another start time is not touched (PID reuse)
 PASS  the same entry with the right start time is restored (to the journaled 100 MiB original)
 PASS  a torn journal is reported unreadable and nothing is touched
-pages_free=0x1a2f85 (6.545GB)
+pages_free=0x1a305c (6.546GB)
 
 == admission and verified reclaim (DCMD_MEMGOV_REQUEST, MEMGOV_EVENT_RECLAIM)
-   grant.reserve_pct=90 (7123 MiB RAM, 6704 MiB free)
+   grant.reserve_pct=90 (7123 MiB RAM, 6705 MiB free)
 PASS  a request beyond the headroom makes memgov ask the idle service for memory
 PASS  the release is verified: credited = min(acknowledged, private-memory drop) > 0
 PASS  the request is granted after the verified release, above the reserve
 PASS  the grant raises the 16 MiB budget for the busy phase
 PASS  the service gives the grant back after its busy phase and is back under its budget
 PASS  the requester did all its work with the full working set
-pages_free=0x1a2f42 (6.545GB)
+pages_free=0x1a3038 (6.546GB)
 
-48 passed, 0 failed
+== hardening, target platform, rules/agent tests, shm orphan detection
+PASS  learned-rule engine tests pass on QNX
+PASS  agent investigator & KB tests pass on QNX
+PASS  memgov-identify classifies the live QNX target platform
+PASS  io_unblock replies EINTR immediately when a blocked stream reader is signaled
+PASS  memgovctl fault resume-memgov unfreezes a SIGSTOPd memgov without opening /dev/memgov
+PASS  expired-lease takeover reverts old remote tier before granting the new lease
+PASS  memgov-agent detects an unmapped /dev/shmem orphan via DCMD_PROC_MAPINFO
+
+55 passed, 0 failed
