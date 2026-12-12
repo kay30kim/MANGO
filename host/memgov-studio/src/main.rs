@@ -12,6 +12,7 @@
 //!   memgov-studio bench [--json]                        planners side by side on preloaded cases
 //!   memgov-studio plms <memgov.conf> [--session <dir>]  PLMS rlimits lines for the tuned classes
 //!   memgov-studio report <session>... [--json]          compare sessions (e.g. baseline vs managed)
+//!   memgov-studio sdv-report <run>... [--json]          the delivery-van cockpit experiment (docs/sdv-experiment.md)
 //!   memgov-studio advisor-mock                          stand-in advisor (NDJSON on stdin/stdout)
 //!
 //! Live mode keeps one SSH session open running `memgovctl stream --commands`: telemetry arrives as
@@ -26,6 +27,7 @@ mod advisor;
 mod manual_advisor;
 mod ml_advisor;
 mod capacity;
+mod sdv;
 mod elastic;
 mod bench;
 mod control;
@@ -200,7 +202,7 @@ pub struct Args {
 fn usage() -> ! {
     eprintln!("SSH options: --identity <path> --known-hosts <path>\nExternal AI (paused until Ask AI once): --advisor-command <JSON argv array> --advisor-deadline-ms 30000");
     eprintln!(
-        "usage:\n  memgov-studio live --host <ip> [--user root] [--port 22] [--target-profile qemu|bare-metal] [--ctl <path>] [--record <name>] [--sessions <dir>]\n                     [--no-optimizer] [--dry-run] [--interval <s>] [--reserve-mib <n>] [--advisor ml|mock|<cmd>]\n                     [--advisor-deadline-ms <n>] [--solver-deadline-ms <n>] [--retry-s <s>] [--http <addr>] [--duration <s>] [--open]\n  memgov-studio battery --host <ip> [--only a,b] [--modes managed,baseline] [--repeat 1..100] [--seconds <s>] [--battery <file>] [--open]\n  memgov-studio replay <session> [--speed <x>] [--optimizer] [--http <addr>] [--open]\n  memgov-studio optimize <session> [--every <s>]\n  memgov-studio bench [--json]\n  memgov-studio forecast-bench <session>... [--json]\n  memgov-studio plms <memgov.conf> [--session <dir>]\n  memgov-studio report <session>... [--json]\n  memgov-studio verify <scenario-session>... [--json]\n  memgov-studio capacity <sweep-dir>... [--scenario ram-contract] [--reference static] [--target adaptive] [--json]\n  memgov-studio advisor-ml\n  memgov-studio advisor-mock"
+        "usage:\n  memgov-studio live --host <ip> [--user root] [--port 22] [--target-profile qemu|bare-metal] [--ctl <path>] [--record <name>] [--sessions <dir>]\n                     [--no-optimizer] [--dry-run] [--interval <s>] [--reserve-mib <n>] [--advisor ml|mock|<cmd>]\n                     [--advisor-deadline-ms <n>] [--solver-deadline-ms <n>] [--retry-s <s>] [--http <addr>] [--duration <s>] [--open]\n  memgov-studio battery --host <ip> [--only a,b] [--modes managed,baseline] [--repeat 1..100] [--seconds <s>] [--battery <file>] [--open]\n  memgov-studio replay <session> [--speed <x>] [--optimizer] [--http <addr>] [--open]\n  memgov-studio optimize <session> [--every <s>]\n  memgov-studio bench [--json]\n  memgov-studio forecast-bench <session>... [--json]\n  memgov-studio plms <memgov.conf> [--session <dir>]\n  memgov-studio report <session>... [--json]\n  memgov-studio sdv-report <run>... [--json]\n  memgov-studio verify <scenario-session>... [--json]\n  memgov-studio capacity <sweep-dir>... [--scenario ram-contract] [--reference static] [--target adaptive] [--json]\n  memgov-studio advisor-ml\n  memgov-studio advisor-mock"
     );
     std::process::exit(2)
 }
@@ -246,7 +248,7 @@ fn parse_args_from(raw: Vec<String>) -> Args {
         json: false,
         raw: raw.clone(),
     };
-    if matches!(a.cmd.as_str(), "report" | "verify" | "capacity" | "advisor-mock" | "advisor-ml" | "forecast-bench") {
+    if matches!(a.cmd.as_str(), "report" | "verify" | "capacity" | "advisor-mock" | "advisor-ml" | "forecast-bench" | "sdv-report") {
         return a; // report takes several session paths and --json; read from `raw`
     }
     let mut i = 2;
@@ -1191,6 +1193,7 @@ fn main() {
             }
         }
         "capacity" => std::process::exit(capacity::command(&a.raw)),
+        "sdv-report" => std::process::exit(sdv::command(&a.raw)),
         "report" | "verify" => {
             let dirs: Vec<String> = a.raw.iter().skip(2).filter(|x| *x != "--json").cloned().collect();
             if dirs.is_empty() || dirs.iter().any(|d| d.starts_with("--")) {

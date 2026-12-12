@@ -1,0 +1,15 @@
+[15:39:33] run sdv-20261212-153933-uncoordinated-r2 on qnx-amd.local (policy uncoordinated, knowledge base kb-sdv-20261212-153933-uncoordinated-r2)
+[15:39:37] RAM 7122 MiB, free 6697 MiB before the run; carve-out 3026 MiB
+[15:39:41]   {"type":"hello","version":5,"t_ns":244982751100501,"total":7468675072,"free":7017439232,"level":"ok","seq":46,"tracked":29,"subscribers":0,"tiers":{"normal":980,"background":970},"dry_run":true,"interval_ms":500,"memgov_pid":112029719,"lease":{"active":false,"holder":"","mode":"","ms_left":0},"fallbacks":0,"platform":{"probe":"memgov-identify 1","detected":"bare-metal","reasons":["CPUID reports no hypervisor and the PCI server lists a physical host bridge with no virtual device: two independent sources agree"],"indicators":[{"source":"cpuid","kind":"no-virtualization","text":"no hypervisor-present bit (absence of evidence, not proof)"},{"source":"pci","kind":"physical","text":"host bridge at 00:00.0 from AMD (1022), not a chipset QEMU emulates; 26 devices, none virtual"}],"evidence":{"cpuid":{"available":true,"vendor":"AuthenticAMD","brand":"AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx","family":23,"model":24,"stepping":1,"hypervisor_bit":false,"hypervisor_leaf_read":false,"hypervisor_signature":""},"pci":{"available":true,"error":"","devices":26,"host_bridge_vendor":"1022","queries":[{"id":"1b36:*","count":0,"first":""},{"id":"1234:1111","count":0,"first":""},{"id":"1af4:*","count":0,"first":""},{"id":"8086:29c0","count":0,"first":""},{"id":"8086:1237","count":0,"first":""},{"id":"80ee:*","count":0,"first":""},{"id":"15ad:*","count":0,"first":""},{"id":"1414:*","count":0,"first":""},{"id":"5853:*","count":0,"first":""},{"id":"1ab8:*","count":0,"first":""}]},"syspage":{"cpu":"AMD G86 F23M24S1","cpus":8},"context":{"hostname":"qnx-amd","ram_bytes":7468675072,"note":"context only: never used to classify"}}}}
+[15:39:41]   ruleset: none
+[15:39:41] drive: 6 cycles of 80 s, workloads in mode uncoordinated, nav floor 0 %
+[15:47:50]   @@E carveout_ready 5
+[15:47:50]   @@E drive_start policy=uncoordinated cycles=6 carveout_mib=3026 floor_pct=0 static_nav_mib=1216
+[15:47:50]   @@E cycle=0 arrive
+[15:47:50]   @@E cycle=1 arrive
+[15:47:50]   @@E cycle=2 arrive
+[15:47:50]   @@E cycle=3 arrive
+[15:47:50]   @@E cycle=4 arrive
+[15:47:50]   @@E cycle=5 arrive
+[15:47:50]   @@E done
+[15:48:06] results in measurements\sdv\sdv-20261212-153933-uncoordinated-r2

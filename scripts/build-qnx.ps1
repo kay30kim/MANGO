@@ -44,14 +44,19 @@ $Programs = [ordered]@{
     'mem-hog'            = 'src\demo\mem_hog.c'
     'memgov_policy_test' = 'tests\memgov_policy_test.c'
     'memory_workload'    = 'src\workloads\memory_workload.cpp'
+    'surround-view'      = 'src\sdv\surround_view.c'
+    'nav-maps'           = 'src\sdv\nav_maps.c'
+    'assistant'          = 'src\sdv\assistant.c'
+    'fleet-sync'         = 'src\sdv\fleet_sync.c'
+    'ota-agent'          = 'src\sdv\ota_agent.c'
 }
 # Extra libraries some programs link. The BSD socket API lives in libsocket on QNX and the SDP ships
 # it only as a shared library (every target image has /lib/libsocket.so.4 for sshd), so those
 # programs are linked dynamically; everything else stays static.
-$Libs = @{ 'memgov-agent' = '-lsocket'; 'memgov-supervisor' = '-lm'; 'memgov_agent_test' = '-lm'; 'memgov-identify' = '-lpci' }
+$Libs = @{ 'memgov-agent' = '-lsocket'; 'memgov-supervisor' = '-lm'; 'memgov_agent_test' = '-lm'; 'memgov-identify' = '-lpci'; 'surround-view' = '-lm'; 'fleet-sync' = '-llzma' }
 # libpci (the QNX PCI server's client library) is also shared-only; memgov itself stays static and
 # runs memgov-identify once at start.
-$Dynamic = @('memgov-agent', 'memgov-identify')
+$Dynamic = @('memgov-agent', 'memgov-identify', 'fleet-sync')   # fleet-sync links the image's /usr/lib/liblzma.so.5
 $selected = @($Target | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($selected) {
     $unknown = @($selected | Where-Object { -not $Programs.Contains($_) })

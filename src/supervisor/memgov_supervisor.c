@@ -567,7 +567,19 @@ static req_t *take_req(long long seq) {
 
 typedef struct { int pid; char name[48]; int cls, protected_; uint64_t priv, reclaimable; } sproc;
 typedef struct { char name[48]; int cls, protected_; } seen_t;
-typedef struct { char name[48]; uint32_t starts, followed; uint64_t pending_t; } start_t;
+/* A program's starts as seen in telemetry: how many, how many were followed by an incident within
+ * 30 s, and its demand profile: the largest private memory it reached in the 30 s after each start
+ * (smallest and largest of those peaks over the profiled starts), with the cooperative processes
+ * that held reclaimable memory when it started (the donors a proactive rule could ask). */
+#define START_DONORS 4
+typedef struct {
+    char name[48];
+    uint32_t starts, followed, profiled;
+    uint64_t pending_t, watch_t, peak_cur, demand_min, demand_max, start_gap_min, last_start_t;
+    char donors[START_DONORS][48];
+    uint64_t donor_bytes[START_DONORS];
+    int ndonors;
+} start_t;
 
 static sproc pv[MAX_PV];
 static int npv;
@@ -745,7 +757,9 @@ static void kb_save(void) {
     if (!w.overflow) mgu_kb_write(path, buf, w.len, sizeof buf);
     mw_init(&w, buf, sizeof buf - 32);
     mw(&w, "memgov-supervisor starts 1\n");
-    for (int i = 0; i < nstarts; ++i) mw(&w, "%s\t%u\t%u\n", starts[i].name, starts[i].starts, starts[i].followed);
+    for (int i = 0; i < nstarts; ++i)
+        mw(&w, "%s\t%u\t%u\t%u\t%llu\t%llu\n", starts[i].name, starts[i].starts, starts[i].followed, starts[i].profiled,
+           (unsigned long long)starts[i].demand_min, (unsigned long long)starts[i].demand_max);
     mw(&w, "weights");
     for (int i = 0; i < FX; ++i) mw(&w, "\t%.6f", fw[i]);
     mw(&w, "\n");
@@ -821,8 +835,13 @@ static void kb_load(void) {
                 continue;
             }
             char name[48];
-            unsigned a, b;
-            if (sscanf(line, "%47[^\t]\t%u\t%u", name, &a, &b) == 3) { start_t *s = start_get(name); if (s) { s->starts = a; s->followed = b; } }
+            unsigned a, b, c = 0;
+            unsigned long long dmin = 0, dmax = 0;
+            int nf = sscanf(line, "%47[^\t]\t%u\t%u\t%u\t%llu\t%llu", name, &a, &b, &c, &dmin, &dmax);
+            if (nf >= 3) {
+                start_t *s = start_get(name);
+                if (s) { s->starts = a; s->followed = b; if (nf == 6) { s->profiled = c; s->demand_min = dmin; s->demand_max = dmax; } }
+            }
         }
     }
     kb_path(path, sizeof path, "sup-incidents.kb");
@@ -933,16 +952,25 @@ static int verify_candidate(cand_t *c) {
         n++;
         hits += h;
     }
-    if (n && !hits) { snprintf(c->reason, sizeof c->reason, "replay: its conditions held around none of %d recorded incidents", n); return 0; }
+    /* A demand-pattern candidate ("m-<program>d") rests on the starts that incidents followed: an
+     * incident record may not show the program at all (it was refused, or the episode ended
+     * between two samples), so no replay hit is not a rejection for it. */
+    size_t idl = strlen(c->id);
+    int by_starts = c->origin == MGR_O_MINER && idl > 2 && !strncmp(c->id, "m-", 2) && c->id[idl - 1] == 'd';
+    if (n && !hits && !by_starts) { snprintf(c->reason, sizeof c->reason, "replay: its conditions held around none of %d recorded incidents", n); return 0; }
     /* precision from program starts observed by this supervisor (started() conditions only) */
     for (int i = 0; i < r.ncond; ++i) {
         if (r.cond[i].kind != MGR_C_STARTED) continue;
         const char *g = ts.globs[r.cond[i].glob];
         unsigned st = 0, fo = 0;
         for (int k = 0; k < nstarts; ++k) if (mg_glob(g, starts[k].name)) { st += starts[k].starts; fo += starts[k].followed; }
-        if (st >= 4 && fo * 2 < st) {
+        if ((st >= 4 || by_starts) && fo * 2 < st) {
             snprintf(c->reason, sizeof c->reason, "replay: only %u of %u observed starts of %s were followed by an incident", fo, st, g);
             return 0;
+        }
+        if (by_starts && !hits) {
+            snprintf(c->reason, sizeof c->reason, "verified: grammar, static safety, %u of %u observed starts of %s followed by an incident", fo, st, g);
+            return 1;
         }
     }
     snprintf(c->reason, sizeof c->reason, "verified: grammar, static safety, replay %d/%d incidents", hits, n);
@@ -1091,6 +1119,32 @@ static unsigned mined_cooldown_s(const burst_t *b) {
     return c;
 }
 
+/* One donor: its name. Several: the least general glob prefix*suffix that covers them all, if it
+ * keeps at least two literal characters and does not cover the program the rule anticipates;
+ * otherwise the donor with the most reclaimable memory. Static safety (verify) then rejects it if it
+ * also covers a critical, protected or unmanaged process. */
+static void donor_glob(char donors[][48], const uint64_t *bytes, int n, const char *program, char *out, size_t outn) {
+    snprintf(out, outn, "%s", donors[0]);
+    if (n < 2) return;
+    size_t pre = strlen(donors[0]), suf = strlen(donors[0]);
+    for (int j = 1; j < n; ++j) {
+        size_t q = 0, la = strlen(donors[0]), lb = strlen(donors[j]);
+        while (q < pre && donors[j][q] == donors[0][q]) q++;
+        pre = q;
+        q = 0;
+        while (q < suf && q < la && q < lb && donors[0][la - 1 - q] == donors[j][lb - 1 - q]) q++;
+        suf = q;
+    }
+    size_t la = strlen(donors[0]);
+    if (pre + suf > la) suf = la - pre;
+    char g[48];
+    snprintf(g, sizeof g, "%.*s*%s", (int)pre, donors[0], donors[0] + la - suf);
+    if (pre + suf >= 2 && !mg_glob(g, program)) { snprintf(out, outn, "%s", g); return; }
+    int best = 0;
+    for (int j = 1; j < n; ++j) if (bytes[j] > bytes[best]) best = j;
+    snprintf(out, outn, "%s", donors[best]);
+}
+
 static void mine(void) {
     if (!cfg.miner) return;
     static burst_t pats[32];
@@ -1160,28 +1214,44 @@ static void mine(void) {
              * if it keeps at least two literal characters and does not cover the bursting program
              * itself; otherwise the donor with the most reclaimable memory. Static safety (verify)
              * then rejects it if it also covers a critical, protected or unmanaged process. */
-            snprintf(donor, sizeof donor, "%s", b->donors[0]);
-            if (b->ndonors > 1) {
-                size_t pre = strlen(b->donors[0]), suf = strlen(b->donors[0]);
-                for (int j = 1; j < b->ndonors; ++j) {
-                    size_t q = 0, la = strlen(b->donors[0]), lb = strlen(b->donors[j]);
-                    while (q < pre && b->donors[j][q] == b->donors[0][q]) q++;
-                    pre = q;
-                    q = 0;
-                    while (q < suf && q < la && q < lb && b->donors[0][la - 1 - q] == b->donors[j][lb - 1 - q]) q++;
-                    suf = q;
-                }
-                size_t la = strlen(b->donors[0]);
-                if (pre + suf > la) suf = la - pre;
-                char g[48];
-                snprintf(g, sizeof g, "%.*s*%s", (int)pre, b->donors[0], b->donors[0] + la - suf);
-                if (pre + suf >= 2 && !mg_glob(g, b->name)) snprintf(donor, sizeof donor, "%s", g);
-                else { int best = 0; for (int j = 1; j < b->ndonors; ++j) if (b->donor_bytes[j] > b->donor_bytes[best]) best = j; snprintf(donor, sizeof donor, "%s", b->donors[best]); }
-            }
+            donor_glob(b->donors, b->donor_bytes, b->ndonors, b->name, donor, sizeof donor);
             snprintf(body, sizeof body, "when started(%s,%d) then reclaim(%s,%llu) cooldown %u", b->name, cfg.miner_window_ms, donor, (unsigned long long)mib,
                      mined_cooldown_s(b));
         }
         cand_add(id, MGR_O_MINER, body, b->incidents);
+    }
+    /* Demand pattern. A program whose starts were followed by an incident at least
+     * miner.min_support times, whose demand profile is known (the largest private memory it reached
+     * in the 30 s after a start, observed at least miner.min_support times) and which started while
+     * cooperative processes held reclaimable memory: reclaim its demand from them as soon as it
+     * starts. Unlike the burst pattern it does not need an incident record to show the program's
+     * growth: memgov's reflexes can end an episode in milliseconds, between two samples, and a
+     * program refused by its RLIMIT_FREEMEM tier never grows at all. Ids are "m-<program>d" (the
+     * burst pattern's are "m-<program>b"). */
+    for (int i = 0; i < nstarts; ++i) {
+        const start_t *st = &starts[i];
+        if ((int)st->followed < cfg.miner_min_support || (int)st->profiled < cfg.miner_min_support || !st->ndonors || !last_total) continue;
+        if (st->demand_max * 50 < last_total) continue;                  /* under 2 % of RAM: not worth a rule */
+        char id[MGR_ID], body[MGR_LINE], donor[48];
+        int k = snprintf(id, sizeof id, "m-");
+        for (const char *p = st->name; *p && k < (int)sizeof id - 3; ++p) id[k++] = (char)((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '-' ? *p : '-');
+        id[k++] = 'd';
+        id[k] = 0;
+        if (cand_find(id)) { cand_find(id)->support = st->followed; continue; }
+        char dn[START_DONORS][48];
+        for (int j = 0; j < st->ndonors; ++j) snprintf(dn[j], 48, "%s", st->donors[j]);
+        donor_glob(dn, st->donor_bytes, st->ndonors, st->name, donor, sizeof donor);
+        uint64_t mib = (st->demand_max + MG_MIB - 1) / MG_MIB, donors_total = 0;
+        for (int j = 0; j < st->ndonors; ++j) donors_total += st->donor_bytes[j];
+        if (donors_total / MG_MIB < mib) mib = donors_total / MG_MIB;
+        if (mib < 1) continue;
+        if (mib > 1024) mib = 1024;
+        burst_t gap;
+        memset(&gap, 0, sizeof gap);
+        gap.gap_min = st->start_gap_min ? st->start_gap_min : UINT64_MAX;
+        snprintf(body, sizeof body, "when started(%s,%d) then reclaim(%s,%llu) cooldown %u", st->name, cfg.miner_window_ms, donor, (unsigned long long)mib,
+                 mined_cooldown_s(&gap));
+        cand_add(id, MGR_O_MINER, body, st->followed);
     }
 }
 
@@ -1705,14 +1775,45 @@ static void on_sample(const mj_doc *d, int rec) {
             for (int i = 0; i < npv && !known; ++i) known = pv[i].pid == p->pid && !strcmp(pv[i].name, p->name);
             if (!known && !p->protected_ && p->cls != MG_UNMANAGED) {
                 start_t *s = start_get(p->name);
-                if (s) { s->starts++; s->pending_t = t; }
+                if (s) {
+                    s->starts++;
+                    s->pending_t = t;
+                    if (s->last_start_t && t > s->last_start_t && (!s->start_gap_min || t - s->last_start_t < s->start_gap_min)) s->start_gap_min = t - s->last_start_t;
+                    s->last_start_t = t;
+                    if (!s->watch_t) { s->watch_t = t; s->peak_cur = 0; }
+                    /* who held idle, reclaimable memory when it started (from the previous sample) */
+                    for (int i = 0; i < npv; ++i) {
+                        const sproc *q = &pv[i];
+                        if (!q->reclaimable || q->protected_ || (q->cls != MG_NORMAL && q->cls != MG_BACKGROUND) || !strcmp(q->name, p->name)) continue;
+                        int j;
+                        for (j = 0; j < s->ndonors; ++j) if (!strcmp(s->donors[j], q->name)) break;
+                        if (j == s->ndonors) { if (s->ndonors >= START_DONORS) continue; snprintf(s->donors[j], 48, "%s", q->name); s->donor_bytes[j] = 0; s->ndonors++; }
+                        if (q->reclaimable > s->donor_bytes[j]) s->donor_bytes[j] = q->reclaimable;
+                    }
+                }
             }
         }
+        start_t *w = NULL;
+        for (int i = 0; i < nstarts && !w; ++i) if (starts[i].watch_t && !strcmp(starts[i].name, p->name)) w = &starts[i];
+        if (w && t - w->watch_t <= 30000000000ull && p->priv > w->peak_cur) w->peak_cur = p->priv;
     }
     memcpy(pv, next, sizeof next[0] * (size_t)nn);
     npv = nn;
-    for (int i = 0; i < nstarts; ++i)
-        if (starts[i].pending_t && t - starts[i].pending_t > 30000000000ull) starts[i].pending_t = 0;
+    for (int i = 0; i < nstarts; ++i) {
+        start_t *s = &starts[i];
+        if (s->pending_t && t - s->pending_t > 30000000000ull) s->pending_t = 0;
+        if (s->watch_t && t - s->watch_t > 30000000000ull) {     /* the 30 s after a start are over: fold its peak into the profile */
+            if (s->peak_cur) {
+                if (!s->profiled || s->peak_cur < s->demand_min) s->demand_min = s->peak_cur;
+                if (s->peak_cur > s->demand_max) s->demand_max = s->peak_cur;
+                s->profiled++;
+                logj("demand_profile", "\"name\":\"%s\",\"peak\":%llu,\"demand_min\":%llu,\"demand_max\":%llu,\"profiled\":%u,\"starts\":%u,\"followed\":%u",
+                     s->name, (unsigned long long)s->peak_cur, (unsigned long long)s->demand_min, (unsigned long long)s->demand_max, s->profiled, s->starts, s->followed);
+            }
+            s->watch_t = 0;
+            s->peak_cur = 0;
+        }
+    }
     have_sample = 1;
     forecast_sample(t, (double)last_free, (double)last_total);
     plan_step();

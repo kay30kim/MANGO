@@ -1,0 +1,1473 @@
+{
+  "assistant": {
+    "checksum": 12622057370141599488,
+    "cold": 1,
+    "failed": 0,
+    "loaded_seconds": 459.9,
+    "loads": 1,
+    "questions": 12,
+    "reclaimed_mib": 0.0,
+    "ttft_max_ms": 1566,
+    "ttft_ms": [
+      1566,
+      157,
+      173,
+      202,
+      156,
+      192,
+      161,
+      142,
+      182,
+      153,
+      136,
+      180
+    ],
+    "ttft_p50_ms": 173
+  },
+  "carveout_mib": 3026,
+  "cluster": {
+    "alloc_fail": 0.0,
+    "frames": 28259.0,
+    "late": 4.0,
+    "missed": 4.0
+  },
+  "cycles": 6.0,
+  "fleet_sync": {
+    "attempts": 15,
+    "crc32": [
+      180604530,
+      2524650961,
+      1353844885,
+      351908511,
+      3501944498,
+      1677334649
+    ],
+    "legs": 6,
+    "mem_errors": 9,
+    "total_ms": [
+      24066,
+      32660,
+      34487,
+      29596,
+      23682,
+      24110
+    ],
+    "uploaded": 6
+  },
+  "floor_pct": 8,
+  "memgov": {
+    "background_freezes": 6,
+    "cpu_percent_of_one_core": 0.11916071661079905,
+    "cpu_s": 0.57140156,
+    "event_kinds": {
+      "fallback": 1,
+      "grant": 121,
+      "grant_end": 121,
+      "grant_request": 121,
+      "proactive_reclaim": 2,
+      "process_create": 71,
+      "process_death": 80,
+      "process_exec": 27,
+      "reclaim_ack": 6,
+      "reclaim_request": 6,
+      "report": 2582,
+      "rule_fired": 2,
+      "rule_would_fire": 1,
+      "ruleset_loaded": 2,
+      "subscribe": 2,
+      "unsubscribe": 5
+    },
+    "freeze_detail": [
+      {
+        "cap_bytes": 40435712,
+        "event": "frozen",
+        "name": "ota-agent",
+        "t_s": 125.398835917
+      },
+      {
+        "cap_bytes": 141103104,
+        "event": "frozen",
+        "name": "fleet-sync",
+        "t_s": 125.399095366
+      },
+      {
+        "event": "released",
+        "frozen_ms": 5079,
+        "name": "ota-agent",
+        "t_s": 130.479275414
+      },
+      {
+        "event": "released",
+        "frozen_ms": 5079,
+        "name": "fleet-sync",
+        "t_s": 130.479366025
+      },
+      {
+        "cap_bytes": 40435712,
+        "event": "frozen",
+        "name": "ota-agent",
+        "t_s": 205.535072106
+      },
+      {
+        "cap_bytes": 141103104,
+        "event": "frozen",
+        "name": "fleet-sync",
+        "t_s": 205.535395045
+      },
+      {
+        "event": "released",
+        "frozen_ms": 5443,
+        "name": "fleet-sync",
+        "t_s": 210.978999812
+      },
+      {
+        "event": "released",
+        "frozen_ms": 10443,
+        "name": "ota-agent",
+        "t_s": 215.979384032
+      },
+      {
+        "cap_bytes": 40435712,
+        "event": "frozen",
+        "name": "ota-agent",
+        "t_s": 282.63592283
+      },
+      {
+        "cap_bytes": 141103104,
+        "event": "frozen",
+        "name": "fleet-sync",
+        "t_s": 282.636170578
+      },
+      {
+        "event": "released",
+        "frozen_ms": 5342,
+        "name": "fleet-sync",
+        "t_s": 287.979123262
+      },
+      {
+        "event": "released",
+        "frozen_ms": 20342,
+        "name": "ota-agent",
+        "t_s": 302.979264424
+      }
+    ],
+    "freeze_targets": {
+      "fleet-sync": 3,
+      "ota-agent": 3
+    },
+    "grant_credited_mib": 330.0,
+    "grant_wait_ms_max": 9,
+    "grants": 121,
+    "grants_denied": 0,
+    "grants_detail": [
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 0.283109523,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 0.421277452,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 0.558213798,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 0.696759419,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 0.83449931,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 0.975523726,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 1.112863663,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 1.252308661,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 1.395113555,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 1.536463134,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 1.676364031,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 1.81585762,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 1.955629604,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 2.09549769,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 2.23743104,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 1107296256,
+        "name": "assistant",
+        "t_s": 20.043630099,
+        "wait_ms": 0,
+        "want": 1107296256
+      },
+      {
+        "credited": 20971520,
+        "donors": 1,
+        "granted": 251449344,
+        "name": "surround-view",
+        "t_s": 43.005513478,
+        "wait_ms": 2,
+        "want": 251449344
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 80.001092645,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 80.138184464,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 80.275019909,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 80.418231641,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 80.557841369,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 80.698345654,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 80.83871268,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 80.979796719,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 81.119467001,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 81.259484128,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 85.098395766,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 85.238979501,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 90.108187379,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 130023424,
+        "donors": 1,
+        "granted": 251449344,
+        "name": "surround-view",
+        "t_s": 123.020695946,
+        "wait_ms": 7,
+        "want": 251449344
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 160.001181045,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 160.140244964,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 160.278884572,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 160.423264236,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 160.564422194,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 160.705758689,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 160.848610602,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 160.988800584,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 161.125733664,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 161.266289747,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 161.407536282,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 161.543237498,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 161.679692206,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 161.817213134,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 161.952879926,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 162.090203933,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 162.226706872,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 162.369489464,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 162.512116623,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 162.653594364,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 162.794713238,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 162.930403023,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 163.065317886,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 163.200755796,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 163.340279923,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 175.040117356,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 14680064,
+        "donors": 1,
+        "granted": 251449344,
+        "name": "surround-view",
+        "t_s": 203.012825827,
+        "wait_ms": 1,
+        "want": 251449344
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 240.00078392,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 240.137508667,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 240.280987492,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 240.422904973,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 240.563448913,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 240.702905852,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 240.843479298,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 240.986261349,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 241.126078769,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 241.268760721,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 241.408751558,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 241.551413532,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 241.691947013,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 241.832949377,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 241.973805847,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 242.113897333,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 242.254732272,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 242.395327318,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 242.541946086,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 242.684678704,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 242.824286107,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 242.967749072,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 243.102783642,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 243.244701873,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 243.385929162,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 243.525931972,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 243.651306792,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 245.084705013,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 251449344,
+        "name": "surround-view",
+        "t_s": 282.998654894,
+        "wait_ms": 0,
+        "want": 251449344
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 320.000498666,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 320.136636105,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 320.279525038,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 320.422322247,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 320.562344283,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 320.704850724,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 320.847484215,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 320.98733067,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 321.124520213,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 321.265767319,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 321.405118149,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 321.545169941,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 321.684593437,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 321.825019415,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 321.965794391,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 322.10550014,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 322.246986086,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 322.387954196,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 322.527735748,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 322.667804512,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 322.808871168,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 322.94897611,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 345.574063732,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 180355072,
+        "donors": 1,
+        "granted": 251449344,
+        "name": "surround-view",
+        "t_s": 363.016186452,
+        "wait_ms": 9,
+        "want": 251449344
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 400.008032228,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 400.425147079,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 400.564612865,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 400.702528258,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 400.829408578,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 400.963880175,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 401.09659535,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 405.099029497,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 67108864,
+        "name": "nav-maps",
+        "t_s": 410.414478698,
+        "wait_ms": 0,
+        "want": 67108864
+      },
+      {
+        "credited": 0,
+        "donors": 0,
+        "granted": 251449344,
+        "name": "surround-view",
+        "t_s": 443.01683523,
+        "wait_ms": 0,
+        "want": 251449344
+      }
+    ],
+    "private_peak_mib": 3.46875,
+    "proactive_asked_mib": 982.0,
+    "proactive_credited_mib": 982.0,
+    "proactive_detail": [
+      {
+        "asked": 377487360,
+        "credited": 377487360,
+        "donors": 1,
+        "ms": 19,
+        "source": "rule:m-fleet-syncd",
+        "t_s": 360.998125952,
+        "want": 744488960
+      },
+      {
+        "asked": 652214272,
+        "credited": 652214272,
+        "donors": 1,
+        "ms": 33,
+        "source": "rule:m-fleet-syncd",
+        "t_s": 441.011883152,
+        "want": 744488960
+      }
+    ],
+    "reclaim_asked_mib": {
+      "nav-maps": 1307.757656097412
+    },
+    "rule_events": [
+      {
+        "action": null,
+        "free": null,
+        "kind": "ruleset_loaded",
+        "level": null,
+        "mib": null,
+        "rule": null,
+        "t_s": 211.812107708,
+        "target": null
+      },
+      {
+        "action": "reclaim",
+        "free": 581234688,
+        "kind": "rule_would_fire",
+        "level": "ok",
+        "mib": 710,
+        "rule": "m-fleet-syncd",
+        "t_s": 280.979382237,
+        "target": "nav-maps"
+      },
+      {
+        "action": null,
+        "free": null,
+        "kind": "ruleset_loaded",
+        "level": null,
+        "mib": null,
+        "rule": null,
+        "t_s": 282.873358962,
+        "target": null
+      },
+      {
+        "action": "reclaim",
+        "free": 965464064,
+        "kind": "rule_fired",
+        "level": "ok",
+        "mib": 710,
+        "rule": "m-fleet-syncd",
+        "t_s": 360.979423879,
+        "target": "nav-maps"
+      },
+      {
+        "action": "reclaim",
+        "free": 942235648,
+        "kind": "rule_fired",
+        "level": "ok",
+        "mib": 710,
+        "rule": "m-fleet-syncd",
+        "t_s": 440.979364862,
+        "target": "nav-maps"
+      }
+    ],
+    "rules_fired": 2,
+    "rules_would_fire": 1
+  },
+  "memory": {
+    "assistant_idle_resident_mib_s": 477063.05210080626,
+    "below_critical_s": 0.0,
+    "below_low_s": 0.0,
+    "carveout_mean_mib": 3008.7734375000005,
+    "critical_episodes": 0,
+    "domain_mean_mib": 4113.910156250003,
+    "free_mean_mib": 1179.7311027076373,
+    "free_min_mib": 461.25,
+    "per_service": {
+      "assistant": {
+        "mean_mib": 1011.398003622069,
+        "peak_mib": 1056.54296875
+      },
+      "cluster": {
+        "mean_mib": 12.539062500000018,
+        "peak_mib": 12.5390625
+      },
+      "fleet-sync": {
+        "mean_mib": 189.62220456692785,
+        "peak_mib": 709.82421875
+      },
+      "nav-maps": {
+        "mean_mib": 1114.1383010357083,
+        "peak_mib": 1923.64453125
+      },
+      "ota-agent": {
+        "mean_mib": 37.3977427072875,
+        "peak_mib": 37.5625
+      },
+      "surround-view": {
+        "mean_mib": 77.54969700711793,
+        "peak_mib": 272.390625
+      }
+    },
+    "pressure_critical_s": 0.0,
+    "pressure_detail": [
+      {
+        "cycle": 1.0,
+        "duration_ms": 20.58400199999255,
+        "free_min_bytes": 382865408,
+        "offset_s": 45.398515974000006,
+        "start_s": 125.398515974
+      },
+      {
+        "cycle": 2.0,
+        "duration_ms": 18.54109900000367,
+        "free_min_bytes": 382451712,
+        "offset_s": 45.534293077,
+        "start_s": 205.534293077
+      },
+      {
+        "cycle": 3.0,
+        "duration_ms": 26.838327999996636,
+        "free_min_bytes": 441270272,
+        "offset_s": 42.63562636099999,
+        "start_s": 282.635626361
+      }
+    ],
+    "pressure_episodes": 3,
+    "pressure_low_or_worse_s": 0.06596342899999286,
+    "samples": 960,
+    "samples_below_low_episodes": 0,
+    "seconds": 479.521755367,
+    "surround_view_idle_resident_mib_s": 12671.63218352288,
+    "used_mean_mib": 5942.952491042357,
+    "used_peak_mib": 6661.43359375,
+    "workloads_gib_s": 1143.8490465075472,
+    "workloads_mean_mib": 2442.645011439111,
+    "workloads_peak_mib": 3155.73046875
+  },
+  "nav_maps": {
+    "accesses": 64185,
+    "alloc_fails": 0,
+    "decode_ms": 16615,
+    "hit_percent": 94.05,
+    "late_frames": 0,
+    "mean_cache_mib": 1108.2713985443115,
+    "misses": 3821,
+    "peak_cache_mib": 1920.0,
+    "released_on_request_mib": 1312.0,
+    "replan_max_ms": 3698,
+    "replan_p50_ms": 26,
+    "replan_p95_ms": 2970,
+    "replans": 48,
+    "route_hit_percent": 87.81,
+    "trimmed_mib": 5008.0,
+    "trims": 3
+  },
+  "ota_agent": {
+    "peak_staged_mib": 37.0,
+    "segment_crc32": [
+      2785561161,
+      1495912066,
+      1648293639,
+      3751752344,
+      1747893465,
+      2247909663,
+      978467975,
+      4038227667,
+      1409844589,
+      970052072,
+      4230646037,
+      757551535
+    ],
+    "segments": 12,
+    "staging_mib": 37,
+    "stall_ms": 0,
+    "written_bytes": 3376414720
+  },
+  "policy": "learn",
+  "run": "sdv-20261212-145438-learn",
+  "static_nav_mib": null,
+  "surround_view": {
+    "admit_wait_ms": [
+      2,
+      7,
+      1,
+      0,
+      9,
+      0
+    ],
+    "alloc_fails": 0,
+    "checksum": 5651437959441588291,
+    "fmvss_ok": 6,
+    "frames": 2683,
+    "late": 0,
+    "manoeuvres": 6,
+    "ttff_max_ms": 121,
+    "ttff_ms": [
+      110,
+      111,
+      109,
+      94,
+      116,
+      121
+    ]
+  },
+  "total_bytes": 7468675072
+}

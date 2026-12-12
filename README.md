@@ -24,6 +24,9 @@ Nothing in the kernel is changed, and no DDK is used.
 
 | Result | Without memgov | With memgov |
 |---|---|---|
+| Delivery-van cockpit, 6 realistic subsystems in a 4 GiB domain (bare metal): mean RAM in use for the same drive | 6,245 MiB (static partitions) | **5,885 MiB (−360 MiB)**, all 6 reversing images within 2 s, re-plan cache hits 29.9% → 86.4% |
+| Same drive: a third-party uploader at every stop (uploads / refused allocations) | 5/6, 22 (memgov alone, reactive) | **6/6, 0** (with the rule memgov learned on the target) |
+| Same drive in 512 MiB less RAM (3602 MiB domain): uploads, reversing images, re-plan cache hits | 6/6, 6/6, 29.9% (static partitions, 4114 MiB) | **6/6, 6/6, 55.7%** |
 | Digital cockpit: cluster frames lost to failed allocations | 1,774 of 3,570 (VM) / 1,733 (bare metal) | **0** (and **0 late** on bare metal) |
 | Smallest guest RAM that runs the same work (capacity sweep) | 768 MiB (fixed budgets) | **512 MiB (33.3% less)** |
 | Same OTA image verified by a budget-aware process | 8,949,760 B private RAM | **1,282,048 B (6.98x less)** |
@@ -62,6 +65,36 @@ the [manual demo](docs/manual-demo.md). Starting Studio never calls a paid API.
 
 All numbers are exact values from recorded sessions; the sessions, reports and battery output are in
 [docs/sessions/](docs/sessions/).
+
+### Delivery-van cockpit on bare metal: less RAM, critical functions protected
+
+Six programs stand for real cockpit subsystems: the instrument cluster and the surround view
+(critical; FMVSS 111 requires the rear image within 2.0 s), a map tile cache with a route
+re-planner, a voice assistant with a 1056 MiB model, an OTA client, and a supplier's log uploader
+that compresses with the QNX image's real liblzma at preset 9 (about 710 MiB). A carve-out leaves
+them the 4114 MiB of a 4 GiB-class SoC. The same 8-minute drive (6 stops, each with an upload and a
+reversing manoeuvre) runs under each policy. Full method, sources and limitations:
+[docs/sdv-experiment.md](docs/sdv-experiment.md).
+
+| | static partitions | uncoordinated | memgov | memgov + learned rule |
+|---|---:|---:|---:|---:|
+| RAM in use, mean | 6245 MiB | 6644 MiB | **5885 MiB** | 5981 MiB |
+| Time at LOW or worse (pressure episodes) | 108 s (5) | 391 s (2), 128 s CRITICAL | 0.077 s (4) | **0.013 s (1)** |
+| Reversing: first image within 2 s | 6/6 | 6/6 | 6/6 | 6/6 |
+| Route re-plans: tiles found in cache / decode CPU | 29.9% / 95.6 s | 94.2% / 7.9 s | 86.4% / 18.6 s | 89.3% / 14.6 s |
+| Uploads / refused allocations | 6/6, 0 | 1/6, 58 | 5/6, 22 | **6/6, 0** |
+| Cache thrown away on LOW warnings | – | – | 6280 MiB | 1246 MiB |
+
+The learned rule, `when started(fleet-sync,5000) then reclaim(nav-maps,710)`, was mined by
+memgov-supervisor from the uploader's measured demand after each start, replayed against the
+incident log, run in shadow and promoted, all on the target. It frees cold tiles 0.66 s after each
+arrival, in 26 to 39 ms, before the uploader starts allocating. Each of these four policies ran
+twice; the pairs differ by at most 11 MiB in mean RAM in use.
+
+In a domain 512 MiB smaller (3602 MiB), memgov still completes every upload and every reversing
+image with the same CRCs, and its re-planner finds 55.7% of its tiles: more than static partitions
+with the full 4114 MiB (29.9%), and far more than static partitions in the same smaller domain
+(2.7%).
 
 ### Digital cockpit, A/B (1 GiB VM)
 
@@ -504,6 +537,7 @@ shows and how to run it is in [docs/advisor/](docs/advisor/).
 | `scripts\run-battery.ps1` | 10 scenarios end to end | table above |
 | `scripts\ram-sweep.ps1` | `ram-contract` at several guest RAM sizes, then `memgov-studio capacity` | capacity table above |
 | `scripts\run-learning.ps1 -Mode <m>` | A learning experiment on the target (plain, rules, A–F); report from `memgov-learn-report` | [docs/experiments.md](docs/experiments.md) |
+| `scripts\run-sdv.ps1 -Policy <p>` | The delivery-van drive on the target (static, uncoordinated, memgov, learn, rules); report from `memgov-studio sdv-report` | [docs/sdv-experiment.md](docs/sdv-experiment.md) |
 
 What each one measures, how it could pass wrongly, and the guard against it:
 [docs/test-audit.md](docs/test-audit.md).
@@ -582,6 +616,7 @@ docs/              design, research, results, test audit, demo and submission no
 **Results and tests**
 - [test-audit.md](docs/test-audit.md): every test and benchmark, what it measures, and the findings that changed a measurement.
 - [experiments.md](docs/experiments.md): learning experiments on bare metal (modes plain, rules, A–F).
+- [sdv-experiment.md](docs/sdv-experiment.md): the delivery-van cockpit, six realistic subsystems under five policies on bare metal (method, sources, results, limitations).
 - [sessions/](docs/sessions/): recordings of the battery, the capacity sweep, bare metal, QEMU and Arm in QEMU, reports, bench, PLMS export.
 
 **AI advisor (OpenAI)**

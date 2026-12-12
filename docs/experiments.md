@@ -269,6 +269,18 @@ with `miner=0` and `ai.provider=replay` feeding [`tests/fixtures/ai-replay.ndjso
   (`during_incident`, too late to prevent LOW, so it was **not** promoted to active), and `ai_gate`
   skipped 2 redundant AI consultations (`gate_skips: 2`, `reason: "explained_deterministically"`).
 
+### Learning from demand profiles (delivery-van drive)
+
+The incident miner above learns from what memgov-agent snapshots when an incident opens. In the
+delivery-van drive ([sdv-experiment.md](sdv-experiment.md)) the incidents last 10 to 30 ms, so the
+2 Hz snapshot shows their aftermath, not their cause. memgov-supervisor therefore also profiles
+every program start: the peak private memory in the following 30 s, and which elastic processes
+held reclaimable memory at that moment. From these profiles it mined
+`when started(fleet-sync,5000) then reclaim(nav-maps,710)`, which went through replay (2/2
+incidents), shadow (stop 4) and promotion in run `sdv-20261212-145438-learn`. Loaded from the
+start, it removed every refused allocation of the uploader (22 → 0) and 3 of the 4 pressure
+episodes. Evidence: [sessions/sdv/](sessions/sdv/).
+
 ### Committed evidence index
 
 | Run | Mode | Evidence |

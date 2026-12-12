@@ -35,7 +35,7 @@ Invoke-Vm $HostAddress 'root' 'mkdir -p /data/home/root/memgov/kb; chmod 700 /da
 $rootPrograms = @('memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov_policy_test', 'memgov-agent', 'memgov-supervisor', 'memgov_rules_test', 'memgov_agent_test') |
     Where-Object { Test-Path (Join-Path $qnx $_) }
 $rootFiles = @($rootPrograms | ForEach-Object { Join-Path $qnx $_ }) +
-    @('memgov-cockpit.conf', 'memgov-battery.conf', 'memgov-static.conf', 'memgov-elastic.conf', 'memgov-learned.conf', 'memgov-supervisor.conf') |
+    @('memgov-cockpit.conf', 'memgov-battery.conf', 'memgov-static.conf', 'memgov-elastic.conf', 'memgov-learned.conf', 'memgov-supervisor.conf', 'memgov-sdv.conf') |
     ForEach-Object { if ($_ -like '*.conf') { Join-Path $Root "config\$_" } else { $_ } } | Where-Object { Test-Path $_ }
 Copy-ToVm $HostAddress 'root' $rootFiles '/data/home/root/memgov/'
 Invoke-Vm $HostAddress 'root' ("cd /data/home/root/memgov; chmod 755 " + ($rootPrograms -join ' ')) | Out-Null
@@ -51,10 +51,13 @@ try {
 } finally { $file.Dispose() }
 Copy-ToVm $HostAddress 'qnxuser' @((Join-Path $qnx 'cluster'), (Join-Path $qnx 'nav-cache'), (Join-Path $qnx 'mem-hog'), (Join-Path $qnx 'memload'), (Join-Path $qnx 'ota-verify'),
     (Join-Path $qnx 'tile-service'), $imagePath, (Join-Path $Root 'scripts\target\burst-scenario.sh')) 'memgov-demo/'
-$install = 'set -e; cd memgov-demo; chmod 755 cluster nav-cache memload mem-hog ota-verify tile-service; chmod 644 ota-fixture.bin; ' +
+# The delivery-van cockpit workloads (src/sdv, docs/sdv-experiment.md)
+Copy-ToVm $HostAddress 'qnxuser' @((Join-Path $qnx 'surround-view'), (Join-Path $qnx 'nav-maps'), (Join-Path $qnx 'assistant'), (Join-Path $qnx 'fleet-sync'),
+    (Join-Path $qnx 'ota-agent'), (Join-Path $Root 'scripts\target\sdv-drive.sh')) 'memgov-demo/'
+$install = 'set -e; cd memgov-demo; chmod 755 cluster nav-cache memload mem-hog ota-verify tile-service surround-view nav-maps assistant fleet-sync ota-agent; chmod 644 ota-fixture.bin; ' +
     'link_as() { if ! test $1 -ef $2; then ln -f $1 $2; fi; }; ' +
     'for n in ota-whole ota-stream ota-adaptive; do link_as ota-verify $n; done; for n in media-indexer ota-update; do link_as mem-hog $n; done; for n in map-tiles media-thumbs; do link_as tile-service $n; done; ' +
-    'for n in camera-pipeline voice-assistant hmi-app telemetry-logger browser map-updater plugin-host ipc-broker; do link_as memload $n; done; ls'
+    'for n in camera-pipeline voice-assistant hmi-app telemetry-logger browser map-updater plugin-host ipc-broker soc-carveout; do link_as memload $n; done; ls'
 $listing = Invoke-Vm $HostAddress 'qnxuser' $install
 if ($LASTEXITCODE -ne 0) { throw "Installing workloads failed: $listing" }
 Write-Host ("installed workloads: " + (($listing -split "`n") -join ' '))

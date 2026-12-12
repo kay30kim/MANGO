@@ -1,0 +1,17 @@
+{
+    "run":  "sdv-20261212-150411-rules",
+    "policy":  "rules",
+    "workload_mode":  "memgov",
+    "dry_run":  false,
+    "host":  "qnx-amd.local",
+    "cycles":  6,
+    "cycle_s":  80,
+    "carveout_mib":  3026,
+    "floor_pct":  8,
+    "kb":  "sdv-20261212-145438-learn",
+    "config":  "memgov-sdv.conf",
+    "started":  "2026-12-12T15:04:11",
+    "total_bytes":  7468675072,
+    "free_bytes_at_start":  7023505408,
+    "finished":  "2026-12-12T15:12:46"
+}
