@@ -1,4 +1,4 @@
-/* The 48 integration checks formerly in test-memgov.ps1. Run as root on a test
+/* The 65 memgov integration checks (formerly in test-memgov.ps1). Run as root on a test
  * QNX target, from the directory containing the programs and test configs.
  * Uses a real qnxuser, kernel limits and two real reclaim clients; no SSH needed.
  */
@@ -13,7 +13,7 @@
 #include "../src/memgov/memgov_proc.h"
 
 typedef struct { char text[8192]; mj_tok tokens[512]; mj_doc doc; } Json;
-typedef struct { int valid; uint64_t data, freemem, start; } Limits;
+typedef struct { int valid, data_unlimited, freemem_unlimited, as_unlimited; uint64_t data, freemem, start; } Limits;
 static char bin[PATH_MAX], work[PATH_MAX], userdir[PATH_MAX], state[PATH_MAX];
 static char output[1024 * 1024];
 static pid_t children[32], governor, guard;
@@ -75,12 +75,12 @@ static void cleanup(void) {
     stop(guard, SIGTERM); guard = 0;
     stop(governor, SIGTERM); governor = 0;
     if (state[0]) {
-        mg_recovery r = mg_recover_journal(state);
+        mg_recovery r = mg_recover_journal(state, 0);
         if (r.failed) { fprintf(stderr, "Failed to restore %d test limits\n", r.failed); ++failed; }
     }
     for (unsigned i = 0; i < 32; ++i) if (children[i]) stop(children[i], SIGTERM);
     /* Only remove the named fixtures we created, never a user's demo directory. */
-    static const char *names[] = { "media-indexer", "ota-update", "ota-adaptive", "map-tiles", "media-thumbs", "ota-fixture.bin" };
+    static const char *names[] = { "media-indexer", "ota-update", "ota-adaptive", "map-tiles", "media-thumbs", "ota-fixture.bin", "memgov.state" };
     if (userdir[0]) {
         for (unsigned i = 0; i < sizeof names / sizeof names[0]; ++i) {
             char path[PATH_MAX]; snprintf(path, sizeof path, "%s/%s", userdir, names[i]); unlink(path);
@@ -179,6 +179,9 @@ static Limits limits(pid_t pid) {
     l.data = mj_u64(&j.doc, field(&j, "data.soft"), UINT64_MAX);
     l.freemem = mj_u64(&j.doc, field(&j, "freemem.soft"), UINT64_MAX);
     l.start = mj_u64(&j.doc, field(&j, "start_ns"), 0);
+    l.data_unlimited = equal(&j, "data.soft", "unlimited");
+    l.freemem_unlimited = equal(&j, "freemem.soft", "unlimited");
+    l.as_unlimited = equal(&j, "as.soft", "unlimited");
     return l;
 }
 static long long counter(const char *log, const char *key) {
@@ -306,7 +309,7 @@ static void recovery_checks(void) {
     check(equal(&r, "source", "fallback"), "released lease: memgov removes the remote cap at once");
     puts("\n== crash recovery (memgov killed with limits in force)"); nap(1000);
     run(0, "cat '%s'", state);
-    check(strstr(output, "MGSTATE 3") && strstr(output, "freemem 750 ") && strstr(output, "media-indexer"), "memgov keeps a journal with the limits in force");
+    check(strstr(output, "MGSTATE 4") && strstr(output, "freemem 750 ") && strstr(output, "media-indexer"), "memgov keeps a journal with the limits in force");
     stop_governor(SIGKILL);
     check(access(state, F_OK) == 0, "a SIGKILLed memgov leaves the state file behind");
     stale_event(&r);
@@ -348,13 +351,15 @@ static void ownership_checks(void) {
     check(a.valid && b.valid && a.data == 419430400 && b.data == 33554432 && a.start > 0,
           "test processes start with their own soft data limits (400 MiB, 32 MiB) and a readable start time");
     start_governor("memgov-test-limits.conf", 0);
-    now = limits(p); check(now.valid && now.data == 67108864, "the 64 MiB budget caps the process that had 400 MiB");
+    /* memgov sets RLIMIT_DATA to the budget minus what PRIVATE_MEM counts but RLIMIT_DATA does not (data_gap) */
+    Limits capped = limits(p);
+    check(capped.valid && capped.data <= 67108864 && capped.data > 58720256, "the 64 MiB budget caps the process that had 400 MiB (minus the .bss/stack gap)");
     now = limits(q); check(now.valid && now.data == 33554432, "a stricter limit the process already had (32 MiB) is kept, not loosened to the budget");
     stop_governor(SIGTERM);
     now = limits(p); check(now.valid && now.data == 419430400 && now.freemem == a.freemem, "a clean stop puts back the original 400 MiB (not unlimited) and the original tier");
     now = limits(q); check(now.valid && now.data == 33554432, "and leaves the stricter 32 MiB limit as it was");
     start_governor("memgov-test-limits.conf", 0); stop_governor(SIGKILL);
-    now = limits(p); check(now.valid && now.data == 67108864, "a killed memgov leaves its 64 MiB cap behind");
+    now = limits(p); check(now.valid && capped.valid && now.data == capped.data, "a killed memgov leaves its 64 MiB cap behind");
     stale_event(&r); stop_governor(SIGTERM); now = limits(p);
     check(number(&r, "cleared") >= 2 && now.valid && now.data == 419430400, "the next memgov restores the original 400 MiB from the journal");
     start_governor("memgov-test-limits.conf", 1);
@@ -426,6 +431,100 @@ static void reclaim_checks(void) {
     stop(map, SIGTERM); stop(media, SIGTERM); stop_governor(SIGTERM);
 }
 
+/* A journal line "<pid> <start> <kind> <value> <original> <name>" for this process name. */
+static int journaled(const char *text, const char *kind, const char *name) {
+    char pattern[32]; snprintf(pattern, sizeof pattern, " %s ", kind);
+    for (const char *at = text; (at = strstr(at, pattern)); at += strlen(pattern)) {
+        unsigned long long value; char original[32], who[64];
+        if (sscanf(at + strlen(pattern), "%llu %31s %63s", &value, original, who) == 3 && !strcmp(who, name)) return 1;
+    }
+    return 0;
+}
+
+static void target_checks(void) {
+    Json a, r;
+    puts("\n== target unit tests, platform, hardening and shm orphan detection");
+    int code = run(0, "./memgov_rules_test");
+    check(code == 0 && strstr(output, "MEMGOV_RULES_TEST_PASS"), "learned-rule engine tests pass on QNX");
+    code = run(0, "./memgov_agent_test");
+    check(code == 0 && strstr(output, "MEMGOV_AGENT_TEST_PASS"), "agent investigator & KB tests pass on QNX");
+    run(0, "./memgov-identify --json"); record(&r, output, NULL, NULL, NULL, 1);
+    check(equal(&r, "detected", "bare-metal") || equal(&r, "detected", "qemu") || equal(&r, "detected", "vm"),
+          "memgov-identify classifies the live QNX target platform");
+    start_governor("memgov-cockpit.conf", 0);
+    pid_t reader = launch(0, "unblock.ndjson", "exec ./memgovctl stream 0"); nap(1000);
+    kill(reader, SIGTERM); code = wait_child(reader, 2000);
+    if (code < 0) stop(reader, SIGKILL);
+    check(code >= 0, "io_unblock replies EINTR immediately when a blocked stream reader is signaled");
+    run(0, "./memgovctl fault hang-memgov"); nap(1000);
+    run(0, "./memgovctl fault resume-memgov"); nap(1000); status(&a);
+    check(a.doc.n > 0 && number(&a, "seq") >= 0, "memgovctl fault resume-memgov unfreezes a SIGSTOPd memgov without opening /dev/memgov");
+    run(0, "./memgovctl lease 500 holder=holderA mode=solver; ./memgovctl set-tier background 650 source=solver reason=takeover; "
+           "sleep 1; ./memgovctl lease 2000 holder=holderB mode=solver; ./memgovctl status");
+    record(&a, output, "type", "hello", NULL, 1);
+    check(number(&a, "tiers.background") == 750 && equal(&a, "lease.holder", "holderB") && number(&a, "fallbacks") >= 1,
+          "expired-lease takeover reverts old remote tier before granting the new lease");
+    run(0, "rm -f /dev/shmem/memgov_orphan_test; ./memgov-agent --test-shm memgov_orphan_test 8 1 >/dev/null; "
+           "./memgov-agent --probe shm memgov_orphan_test; rm -f /dev/shmem/memgov_orphan_test");
+    record(&r, output, "probe", "shm", NULL, 1);
+    int list = field(&r, "list"), orphan = 0;
+    for (int i = 0; i < mj_len(&r.doc, list); ++i) {
+        int item = mj_at(&r.doc, list, i);
+        orphan |= mj_eq(&r.doc, mj_get(&r.doc, item, "name"), "memgov_orphan_test") &&
+                  mj_bool(&r.doc, mj_get(&r.doc, item, "orphan_candidate"), 0) == 1 &&
+                  mj_int(&r.doc, mj_get(&r.doc, item, "mappers"), -1) == 0 && mj_int(&r.doc, mj_get(&r.doc, item, "size"), -1) == 8388608;
+    }
+    check(orphan, "memgov-agent detects an unmapped /dev/shmem orphan via DCMD_PROC_MAPINFO");
+    stream(); record(&r, output, "kind", "start", NULL, 0);
+    check(boolean(&r, "fixed_priority") == 1, "memgov dispatch channel uses _NTO_CHF_FIXED_PRIORITY (no priority inversion)");
+    check(boolean(&r, "abilities_locked") == 1, "memgov locks unused root abilities via QNX procmgr_ability()");
+    stop_governor(SIGTERM); nap(1000);
+}
+
+static void privilege_checks(void) {
+    Json start, cap, r;
+    char saved[PATH_MAX];
+    puts("\n== least privilege: memgov as qnxuser governs a root process (procmgr_ability allowlist)");
+    /* The leaker runs as root and memgov as qnxuser: every limit it sets on that process needs
+     * PROCMGR_AID_RLIMIT_PEER, kept by the allowlist while fork, spawn, setuid... are denied.
+     * Its journal goes to the qnxuser directory, the only one the dropped memgov can write. */
+    memcpy(saved, state, sizeof saved);
+    snprintf(state, sizeof state, "%s/memgov.state", userdir);
+    governor = launch(0, "memgov.log", "exec ./memgov -u %u:%u -c memgov-cockpit.conf -s '%s'", (unsigned)user_uid, (unsigned)user_gid, state);
+    nap(1000);
+    pid_t leak = launch(0, "rootleak.log", "exec '%s/media-indexer' --rate-mib 20 --seconds 75", userdir);
+    nap(10000); stream();
+    record(&start, output, "kind", "start", NULL, 0);
+    record(&cap, output, "action", "cap", "media-indexer", 0);
+    check(number(&start, "uid") == (long long)user_uid && equal(&start, "abilities", "nonroot_allowlist") && boolean(&start, "abilities_locked") == 1,
+          "memgov -u runs as uid 1000 with the locked non-root ability allowlist");
+    run(0, "cat '%s'", state);
+    check(boolean(&cap, "applied") == 1 && journaled(output, "data", "media-indexer"),
+          "as uid 1000 it still freezes a leaking root process (RLIMIT_PEER) and journals it");
+    check(number(&cap, "as_cap") > 0 && journaled(output, "as", "media-indexer"),
+          "the leak freeze also caps RLIMIT_AS (thread stacks, shared memory) and journals it");
+    check(number(&cap, "data_gap") > 0, "the RLIMIT_DATA value leaves out what PRIVATE_MEM counts but RLIMIT_DATA does not (data_gap)");
+    long long held = counter("rootleak.log", "held_bytes="); nap(3000);
+    check(held > 0 && counter("rootleak.log", "held_bytes=") == held, "the frozen root leaker stops growing");
+    stop_governor(SIGTERM);
+    int restored = strstr(read_log("memgov.log"), "limits restored") != NULL;
+    Limits now = limits(leak);
+    check(restored && now.valid && now.data_unlimited && now.as_unlimited && now.freemem_unlimited,
+          "a clean stop as uid 1000 restores DATA, FREEMEM and AS on the root process");
+    unlink(state); memcpy(state, saved, sizeof state);
+
+    puts("\n== memgov-guard gives up: the static RLIMIT_FREEMEM tiers stay (layer 1 keeps protecting)");
+    guard = launch(0, "guard.log", "exec ./memgov-guard -r 0 -s '%s' -o '%s/guard.status' -- ./memgov -c memgov-cockpit.conf -s '%s'", state, work, state);
+    nap(2000); run(0, "./memgovctl fault kill-memgov"); nap(2000);
+    record(&r, read_log("guard.status"), NULL, NULL, NULL, 1);
+    now = limits(leak);
+    check(equal(&r, "state", "gave_up") && number(&r, "tiers_kept") >= 1 && now.valid && now.freemem == 750 && now.data_unlimited,
+          "after giving up the guard keeps the tiers and lifts only the per-process caps");
+    stale_event(&r); stop_governor(SIGTERM); stop_guard(); now = limits(leak);
+    check(number(&r, "cleared") >= 1 && now.valid && now.freemem_unlimited, "a memgov started later still restores the kept tiers from the journal");
+    stop(leak, SIGTERM); unlink(state); nap(1000);
+}
+
 int main(int argc, char **argv) {
     if (argc != 1) {
         fprintf(stderr, "Usage: %s\nRun as root from the deployed test directory on an idle QNX test target.\n", argv[0]);
@@ -434,7 +533,8 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     setup();
     basic_checks(); recovery_checks(); budget_checks(); ownership_checks(); reclaim_checks();
+    target_checks(); privilege_checks();
     cleanup();
     printf("\n%u passed, %u failed\n", passed, failed);
-    return failed || passed != 48 ? 1 : 0;
+    return failed || passed != 65 ? 1 : 0;
 }

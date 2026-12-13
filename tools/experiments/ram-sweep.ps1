@@ -24,7 +24,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-$Studio = Join-Path $Root 'host\memgov-studio\target\release\memgov-studio.exe'
+$Studio = Join-Path $Root '.build\studio\memgov-studio.exe'
 $VBox = Join-Path $env:ProgramFiles 'Oracle\VirtualBox\VBoxManage.exe'
 if (-not $Out) { $Out = Join-Path $Root ('sessions\ram-sweep-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
 $Ssh = @('-n', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'MACs=hmac-sha2-512', '-o', 'LogLevel=ERROR')

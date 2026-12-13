@@ -513,8 +513,6 @@ static int web_route(web_server *s, char *head, const char *body, mw_buf *w, con
         const char *name = NULL;
         if (!strcmp(target, "/") || !strcmp(target, "/index.html"))
             name = "index.html";
-        else if (!strcmp(target, "/benchmark.js"))
-            name = "benchmark.js";
         if (name) {
             int code = web_asset(s, name, w);
             if (code == 200)

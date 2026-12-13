@@ -1,0 +1,18 @@
+{
+    "run":  "sdv-20261212-153100-static-r2",
+    "policy":  "static",
+    "workload_mode":  "static",
+    "dry_run":  true,
+    "host":  "qnx-amd.local",
+    "cycles":  6,
+    "cycle_s":  80,
+    "carveout_mib":  3026,
+    "floor_pct":  0,
+    "static_nav_mib":  1216,
+    "kb":  "sdv-20261212-153100-static-r2",
+    "config":  "memgov-sdv.conf",
+    "started":  "2026-12-12T15:31:00",
+    "total_bytes":  7468675072,
+    "free_bytes_at_start":  7023407104,
+    "finished":  "2026-12-12T15:39:33"
+}

@@ -2,7 +2,7 @@
 
 `memgov-run` starts guard/memgov, agent and the local C supervisor in order.
 AI is optional and configured in `memgov-supervisor.conf` (default `none`).
-The C runtime needs no external PC, Python, Rust or PowerShell.
+The C runtime needs no development PC, studio or PowerShell once it is installed.
 
 ## Build and run
 
@@ -13,8 +13,8 @@ scripts\deploy.ps1 -Standalone -HostAddress <target>
 ```
 
 This builds and copies nine QNX ELF executables, two default configs and the shared
-Studio files (`web/index.html`, `web/benchmark.js`) to
-`/data/home/root/memgov`. It needs the QNX SDK and SSH, not Rust or Python.
+Studio screen (`web/index.html`) to
+`/data/home/root/memgov`. It needs the QNX SDK and SSH, not the host tools (MinGW-w64, CMake).
 Stop an existing runtime first; deployment refuses an active governor/launcher.
 Existing configs, logs and knowledge are kept. New defaults are saved as
 `*.conf.dist`; a missing config is initialized from its default.
@@ -58,7 +58,7 @@ and the standard target libraries. Default local operation needs no network.
 | Location | Programs and tools |
 | --- | --- |
 | QNX laptop | C runtime bundle, Studio web files, configs and persistent `runtime/` data. A supported local browser can display Studio. |
-| Development PC (optional) | Browser and SSH for the C-hosted Studio. Rust Studio and Python experiments remain separate development tools; PowerShell builds/deploys the bundle. |
+| Development PC (optional) | Browser and SSH for the C-hosted Studio; optional memgov-studio (C++17) and the host tests, PowerShell build/deploy launchers. The studio is built by `scripts\build-host.ps1` (also run by `deploy.ps1` without `-Standalone`, and by `demo.ps1`). |
 
 PC tools are not copied by standalone deployment. Its launcher starts local
 control; it does not start a viewer or install a local model.
@@ -126,11 +126,10 @@ Reports include memory pressure, sampling gaps, CPU across governor restarts,
 decisions, reaction latency, planner forecasts and final cluster counters.
 OTA footprint and elastic-service experiment judgements remain PC Studio tools.
 
-The same C module supplies Studio's history, recording, replay and common report
-metrics. Studio still provides the PC screen, SSH transport, MILP and experiment
-extensions. Building Studio now requires a C compiler (`gcc`/MSVC on PATH, or
-`CC` set to the compiler executable; `AR` may select its archiver). No new Rust
-crate is needed. `scripts/build-host.ps1` builds the portable C command and test.
+The C session server supplies the shared Studio screen with history, recording,
+replay and common report metrics. The separate C++ Studio retains its own recorder,
+SSH transport, MILP and experiment extensions. `scripts/build-host.ps1` builds both
+the portable C command/tests and the C++ Studio (MinGW-w64 and CMake required).
 On the development PC, `record ... --stdin` accepts piped NDJSON; replay and
 report read copied QNX recordings without a QNX OS.
 
@@ -230,10 +229,10 @@ units of improvement, with at most one command per 15 seconds. Caps precede tier
 relaxations; each subsequent decision uses fresh telemetry. The governor checks
 the lease token, sample age, process identity and current policy before enforcing.
 
-This ports the fast Rust grid planner, not HiGHS MILP: it considers tier pairs and
+This ports the studio's fast grid planner, not the HiGHS MILP: it considers tier pairs and
 freezing up to three growing background processes. It does not search all normal
 process budgets or remove old remote caps. Lease loss/release restores those caps.
-Rust Studio, its MILP experiments, screen and experiment tests remain PC tools;
+The C++ Studio and its MILP experiments remain separate PC tools;
 they are not needed by this standalone runtime. Predicted scores are not measured
 memory savings. Inspect `solver`, `solver_command` and `command_ack` in the supervisor log.
 
@@ -244,11 +243,11 @@ Set `ai.provider` in `memgov-supervisor.conf` (or your `-s` configuration):
 | `ai.provider` | Required setup |
 | --- | --- |
 | `none` | Local C solver, forecasting and rule-based control; no AI calls (default). |
-| `openai` | QNX `curl` on `PATH`, its shared libraries, trusted CA certificates, DNS/network access and `OPENAI_API_KEY` in the target environment. Set `ai.model` if needed. |
+| `api` (or `openai`) | Any OpenAI-compatible endpoint: `ai.api=responses` (OpenAI's Responses API, default) or `chat` (Chat Completions: OpenAI, Gemini, Mistral, Groq, OpenRouter, or a local Ollama, vLLM, LM Studio, llama.cpp), at `ai.base_url` (default `https://api.openai.com/v1`; plain http only to this machine). Needs QNX `curl` on `PATH`, its shared libraries, trusted CA certificates and network access for a remote endpoint, and the key in the variable named by `ai.key_env` (default `OPENAI_API_KEY`; empty for a keyless local server). `ai.model` defaults to `gpt-6.1-terra` on OpenAI's endpoint and is required for any other. |
 | `command` | Set `ai.command` to a local executable that reads one request from stdin, returns one JSON answer and exits; an on-device model is not bundled. |
 | `replay` | Set `ai.replay` to recorded test answers; records are labelled replay, not live AI. |
 
-Install OpenAI's curl/TLS dependencies through your QNX image setup; the bundle
+Install curl and its TLS dependencies through your QNX image setup; the bundle
 contains the C programs. Keep the key in the environment, not a config or command
 argument. Curl receives it over stdin and verifies TLS.
 
@@ -257,8 +256,8 @@ limits. AI runs separately; errors and timeouts leave local control running.
 
 Answers are validated before use. Proposed rules pass grammar, target-safety
 and incident replay checks, then shadow observation before promotion. This C
-rule advisor is separate from the Python Studio tier/cap advisor; porting that
-advisor contract is not part of the local solver.
+rule advisor is separate from the studio's tier/cap advisor (`memgov-studio advisor-api`);
+porting that advisor contract is not part of the local solver.
 
 Events: `runtime/memgov-supervisor.log`; answers/errors:
 `runtime/supervisor-kb/sup-ai.kb`.
@@ -285,20 +284,20 @@ No boot settings are installed or changed. After reboot, start `./memgov-run` ma
 deployment failure handling with fake SSH/SCP; it never connects to a target.
 
 ```powershell
-scripts\advisor\test-cache-memgov.ps1
+scripts\test-memgov.ps1 -HostAddress <target>
 ```
 
-This command uses Python to run the cache, lifecycle, C session, advisor and solver tests in one
-isolated x86-64 QNX guest with a private disk. It uses labelled fixtures and mock
-curl, with no network or real API calls; it does not measure AI quality or savings.
-Results: `measurements/cache-memgov/<run>/report.json` and `guest.log`; add `-Live`
-for serial progress. Arm and physical-laptop execution need separate validation.
-Lifecycle tests cover detached startup, terminal hangup, status/stop/restart,
-failed startup/restart cleanup, retained knowledge and restored memory limits.
-Session tests cover exact CSV/NDJSON, invalid files, bounded history, report
-metrics and local QNX collection/reconnection/replay, including signal shutdown.
-The same C test also covers HTTP framing/authentication, two clients, recording,
-reports, solver/AI log reads, shared screen files and live HTTP recovery after a
-governor restart. Deployment tests check that both screen files are included.
-Solver tests retain Rust reference scores and check real QNX cap enforcement,
-identity/staleness rejection, preemption and restoration of the original limits.
+After the 65 integration checks, this runs `memgov-run-test`, `memgov-advisor-test` and `memgov_session_test` on the
+target as root (no memgov may be running): the runtime's lifecycle, duplicate and foreign owners,
+the crash of each helper, exact limit restoration, each advisor provider, the C solver and fenced
+`SET_CAP` on real QNX limits; then the advisor contract, provider timeouts and cleanup, and mocked
+Responses and Chat Completions exchanges. A link named `curl` to the test program stands in for curl:
+no network or real API calls, so it does not measure AI quality or savings. The solver's golden
+cases (`tests/memgov_solver_test.c`, scores from the studio's optimizer) run on the host with
+`scripts\build-host.ps1` or `make test`.
+
+The C lifecycle tests also cover detached startup, terminal hangup, status/stop/restart,
+failed restart cleanup and retained knowledge. The C session tests cover exact CSV/NDJSON,
+bounded history, reports, live QNX collection/reconnection/replay, HTTP authentication,
+two clients, recording, supervisor logs and screen delivery. These run on the selected
+idle QNX target; a QEMU pass does not replace physical-laptop verification.

@@ -7,7 +7,7 @@
 # scripts\target.ps1 writes one per QEMU guest with its port, pinned host key and identity, so
 # nothing depends on the user's ~/.ssh/config. Without it, ssh uses the user's own configuration
 # (for example a bare-metal target reached as root@qnx-amd.local).
-$script:Ssh = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'MACs=hmac-sha2-512', '-o', 'LogLevel=ERROR')
+$script:Ssh = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=3', '-o', 'MACs=hmac-sha2-512', '-o', 'LogLevel=ERROR')
 if ($env:MEMGOV_SSH_CONFIG) { $script:Ssh = @('-F', $env:MEMGOV_SSH_CONFIG) + $script:Ssh }
 
 function Resolve-VmAddress([string]$Root, [string]$HostAddress) {
@@ -21,7 +21,7 @@ function Resolve-VmAddress([string]$Root, [string]$HostAddress) {
 # Runs a command on the VM and returns its output as one string (stderr merged). Never throws.
 function Invoke-Vm([string]$HostAddress, [string]$User, [string]$Command) {
     $ErrorActionPreference = 'Continue'
-    $out = & ssh @script:Ssh "$User@$HostAddress" $Command 2>&1 | ForEach-Object { "$_" }
+    $out = & ssh -n @script:Ssh "$User@$HostAddress" $Command 2>&1 | ForEach-Object { "$_" }
     return ($out -join "`n")
 }
 

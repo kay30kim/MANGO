@@ -1,0 +1,4 @@
+memgov-kb fingerprints 1
+private_leak:surround-view:level_low	2	2	90	2026-12-12T14:57:06Z	2026-12-12T14:58:27Z
+demand_burst:fleet-sync:level_low	1	1	95	2026-12-12T14:59:43Z	2026-12-12T14:59:43Z
+crc32 630bb148

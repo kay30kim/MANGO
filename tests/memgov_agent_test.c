@@ -175,18 +175,45 @@ static void test_investigator(void) {
     mgi_finding g;
     mgi_investigate(&in, &g);
     CHECK(!memcmp(&f, &g, sizeof f));
-    /* a heap with much free space it cannot return */
+    /* a heap with much free space it cannot return; a second smaller fragmented process must NOT overwrite score downward */
     in = base_input();
     in.p[in.nprocs] = proc("nav-cache", 200, 260, UINT64_MAX);
     in.p[in.nprocs].heap_free = 150 * (int64_t)MGI_MIB;
     in.nprocs++;
+    in.p[in.nprocs] = proc("helper-b", 120, 150, UINT64_MAX);
+    in.p[in.nprocs].heap_free = 100 * (int64_t)MGI_MIB;
+    in.nprocs++;
     in.free_min = 540 * MGI_MIB;
     mgi_investigate(&in, &f);
-    CHECK(f.cause == MGI_FRAGMENTATION || f.nalt > 0);
+    CHECK(f.cause == MGI_FRAGMENTATION && f.explained >= 75 * MGI_MIB);
+    /* strict boolean length check in mg_json.h */
+    {
+        static mj_tok bt[16];
+        mj_doc bd;
+        const char *js = "{\"ok\":true,\"no\":false,\"bad\":truex,\"bad2\":falsehood}";
+        CHECK(mj_parse(&bd, js, strlen(js), bt, 16) > 0);
+        CHECK(mj_bool(&bd, mj_get(&bd, 0, "ok"), -1) == 1);
+        CHECK(mj_bool(&bd, mj_get(&bd, 0, "no"), -1) == 0);
+        CHECK(mj_bool(&bd, mj_get(&bd, 0, "bad"), -1) == -1);
+        CHECK(mj_bool(&bd, mj_get(&bd, 0, "bad2"), -1) == -1);
+    }
+}
+
+static void test_vmstat(void) {
+    /* the format of /proc/<pid>/vmstat on QNX 8.0 (bare metal) */
+    const char *t = "as_stats.vm_region=18\nas_stats.map_size=0x1e7 (1.902MB)\nas_stats.map_shared=0x13d (1.238MB)\n"
+                    "as_stats.map_private=0xaa (680.000kB)\nas_stats.rlimit_data=0x13 (76.000kB)\n";
+    CHECK(mgi_vmstat_value(t, "map_shared", 4096) == 0x13d * 4096);
+    CHECK(mgi_vmstat_value(t, "rlimit_data", 4096) == 0x13 * 4096);
+    CHECK(mgi_vmstat_value(t, "map_size", 4096) == 0x1e7 * 4096);
+    CHECK(mgi_vmstat_value(t, "map", 4096) == -1);             /* whole key only */
+    CHECK(mgi_vmstat_value("map_shared=0x10\n", "map_shared", 4096) == -1);
+    CHECK(mgi_vmstat_value("", "rss", 4096) == -1);
 }
 
 int main(void) {
     test_json();
+    test_vmstat();
     test_util();
     test_investigator();
     if (failures) { printf("%d check(s) failed\n", failures); return 1; }

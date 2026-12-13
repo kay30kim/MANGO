@@ -277,11 +277,10 @@ static void http_test(const char *base) {
           "open read-only C HTTP server");
     server.web = fixture;
     write_file("index.html", "<!doctype html><title>Studio fixture</title>");
-    write_file("benchmark.js", "/* shared Studio asset */");
     char *page = http_call(&server, "GET", "/?theme=light", "", "", 200);
     check(strstr(page, "Studio fixture") != NULL, "serve the shared Studio page");
     free(page);
-    free(http_call(&server, "GET", "/benchmark.js", "", "", 200));
+    free(http_call(&server, "GET", "/benchmark.js", "", "", 404));
     free(http_call(&server, "GET", "/../memgov-supervisor.conf", "", "", 404));
     free(http_call(&server, "GET", "/%2e%2e/secret", "", "", 404));
     free(http_call(&server, "GET", "/api/status", "", "", 200));
@@ -355,7 +354,7 @@ static void http_test(const char *base) {
 #include <fcntl.h>
 extern char **environ;
 static int runtime_owned;
-static char live_log[PATH_CAP];
+static char live_log[PATH_CAP], run_exe[PATH_CAP], session_exe[PATH_CAP], web_dir[PATH_CAP];
 static uint64_t test_ms(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -394,7 +393,7 @@ static int wait_test(pid_t pid, unsigned ms) {
 }
 static void stop_owned_runtime(void) {
     if (runtime_owned) {
-        char *args[] = {"/proc/boot/memgov-run", "stop", NULL};
+        char *args[] = {run_exe, "stop", NULL};
         wait_test(spawn_test(args, live_log), 20000);
         runtime_owned = 0;
     }
@@ -413,7 +412,7 @@ static void recorded_path(const char *log, char path[PATH_CAP]) {
 }
 static void live_http_test(const char *base, const char *runtime_dir, const char *output) {
     http_token("test-token-012345678901234567890123");
-    char *args[] = {"/proc/boot/memgov-session",
+    char *args[] = {session_exe,
                     "serve",
                     "--listen",
                     "127.0.0.1:0",
@@ -422,7 +421,7 @@ static void live_http_test(const char *base, const char *runtime_dir, const char
                     "--runtime",
                     (char *)runtime_dir,
                     "--web",
-                    "/proc/boot",
+                    web_dir,
                     NULL};
     pid_t server = spawn_test(args, output);
     http_token(NULL);
@@ -505,6 +504,10 @@ static void live_http_test(const char *base, const char *runtime_dir, const char
     free(client.doc);
 }
 static void live_test(const char *base) {
+    char bin[PATH_CAP];
+    check(getcwd(bin, sizeof bin) != NULL && join(run_exe, bin, "memgov-run") &&
+              join(session_exe, bin, "memgov-session") && join(web_dir, bin, "web"),
+          "find deployed runtime and shared screen in the current directory");
     check(access("/dev/memgov", F_OK) != 0 && access("/dev/name/local/memgov-run", F_OK) != 0,
           "isolated QNX test has no existing controller");
     char runtime_dir[PATH_CAP], output[PATH_CAP], path[PATH_CAP], replay_log[PATH_CAP];
@@ -513,10 +516,10 @@ static void live_test(const char *base) {
     join(output, base, "record.log");
     join(replay_log, base, "replay.ndjson");
     atexit(stop_owned_runtime);
-    char *start[] = {"/proc/boot/memgov-run", "-d", runtime_dir, NULL};
+    char *start[] = {run_exe, "-d", runtime_dir, NULL};
     check(wait_test(spawn_test(start, live_log), 25000) == 0, "start QNX C runtime for recording");
     runtime_owned = 1;
-    char *record[] = {"/proc/boot/memgov-session",
+    char *record[] = {session_exe,
                       "record",
                       (char *)base,
                       "--name",
@@ -526,7 +529,7 @@ static void live_test(const char *base) {
                       NULL};
     pid_t recorder = spawn_test(record, output);
     pause_ms(1800);
-    char *status[] = {"/proc/boot/memgov-session", "status", NULL};
+    char *status[] = {session_exe, "status", NULL};
     check(wait_test(spawn_test(status, live_log), 4000) == 0, "C status collects real QNX state");
     char *s = small_file(live_log);
     document *doc = malloc(sizeof *doc);
@@ -551,9 +554,9 @@ static void live_test(const char *base) {
     check(code == 0 && samples >= 3 && hellos >= 2,
           "recording contains samples before and after reconnect");
     mgs_read_close(r);
-    char *report_args[] = {"/proc/boot/memgov-session", "report", path, "--json", NULL};
+    char *report_args[] = {session_exe, "report", path, "--json", NULL};
     check(wait_test(spawn_test(report_args, live_log), 5000) == 0, "QNX generates the C report");
-    char *replay_args[] = {"/proc/boot/memgov-session", "replay", path, "--speed", "0", NULL};
+    char *replay_args[] = {session_exe, "replay", path, "--speed", "0", NULL};
     check(wait_test(spawn_test(replay_args, replay_log), 5000) == 0,
           "QNX replays without applying commands");
     char *original = read_in(path, "stream.ndjson"), *back = small_file(replay_log);

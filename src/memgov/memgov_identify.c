@@ -26,7 +26,12 @@ static uint64_t read_ram_bytes(void) {
     unsigned long long pages = 0;
     while (fgets(line, sizeof line, f)) if (!strncmp(line, "page_count=", 11)) pages = strtoull(line + 11, NULL, 0);
     fclose(f);
-    return (uint64_t)pages * 4096u;
+    long ps = 4096;
+#ifdef _SC_PAGESIZE
+    long s = sysconf(_SC_PAGESIZE);
+    if (s > 0) ps = s;
+#endif
+    return (uint64_t)pages * (uint64_t)ps;
 }
 
 static void print_text(const mgp_evidence *e, const mgp_result *r) {

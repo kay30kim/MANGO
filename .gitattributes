@@ -2,5 +2,6 @@
 *.sh text eol=lf
 # The image packs these files into the QNX boot image; they must keep LF endings.
 image/config/sshd_config text eol=lf
-image/scripts/*.py text eol=lf
 *.cmd text eol=crlf
+# make needs LF (recipe lines) on every checkout
+Makefile text eol=lf

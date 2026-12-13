@@ -21,7 +21,6 @@ function scp {
     $global:LASTEXITCODE = $scpExit
 }
 function powershell { throw 'Unexpected build: -NoBuild must not run a compiler.' }
-function cargo { throw 'QNX deployment must not build PC Studio.' }
 
 try {
     $scripts = New-Item -ItemType Directory -Path (Join-Path $fixture 'scripts')
@@ -30,7 +29,7 @@ try {
         $bundle = New-Item -ItemType Directory -Path (Join-Path $fixture ".build/standalone-$arch") -Force
         foreach ($name in ($programs + $configs)) { Set-Content -LiteralPath (Join-Path $bundle.FullName $name) -Value "fixture $arch" }
         $web = New-Item -ItemType Directory -Path (Join-Path $bundle.FullName 'web')
-        foreach ($name in @('index.html', 'benchmark.js')) { Set-Content -LiteralPath (Join-Path $web.FullName $name) -Value 'screen fixture' }
+        foreach ($name in @('index.html')) { Set-Content -LiteralPath (Join-Path $web.FullName $name) -Value 'screen fixture' }
         # An unrelated/stale bundle file must not be shipped.
         Set-Content -LiteralPath (Join-Path $bundle.FullName 'unrelated.exe') -Value 'not runtime'
         $calls.Clear()
@@ -38,7 +37,7 @@ try {
         $transfers = @($calls | Where-Object { $_[0] -eq 'scp' })
         Assert ($transfers.Count -eq 4) 'Expected programs, shared screen assets and two default-config transfers.'
         Assert ($transfers[1][-1] -eq 'root@test-target:/data/home/root/memgov/web/') 'Wrong screen destination.'
-        foreach ($name in @('index.html', 'benchmark.js')) {
+        foreach ($name in @('index.html')) {
             Assert ($transfers[1] -contains (Join-Path $web.FullName $name)) "Missing screen file: $name"
         }
         Assert ($transfers[0][-1] -eq 'root@test-target:/data/home/root/memgov/') 'Wrong runtime destination.'

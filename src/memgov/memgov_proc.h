@@ -63,15 +63,35 @@ static inline int mg_same_process(const mg_state_entry *e) {
     return mg_read_start_ns(e->pid) == e->start_ns;
 }
 
-static inline int mg_lim_resource(int kind) { return kind == MG_LIM_DATA ? RLIMIT_DATA : RLIMIT_FREEMEM; }
+static inline int mg_lim_resource(int kind) { return kind == MG_LIM_DATA ? RLIMIT_DATA : kind == MG_LIM_AS ? RLIMIT_AS : RLIMIT_FREEMEM; }
+
+/* One as_stats counter of /proc/<pid>/vmstat in bytes ("as_stats.<key>=0x<pages> (...)"), or -1 when
+ * unreadable. About 45 us on bare metal: for cold paths only (applying a limit), never per tick. */
+static inline long long mg_read_vmstat_bytes(int pid, const char *key) {
+    char path[64], buf[1024];
+    snprintf(path, sizeof path, "/proc/%d/vmstat", pid);
+    int fd = open(path, O_RDONLY);
+    if (fd == -1) return -1;
+    ssize_t n = read(fd, buf, sizeof buf - 1);
+    close(fd);
+    if (n <= 0) return -1;
+    buf[n] = 0;
+    char want[48];
+    int wl = snprintf(want, sizeof want, "as_stats.%s=", key);
+    for (char *line = buf; line && *line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL)
+        if (strncmp(line, want, (size_t)wl) == 0) return (long long)strtoull(line + wl, NULL, 0) * sysconf(_SC_PAGESIZE);
+    return -1;
+}
 static inline uint64_t mg_lim_from(rlim_t v) { return v == RLIM_INFINITY ? MG_LIM_INF : (uint64_t)v; }
 static inline rlim_t mg_lim_to(uint64_t v) { return v == MG_LIM_INF ? RLIM_INFINITY : (rlim_t)v; }
 
-typedef struct { int found, restored, gone, changed, failed, damaged, unreadable; } mg_recovery;
+typedef struct { int found, restored, gone, changed, failed, damaged, unreadable, kept; } mg_recovery;
 
 /* Restores every journaled limit that is still memgov's on the same process, then removes the
- * journal. An unreadable journal is kept and nothing is touched (fail closed). */
-static inline mg_recovery mg_recover_journal(const char *path) {
+ * journal. An unreadable journal is kept and nothing is touched (fail closed). keep_tiers: leave the
+ * RLIMIT_FREEMEM tiers in force (and the journal in place, so a later memgov still restores them):
+ * the static kernel protection that remains when memgov-guard stops restarting memgov. */
+static inline mg_recovery mg_recover_journal(const char *path, int keep_tiers) {
     mg_recovery r;
     memset(&r, 0, sizeof r);
     static char data[2 * MG_STATE_SLOT];
@@ -80,6 +100,7 @@ static inline mg_recovery mg_recover_journal(const char *path) {
     size_t len = 0;
     for (;;) {
         ssize_t k = read(fd, data + len, sizeof data - len);
+        if (k < 0 && errno == EINTR) continue;
         if (k <= 0) break;
         len += (size_t)k;
         if (len == sizeof data) break;
@@ -91,6 +112,7 @@ static inline mg_recovery mg_recover_journal(const char *path) {
     if (n < 0) { r.unreadable = 1; return r; }
     r.found = n;
     for (int i = 0; i < n; ++i) {
+        if (keep_tiers && e[i].kind == MG_LIM_FREEMEM) { r.kept++; continue; }
         int res = mg_lim_resource(e[i].kind);
         struct rlimit old;
         if (prlimit(e[i].pid, res, NULL, &old) == -1) { r.gone++; continue; }
@@ -102,7 +124,7 @@ static inline mg_recovery mg_recover_journal(const char *path) {
         nw.rlim_cur = mg_lim_to(target);
         if (prlimit(e[i].pid, res, &nw, NULL) == 0) r.restored++; else r.failed++;
     }
-    unlink(path);
+    if (r.failed == 0 && r.kept == 0) unlink(path);
     return r;
 }
 

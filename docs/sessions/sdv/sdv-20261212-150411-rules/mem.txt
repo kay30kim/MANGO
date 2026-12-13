@@ -1,0 +1,3 @@
+107147287   1 ./memgov                      21r RECEIVE                    344K 3040K    512K/512K
+     pid tid name                         prio STATE                      code  data        stack
+     pid tid name                         prio STATE                      code  data        stack

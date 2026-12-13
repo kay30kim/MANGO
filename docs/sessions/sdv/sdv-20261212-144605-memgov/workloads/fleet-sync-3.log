@@ -1,0 +1,6 @@
+fleet-sync: leg 3, log 24 MiB, preset 9 (encoder needs 705794571 bytes)
+@@F t_ns=242065822025095 attempt=1 failed=mem
+@@F t_ns=242068467444242 attempt=2 failed=mem
+@@F t_ns=242071110683368 attempt=3 failed=mem
+@@F t_ns=242073748150328 attempt=4 failed=mem
+{"service":"fleet-sync","leg":3,"uploaded":true,"attempts":5,"mem_errors":4,"other_errors":0,"encoder_bytes":705794571,"log_bytes":25165797,"compressed_bytes":2580384,"crc32":351908511,"wait_ms":11263,"compress_ms":21329,"total_ms":34780}

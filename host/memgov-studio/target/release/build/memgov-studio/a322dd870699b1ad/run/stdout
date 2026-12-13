@@ -1,0 +1,7 @@
+cargo:rerun-if-changed=../../src/session/memgov_session.c
+cargo:rerun-if-changed=../../src/session/memgov_session.h
+cargo:rerun-if-changed=../../src/common/mg_json.h
+cargo:rerun-if-env-changed=CC
+cargo:rerun-if-env-changed=AR
+cargo:rustc-link-search=native=C:\Users\chaeh\Desktop\Kay\QNX-AI-Adaptive-Memory-Manager\host\memgov-studio\target\release\build\memgov-studio/a322dd870699b1ad\out
+cargo:rustc-link-lib=static=memgov_session

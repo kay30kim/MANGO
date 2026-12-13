@@ -1,4 +1,4 @@
-# Builds and installs QNX programs. PC Studio is built by its own launchers.
+# Builds and installs the QNX programs (and, without -Standalone, the host programs and the studio).
 #   scripts\deploy.ps1 [-HostAddress <ip>] [-NoBuild] [-Arch x86_64|aarch64le] [-Standalone]
 # -Standalone installs only the C runtime bundle; otherwise installs the demo/test payload below.
 # root:    /data/home/root/memgov   memgov, memgovctl, memgov-guard, memgov-agent, memgov-supervisor, the tests, configs
@@ -16,11 +16,15 @@ $Root = Split-Path $PSScriptRoot -Parent
 $HostAddress = Resolve-VmAddress $Root $HostAddress
 
 if (-not $NoBuild) {
-    Write-Host '== Build (qcc for QNX 8.0)' -ForegroundColor Cyan
+    Write-Host '== Build (qcc for QNX 8.0, MinGW-w64 + CMake for the host programs and the studio)' -ForegroundColor Cyan
     $buildArgs = @('-Arch', $Arch)
     if ($Standalone) { $buildArgs += '-Standalone' }
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-qnx.ps1') @buildArgs | Select-Object -Last 1
     if ($LASTEXITCODE -ne 0) { throw 'QNX build failed' }
+    if (-not $Standalone) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-host.ps1') -NoTest | Select-Object -Last 1
+        if ($LASTEXITCODE -ne 0) { throw 'host build failed' }
+    }
 }
 
 Write-Host "== Deploy to $HostAddress" -ForegroundColor Cyan
@@ -28,7 +32,7 @@ if ($Standalone) {
     $bundle = Join-Path $Root ".build/standalone-$Arch"
     $programs = @('memgov-run', 'memgov-session', 'memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov-agent', 'memgov-supervisor', 'memory_workload')
     $configs = @('memgov-standalone.conf', 'memgov-supervisor.conf')
-    $assets = @('web/index.html', 'web/benchmark.js')
+    $assets = @('web/index.html')
     foreach ($name in ($programs + $configs + $assets)) {
         if (-not (Test-Path -LiteralPath (Join-Path $bundle $name) -PathType Leaf)) {
             throw "Missing bundle file: $bundle/$name. Run build-qnx.ps1 -Standalone -Arch $Arch."
@@ -58,7 +62,7 @@ Invoke-Vm $HostAddress 'root' 'mkdir -p /data/home/root/memgov/kb; chmod 700 /da
 $rootPrograms = @('memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov_policy_test', 'memgov-agent', 'memgov-supervisor', 'memgov_rules_test', 'memgov_agent_test') |
     Where-Object { Test-Path (Join-Path $qnx $_) }
 $rootFiles = @($rootPrograms | ForEach-Object { Join-Path $qnx $_ }) +
-    @('memgov-cockpit.conf', 'memgov-battery.conf', 'memgov-static.conf', 'memgov-elastic.conf', 'memgov-learned.conf', 'memgov-supervisor.conf') |
+    @('memgov-cockpit.conf', 'memgov-battery.conf', 'memgov-static.conf', 'memgov-elastic.conf', 'memgov-learned.conf', 'memgov-supervisor.conf', 'memgov-sdv.conf', 'memgov-multi.conf') |
     ForEach-Object { if ($_ -like '*.conf') { Join-Path $Root "config\$_" } else { $_ } } | Where-Object { Test-Path $_ }
 Copy-ToVm $HostAddress 'root' $rootFiles '/data/home/root/memgov/'
 Invoke-Vm $HostAddress 'root' ("cd /data/home/root/memgov; chmod 755 " + ($rootPrograms -join ' ')) | Out-Null
@@ -74,10 +78,23 @@ try {
 } finally { $file.Dispose() }
 Copy-ToVm $HostAddress 'qnxuser' @((Join-Path $qnx 'cluster'), (Join-Path $qnx 'nav-cache'), (Join-Path $qnx 'mem-hog'), (Join-Path $qnx 'memload'), (Join-Path $qnx 'ota-verify'),
     (Join-Path $qnx 'tile-service'), $imagePath, (Join-Path $Root 'scripts\target\burst-scenario.sh')) 'memgov-demo/'
-$install = 'set -e; cd memgov-demo; chmod 755 cluster nav-cache memload mem-hog ota-verify tile-service; chmod 644 ota-fixture.bin; ' +
+# The delivery-van cockpit workloads (src/sdv, docs/sdv-experiment.md)
+Copy-ToVm $HostAddress 'qnxuser' @((Join-Path $qnx 'surround-view'), (Join-Path $qnx 'nav-maps'), (Join-Path $qnx 'assistant'), (Join-Path $qnx 'fleet-sync'),
+    (Join-Path $qnx 'ota-agent'), (Join-Path $Root 'scripts\target\sdv-drive.sh')) 'memgov-demo/'
+$install = 'set -e; cd memgov-demo; chmod 755 cluster nav-cache memload mem-hog ota-verify tile-service surround-view nav-maps assistant fleet-sync ota-agent; chmod 644 ota-fixture.bin; ' +
     'link_as() { if ! test $1 -ef $2; then ln -f $1 $2; fi; }; ' +
     'for n in ota-whole ota-stream ota-adaptive; do link_as ota-verify $n; done; for n in media-indexer ota-update; do link_as mem-hog $n; done; for n in map-tiles media-thumbs; do link_as tile-service $n; done; ' +
-    'for n in camera-pipeline voice-assistant hmi-app telemetry-logger browser map-updater plugin-host ipc-broker; do link_as memload $n; done; ls'
+    'for n in camera-pipeline voice-assistant hmi-app telemetry-logger browser map-updater plugin-host ipc-broker soc-carveout; do link_as memload $n; done; ls'
 $listing = Invoke-Vm $HostAddress 'qnxuser' $install
 if ($LASTEXITCODE -ne 0) { throw "Installing workloads failed: $listing" }
 Write-Host ("installed workloads: " + (($listing -split "`n") -join ' '))
+# The manual lab behind "Ask AI once" (docs/manual-demo.md): cache applications that report their health
+if (Test-Path (Join-Path $qnx 'memory_workload')) {
+    Invoke-Vm $HostAddress 'qnxuser' 'mkdir -p memgov-lab' | Out-Null
+    Copy-ToVm $HostAddress 'qnxuser' @((Join-Path $qnx 'memory_workload'), (Join-Path $qnx 'memload'), (Join-Path $Root 'scripts\target\manual-lab.sh')) 'memgov-lab/'
+    $lab = Invoke-Vm $HostAddress 'qnxuser' ('set -e; cd memgov-lab; chmod 755 memory_workload memload manual-lab.sh; ' +
+        'for n in safety-ui nav-cache media-cache; do if ! test memory_workload -ef $n; then ln -f memory_workload $n; fi; done; ' +
+        'if ! test memload -ef pressure-load; then ln -f memload pressure-load; fi; ls')
+    if ($LASTEXITCODE -ne 0) { throw "Installing the manual lab failed: $lab" }
+    Write-Host ("installed manual lab: " + (($lab -split "`n") -join ' '))
+}

@@ -207,7 +207,7 @@ static inline int mgs_valid(const mgs_observation *o, const mgs_model *m, int n,
     return 1;
 }
 
-/* Same per-second simulation and weights as Rust. Sort once per search; update
+/* Same per-second simulation and weights as the studio's grid (optimizer.cpp). Sort once per search; update
  * the held total incrementally rather than summing all processes per allocation. */
 static inline mgs_score mgs_simulate(const mgs_observation *o, const mgs_model *m, int n,
                                      const int *order, const mgs_plan *p) {

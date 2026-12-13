@@ -1,0 +1,2 @@
+memgov: enforcing on /dev/memgov, 500 ms sampling, 7468675072 bytes RAM, 27 processes
+memgov: stopped, limits restored

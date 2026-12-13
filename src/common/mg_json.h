@@ -173,8 +173,9 @@ static inline double mj_num(const mj_doc *d, int tok, double def) {
 
 static inline int mj_bool(const mj_doc *d, int tok, int def) {
     if (tok < 0 || tok >= d->n || d->t[tok].type != MJ_PRIM) return def;
-    if (!strncmp(d->js + d->t[tok].start, "true", 4)) return 1;
-    if (!strncmp(d->js + d->t[tok].start, "false", 5)) return 0;
+    int len = d->t[tok].end - d->t[tok].start;
+    if (len == 4 && !strncmp(d->js + d->t[tok].start, "true", 4)) return 1;
+    if (len == 5 && !strncmp(d->js + d->t[tok].start, "false", 5)) return 0;
     return def;
 }
 

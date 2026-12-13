@@ -1,9 +1,21 @@
-/* Native QNX advisor checks. Provider modes are test fixtures, never real AI. */
+/* Advisor checks of memgov-supervisor: the answer contract, the rule safety gate, the API providers
+ * (Responses and Chat Completions, endpoint and key checks) and, on QNX, the provider processes.
+ * Provider answers are fixtures, never real AI, and no network is used: on QNX a link named curl to
+ * this program stands in for curl. Its scratch files go next to the program. */
 #define main supervisor_program_main
 #include "../src/supervisor/memgov_supervisor.c"
 #undef main
 
+#ifdef _WIN32
+static void set_env(const char *k, const char *v) { _putenv_s(k, v ? v : ""); }
+#else
+static void set_env(const char *k, const char *v) { if (v) setenv(k, v, 1); else unsetenv(k); }
+static char here[PATH_MAX], self[PATH_MAX], pidfile[PATH_MAX], fakebin[PATH_MAX];
+static void use_provider(const char *mode) { snprintf(cfg.ai_command, sizeof cfg.ai_command, "%s --provider %s", self, mode); }
+#endif
+
 static unsigned checks;
+static char scratch[PATH_MAX];
 static const char *answer = "{\"hypothesis\":\"Test fixture, not model output\",\"cause\":\"unexplained\","
     "\"confidence\":70,\"probes\":[],\"rules\":[\"when level >= low then note cooldown 60\"]}";
 
@@ -19,39 +31,18 @@ static int valid(const char *json) {
     return mj_parse(&d, json, strlen(json), t, 1024) > 0 && ai_validate_answer(&d);
 }
 
-static int fixture(const char *mode) {
-    if (!strcmp(mode, "silent")) {
-        FILE *pidfile = fopen("/testdata/advisor-provider.pid", "w");
-        if (pidfile) { fprintf(pidfile, "%ld", (long)getpid()); fclose(pidfile); }
-        signal(SIGTERM, SIG_IGN);
-        for (;;) mgu_sleep_ms(100);
-    }
-    char input[4096];
-    size_t used = fread(input, 1, sizeof input - 1, stdin);
-    input[used] = 0;
-    if (!strcmp(mode, "bad")) puts("{\"confidence\":true}");
-    else if (!strcmp(mode, "flood")) { for (int i = 0; i < 1100000; ++i) putchar('x'); }
-    else if (!strcmp(mode, "curl")) {
-        if (!strstr(input, "https://api.openai.com/v1/responses") || !strstr(input, "Bearer fixture-key")) return 2;
-        char output[4096];
-        mw_buf w;
-        mw_init(&w, output, sizeof output);
-        mw(&w, "{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":");
-        mw_str(&w, answer);
-        mw(&w, "}]}]}\n@@http 200\n");
-        fputs(output, stdout);
-    } else puts(answer);
-    return 0;
+/* A Chat Completions reply around one content string. */
+static void chat_reply(char *out, size_t n, const char *finish, const char *refusal, const char *content) {
+    mw_buf w;
+    mw_init(&w, out, n);
+    mw(&w, "{\"id\":\"fixture\",\"choices\":[{\"index\":0,\"finish_reason\":\"%s\",\"message\":{\"role\":\"assistant\",\"refusal\":", finish);
+    if (refusal) mw_str(&w, refusal); else mw(&w, "null");
+    mw(&w, ",\"content\":");
+    if (content) mw_str(&w, content); else mw(&w, "null");
+    mw(&w, "}}]}");
 }
 
-int main(int argc, char **argv) {
-    if (argc == 3 && !strcmp(argv[1], "--provider")) return fixture(argv[2]);
-    if (!strcmp(argv[0], "curl") || strstr(argv[0], "/curl")) return fixture("curl");
-    setvbuf(stdout, NULL, _IOLBF, 0);
-    signal(SIGPIPE, SIG_IGN);
-    cfg_defaults();
-    snprintf(cfg.kb_dir, sizeof cfg.kb_dir, "/testdata/advisor-unit");
-    mkdir(cfg.kb_dir, 0700);
+static void contract_checks(void) {
     check(valid(answer), "advisor accepts the bounded response contract");
     const char *bad[] = {
         "{}",
@@ -74,11 +65,24 @@ int main(int argc, char **argv) {
         "{\"hypothesis\":\"\\q\",\"cause\":\"unexplained\",\"confidence\":70,\"probes\":[],\"rules\":[]}"
     };
     for (size_t i = 0; i < sizeof bad / sizeof *bad; ++i) check(!valid(bad[i]), "invalid advisor document rejected before actions");
-    char error[96];
+
+    char error[96], reply[4096];
     char *result = openai_extract("{\"status\":\"incomplete\",\"output\":[]}", error, sizeof error);
-    check(!result, "incomplete API response rejected");
+    check(!result, "incomplete Responses reply rejected");
     result = openai_extract("{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"refusal\"}]}]}", error, sizeof error);
-    check(!result, "API refusal rejected");
+    check(!result, "Responses refusal rejected");
+    chat_reply(reply, sizeof reply, "stop", NULL, answer);
+    result = chat_extract(reply, error, sizeof error);
+    check(result && valid(result), "Chat Completions answer extracted"); free(result);
+    chat_reply(reply, sizeof reply, "length", NULL, answer);
+    check(!chat_extract(reply, error, sizeof error), "truncated Chat Completions answer rejected");
+    chat_reply(reply, sizeof reply, "stop", "I cannot help with that", NULL);
+    check(!chat_extract(reply, error, sizeof error), "Chat Completions refusal rejected");
+    check(!chat_extract("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":\"{}\"}},"
+                        "{\"finish_reason\":\"stop\",\"message\":{\"content\":\"{}\"}}]}", error, sizeof error),
+          "two Chat Completions answers rejected");
+    check(!chat_extract("{\"choices\":[{\"finish_reason\":\"stop\",\"message\":{\"content\":[1]}}]}", error, sizeof error),
+          "non-text Chat Completions content rejected");
 
     note_seen("critical-app", MG_CRITICAL, 0);
     note_seen("protected-app", MG_NORMAL, 1);
@@ -100,56 +104,168 @@ int main(int argc, char **argv) {
     check(safe->state == C_SHADOW, "false alarm blocks AI rule promotion");
     safe->fa = 0; promote_check(safe);
     check(safe->state == C_ACTIVE, "AI rule promotes only after its configured evidence checks");
+}
+
+/* Endpoint, model and key checks: all fail before any process is started. */
+static void endpoint_checks(void) {
+    check(ai_url_kind("https://api.openai.com/v1") == 1 && ai_url_kind("https://generativelanguage.googleapis.com/v1beta/openai") == 1,
+          "https endpoints of any provider accepted");
+    check(ai_url_kind("http://localhost:11434/v1") == 2 && ai_url_kind("http://127.0.0.1:8000/v1") == 2 && ai_url_kind("http://[::1]:1234/v1") == 2,
+          "plain http accepted only to this machine (local model servers)");
+    const char *refused[] = {"http://example.com/v1", "http://localhost.example.com/v1", "http://localhost:80@example.com/v1",
+                             "https://api.example.com/v1\"\nurl = \"https://elsewhere", "https:///v1", "ftp://localhost/v1", ""};
+    int none = 1;
+    for (size_t i = 0; i < sizeof refused / sizeof *refused; ++i) none &= ai_url_kind(refused[i]) == 0;
+    check(none, "remote http, user info, quotes, newlines and other schemes refused");
+
+    char error[96], request[8192];
+    snprintf(request, sizeof request, "{\"input\":\"Test fixture\",\"schema\":%s}", ai_schema());
+    set_env("OPENAI_MODEL", NULL);
+    check(!strcmp(ai_model_name(), AI_OPENAI_MODEL), "OpenAI's endpoint defaults to the archived campaigns' model");
+    snprintf(cfg.ai_base_url, sizeof cfg.ai_base_url, "http://127.0.0.1:11434/v1");
+    snprintf(cfg.ai_key_env, sizeof cfg.ai_key_env, "%s", "");
+    char *result = provider_api(request, error, sizeof error);
+    check(!result && strstr(error, "ai.model"), "another endpoint needs an explicit model");
+    snprintf(cfg.ai_base_url, sizeof cfg.ai_base_url, "%s", AI_OPENAI_BASE);
+    snprintf(cfg.ai_key_env, sizeof cfg.ai_key_env, "MEMGOV_TEST_AI_KEY");
+    set_env("MEMGOV_TEST_AI_KEY", NULL);
+    result = provider_api(request, error, sizeof error);
+    check(!result && strstr(error, "MEMGOV_TEST_AI_KEY is not set"), "missing key named by ai.key_env produces a bounded error");
+    set_env("MEMGOV_TEST_AI_KEY", "invalid\rkey");
+    result = provider_api(request, error, sizeof error);
+    check(!result && strstr(error, "invalid"), "API header injection rejected");
+    set_env("MEMGOV_TEST_AI_KEY", NULL);
+    snprintf(cfg.ai_key_env, sizeof cfg.ai_key_env, "OPENAI_API_KEY");
+}
+
+#ifndef _WIN32
+static int fixture(const char *mode) {
+    if (!strcmp(mode, "silent")) {
+        FILE *f = fopen(pidfile, "w");
+        if (f) { fprintf(f, "%ld", (long)getpid()); fclose(f); }
+        signal(SIGTERM, SIG_IGN);
+        for (;;) mgu_sleep_ms(100);
+    }
+    char input[4096];
+    size_t used = fread(input, 1, sizeof input - 1, stdin);
+    input[used] = 0;
+    if (!strcmp(mode, "bad")) puts("{\"confidence\":true}");
+    else if (!strcmp(mode, "flood")) { for (int i = 0; i < 1100000; ++i) putchar('x'); }
+    else if (!strcmp(mode, "curl")) {
+        /* The config curl reads on stdin: the endpoint, and the key only when one is configured. */
+        char output[4096];
+        if (strstr(input, "url = \"https://api.openai.com/v1/responses\"") && strstr(input, "Bearer fixture-key")) {
+            mw_buf w;
+            mw_init(&w, output, sizeof output);
+            mw(&w, "{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":");
+            mw_str(&w, answer);
+            mw(&w, "}]}]}");
+        } else if (strstr(input, "url = \"http://127.0.0.1:11434/v1/chat/completions\"") && !strstr(input, "Authorization")) {
+            chat_reply(output, sizeof output, "stop", NULL, answer);
+        } else return 2;
+        printf("%s\n@@http 200\n", output);
+    } else puts(answer);
+    return 0;
+}
+
+static void process_checks(void) {
+    char error[96], pidtext[32];
+    char fakecurl[PATH_MAX + 8];
+    snprintf(fakecurl, sizeof fakecurl, "%s/curl", fakebin);
+    mkdir(fakebin, 0700);
+    unlink(fakecurl);
+    check(access(self, X_OK) == 0 && symlink(self, fakecurl) == 0, "test runs from its directory with a stand-in curl");
 
     cfg.ai_timeout_s = 1; /* Shorter only in this native unit test. */
-    snprintf(cfg.ai_command, sizeof cfg.ai_command, "/proc/boot/memgov-advisor-test --provider good");
-    result = provider_command("{}", error, sizeof error);
+    use_provider("good");
+    char *result = provider_command("{}", error, sizeof error);
     check(result && valid(result), "local provider completes a native C exchange"); free(result);
-    snprintf(cfg.ai_command, sizeof cfg.ai_command, "/proc/boot/memgov-advisor-test --provider silent");
+    use_provider("silent");
     char *large = malloc(262144); memset(large, 'x', 262143); large[262143] = 0;
     uint64_t start = mgu_now_ms();
     result = provider_command(large, error, sizeof error); free(large);
     check(!result && strstr(error, "timeout") && mgu_now_ms() - start < 4500, "unread stdin cannot hang the QNX advisor worker");
-    char pidtext[32];
-    check(mgu_read_file("/testdata/advisor-provider.pid", pidtext, sizeof pidtext) > 0 && kill((pid_t)strtol(pidtext, NULL, 10), 0) != 0,
+    check(mgu_read_file(pidfile, pidtext, sizeof pidtext) > 0 && kill((pid_t)strtol(pidtext, NULL, 10), 0) != 0,
           "timed-out provider is reaped");
-    snprintf(cfg.ai_command, sizeof cfg.ai_command, "/proc/boot/memgov-advisor-test --provider flood");
+    use_provider("flood");
     result = provider_command("{}", error, sizeof error);
     check(!result, "oversized output rejected");
-    snprintf(cfg.ai_command, sizeof cfg.ai_command, "/proc/boot/memgov-advisor-test --provider good");
+    use_provider("good");
     result = provider_command("{}", error, sizeof error);
     check(result && valid(result), "provider can recover after timeout"); free(result);
 
-    unlink("/testdata/advisor-provider.pid");
+    unlink(pidfile);
     cfg.ai_timeout_s = 30;
     snprintf(cfg.ai_provider, sizeof cfg.ai_provider, "command");
-    snprintf(cfg.ai_command, sizeof cfg.ai_command, "/proc/boot/memgov-advisor-test --provider silent");
+    use_provider("silent");
     ai_init();
-    ai_gate("{}", 123, "shutdown-fixture", "unexplained", 0, 1);
+    ai_gate("{}", 123, "shutdown-fixture", "unexplained", 0, 1, 1);
     start = mgu_now_ms();
-    while (access("/testdata/advisor-provider.pid", F_OK) != 0 && mgu_now_ms() - start < 3000) mgu_sleep_ms(20);
-    check(mgu_read_file("/testdata/advisor-provider.pid", pidtext, sizeof pidtext) > 0, "asynchronous provider starts independently");
+    while (access(pidfile, F_OK) != 0 && mgu_now_ms() - start < 3000) mgu_sleep_ms(20);
+    check(mgu_read_file(pidfile, pidtext, sizeof pidtext) > 0, "asynchronous provider starts independently");
     start = mgu_now_ms();
     ai_shutdown();
     check(mgu_now_ms() - start < 4500 && kill((pid_t)strtol(pidtext, NULL, 10), 0) != 0,
           "shutdown cancels and reaps a running provider");
     stop_flag = 0;
-    cfg.ai_timeout_s = 1;
+    cfg.ai_timeout_s = 5;
 
-    unsetenv("OPENAI_API_KEY");
-    result = provider_openai("{}", error, sizeof error);
-    check(!result && strstr(error, "not set"), "missing API key produces a bounded error");
-    setenv("OPENAI_API_KEY", "invalid\rkey", 1);
-    result = provider_openai("{}", error, sizeof error);
-    check(!result && strstr(error, "invalid"), "API header injection rejected");
-    setenv("OPENAI_API_KEY", "fixture-key", 1);
-    setenv("PATH", "/proc/boot:/bin:/usr/bin", 1);
-    char request[8192];
+    char path[PATH_MAX + 32], request[8192], request_file[PATH_MAX + 32];
+    snprintf(path, sizeof path, "%s:/bin:/usr/bin", fakebin);
+    set_env("PATH", path);
     snprintf(request, sizeof request, "{\"input\":\"Test fixture\",\"schema\":%s}", ai_schema());
-    result = provider_openai(request, error, sizeof error);
-    check(result && valid(result), "OpenAI provider handles a mocked Responses exchange without network"); free(result);
-    check(access("/testdata/advisor-unit/ai-request.json", F_OK) != 0, "temporary API request removed");
-    unsetenv("OPENAI_API_KEY");
-    printf("ADVISOR_PASS checks=%u\n", checks);
+    snprintf(request_file, sizeof request_file, "%s/ai-request.json", scratch);
+    set_env("OPENAI_API_KEY", "fixture-key");
+    result = provider_api(request, error, sizeof error);
+    check(result && valid(result), "Responses API exchange with OpenAI's defaults (mocked curl, no network)"); free(result);
+    check(access(request_file, F_OK) != 0, "temporary API request removed");
+    set_env("OPENAI_API_KEY", NULL);
+    snprintf(cfg.ai_api, sizeof cfg.ai_api, "chat");
+    snprintf(cfg.ai_base_url, sizeof cfg.ai_base_url, "http://127.0.0.1:11434/v1");
+    snprintf(cfg.ai_key_env, sizeof cfg.ai_key_env, "%s", "");
+    snprintf(cfg.ai_model, sizeof cfg.ai_model, "local-model");
+    result = provider_api(request, error, sizeof error);
+    check(result && valid(result), "Chat Completions exchange with a keyless local server (mocked curl, no network)"); free(result);
+    check(access(request_file, F_OK) != 0, "temporary API request removed after the chat exchange");
+    unlink(fakecurl); rmdir(fakebin); unlink(pidfile);
+}
+#endif
+
+int main(int argc, char **argv) {
+#ifndef _WIN32
+    /* The provider fixtures are started by the supervisor through sh, possibly in another directory. */
+    const char *inherited = getenv("MEMGOV_ADVISOR_TEST_PIDFILE");
+    if (inherited) snprintf(pidfile, sizeof pidfile, "%s", inherited);
+    if (argc == 3 && !strcmp(argv[1], "--provider")) return fixture(argv[2]);
+    if (!strcmp(argv[0], "curl") || strstr(argv[0], "/curl")) return fixture("curl");
+    if (!realpath(argv[0], self)) { fprintf(stderr, "run this test by its path\n"); return 2; }
+    snprintf(here, sizeof here, "%s", self);
+    *strrchr(here, '/') = 0;
+    snprintf(pidfile, sizeof pidfile, "%s/advisor-provider.pid", here);
+    setenv("MEMGOV_ADVISOR_TEST_PIDFILE", pidfile, 1);
+    signal(SIGPIPE, SIG_IGN);
+    snprintf(fakebin, sizeof fakebin, "%s/advisor-bin", here);
+    snprintf(scratch, sizeof scratch, "%s/advisor-unit", here);
+#else
+    (void)argc; (void)argv;
+    char exe[MAX_PATH] = ".";   /* the knowledge base goes next to the test program, not into the caller's directory */
+    char *slash = GetModuleFileNameA(NULL, exe, sizeof exe) ? strrchr(exe, '\\') : NULL;
+    if (slash) *slash = 0; else snprintf(exe, sizeof exe, ".");
+    snprintf(scratch, sizeof scratch, "%s\\advisor-unit", exe);
+#endif
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    cfg_defaults();
+    snprintf(cfg.kb_dir, sizeof cfg.kb_dir, "%s", scratch);
+#ifdef _WIN32
+    _mkdir(cfg.kb_dir);
+#else
+    mkdir(cfg.kb_dir, 0700);
+#endif
+    contract_checks();
+    endpoint_checks();
+#ifndef _WIN32
+    process_checks();
+#endif
+    printf("MEMGOV_ADVISOR_TEST_PASS checks=%u\n", checks);
     return 0;
 }

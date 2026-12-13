@@ -60,7 +60,7 @@ flowchart LR
 | memgov-agent | target | C (QNX) | evidence probes, incident detection and investigation, rule-outcome measurement, knowledge base, protocol endpoint, `--link` bridge | new |
 | memgov-supervisor | target or PC | portable C11 (qcc / MinGW) | lease client (primary, standby, observer), forecaster, planner, miner, verification pipeline, AI gate and providers, supervisor knowledge | new |
 | memgov-learn-report | PC | portable C11 | exact metrics of an experiment run | new |
-| memgov-studio | PC | Rust | MILP planning, battery, live UI, recording | existing, unchanged |
+| memgov-studio | PC | C++17 | HiGHS MILP planning, offline Adaptive ML (`advisor-ml`), model advisor for any OpenAI-compatible API (`advisor-api`), `sdv-report`, `verify-evidence`, battery, live UI | integrated |
 
 No new language, framework or service was introduced. The C parts share three headers:
 
@@ -185,7 +185,7 @@ flowchart LR
   the miner proposes:
 
   ```
-  when started(P, 5000) then reclaim(D, M) cooldown 60
+  when started(P, 5000) then reclaim(D, M) cooldown <dynamic>
   ```
 
   * D is the least general glob covering the cooperative donors that held reclaimable memory in
@@ -249,10 +249,14 @@ to move. That is what learned rules are for.
 * **What it cannot do.** The model has no shell, no direct access to the target and no
   executable code. It cannot activate anything, and it never sees the lease token.
 * **Providers.**
-  * `openai`: the Responses API the project already uses (`host/openai_shadow.py`): same endpoint,
-    the same default model and strict JSON schema, store=false. It is called through the `curl`
-    program; the key is passed on curl's stdin, so it is never in a command line, a file or a log,
-    and failure bodies are never printed.
+  * `api` (or `openai`): any OpenAI-compatible endpoint, as in the studio's advisor (`memgov-studio
+    advisor-api`). `ai.api=responses` is OpenAI's Responses API (strict JSON schema, store=false, the
+    default); `ai.api=chat` is Chat Completions with a strict `response_format` schema, served by OpenAI,
+    Gemini, Mistral, Groq, OpenRouter and local servers (Ollama, vLLM, LM Studio, llama.cpp).
+    `ai.base_url` is https, or plain http only to this machine; `ai.key_env` names the variable that
+    holds the key (empty for a keyless local server); `ai.model` defaults to `gpt-6.1-terra` on OpenAI's
+    endpoint and is required elsewhere. It is called through the `curl` program; the key is passed on
+    curl's stdin, so it is never in a command line, a file or a log, and failure bodies are never printed.
   * `command`: any local program that reads the request JSON on stdin and prints the answer.
   * `replay`: recorded answers for tests, always labelled `replay` and never reported as AI output.
   * `none`.
@@ -282,14 +286,14 @@ measured experiments.
 
 | Item | Status |
 |---|---|
-| fenced lease, fenced commands, legacy-request refusal | implemented; unit-tested; integration suite 48/48 on bare metal |
+| fenced lease, fenced commands, legacy-request refusal | implemented; unit-tested; integration suite 65/65 on bare metal |
 | rule language, target evaluation, activation guard, runtime demotion, CRC ruleset | implemented; unit-tested (host and target) |
 | agent: accounting identity, shm listing, mapping owners, orphan candidates | implemented; verified on bare metal |
 | agent: incidents, investigator, knowledge base, rule outcomes | implemented; unit-tested; exercised in the experiments |
 | supervisor: lease roles, reconnection, reconciliation, planner, Hedge forecaster | implemented; exercised in the experiments |
 | miner and verification pipeline (grammar, static safety, replay, shadow, promotion, demotion) | implemented; exercised in the experiments (docs/experiments.md) |
-| AI gate, R1–R3, providers (openai, command, replay) | implemented. Live OpenAI runs are blocked: no API key is configured on this PC. The pipeline is exercised with the replay provider (labelled as such). |
+| AI gate, R1–R3, providers (openai, command, replay) | implemented. Verified end-to-end on bare-metal QNX with the `replay` provider (`tests/fixtures/ai-replay.ndjson`, labelled `replay`: valid rule accepted into shadow, unsafe `freeze(io-*)` rejected by static safety; see `docs/experiments.md`). Live OpenAI runs require `OPENAI_API_KEY` on the host. |
 | R4 configuration tuning | proposed, not implemented |
 | heap reports from cooperative processes (mallinfo) | the channel exists (memgov report items); the demo workloads do not report heap statistics yet |
-| trace black box (kernel event ring around incidents) | proposed, not implemented (costs measured earlier in docs/research.md notes) |
+| trace black box (kernel event ring around incidents) | proposed, not implemented |
 | formal verification of rules | not claimed |

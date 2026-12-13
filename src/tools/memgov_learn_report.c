@@ -1,6 +1,6 @@
 /*
  * memgov-learn-report - exact per-iteration metrics of a learned-rules experiment run
- * (scripts\run-learning.ps1). Portable C11; reads only what the run recorded, invents nothing.
+ * (tools\experiments\run-learning.ps1). Portable C11; reads only what the run recorded, invents nothing.
  *
  * Usage: memgov-learn-report <run_dir>
  *   <run_dir>/stream.ndjson    memgov's telemetry stream for the whole run (memgovctl stream 0)
@@ -55,6 +55,7 @@ static char *slurp(const char *path, long *len) {
     if (!f) return NULL;
     fseek(f, 0, SEEK_END);
     long n = ftell(f);
+    if (n < 0) { fclose(f); return NULL; }
     fseek(f, 0, SEEK_SET);
     char *b = malloc((size_t)n + 1);
     if (!b) { fclose(f); return NULL; }

@@ -417,7 +417,7 @@ cleanup:
         fprintf(stderr, "memgov-run: memgov group still present; keeping journal: %s\n", state);
         result = 1; cleanup_ok = false;
     } else {
-        mg_recovery recovery = mg_recover_journal(state);
+        mg_recovery recovery = mg_recover_journal(state, 0);
         if (recovery.failed || recovery.unreadable || recovery.damaged) {
             fprintf(stderr, "memgov-run: journal recovery needs inspection: %s\n", state);
             result = 1; cleanup_ok = false;

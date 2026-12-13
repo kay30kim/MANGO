@@ -26,12 +26,12 @@
 enum { MG_CRITICAL = 0, MG_NORMAL = 1, MG_BACKGROUND = 2, MG_UNMANAGED = 3, MG_NCLASS = 4 };
 enum { MG_OK = 0, MG_LOW = 1, MG_CRIT = 2 };
 enum { MG_SRC_DEFAULT = 0, MG_SRC_RULE = 1, MG_SRC_REMOTE = 2 };
-enum { MG_ACT_TIER, MG_ACT_CAP, MG_ACT_UNCAP, MG_ACT_TERM, MG_ACT_LEVEL };
+enum { MG_ACT_TIER, MG_ACT_CAP, MG_ACT_UNCAP, MG_ACT_TERM, MG_ACT_LEVEL, MG_ACT_KILL };
 enum { MG_CAP_NONE, MG_CAP_LEAK, MG_CAP_PRESSURE, MG_CAP_REMOTE, MG_CAP_BUDGET };
 
 static const char *const mg_class_names[MG_NCLASS] __attribute__((unused)) = { "critical", "normal", "background", "unmanaged" };
 static const char *const mg_level_names[3] __attribute__((unused)) = { "ok", "low", "critical" };
-static const char *const mg_action_names[5] __attribute__((unused)) = { "tier", "cap", "uncap", "terminate", "level" };
+static const char *const mg_action_names[6] __attribute__((unused)) = { "tier", "cap", "uncap", "terminate", "level", "kill" };
 static const char *const mg_cap_reason_names[5] __attribute__((unused)) = { "none", "leak", "pressure", "remote", "budget" };
 
 typedef struct {
@@ -56,6 +56,7 @@ typedef struct {
     uint64_t leak_growth;           /* bytes over the window */
     uint64_t cap_headroom;          /* added to current usage when freezing */
     uint64_t cap_min;
+    uint64_t as_margin;             /* leak freeze also caps RLIMIT_AS at map_size + this; 0 = off */
     uint64_t kill_after_ns;         /* CRITICAL this long after freezing: terminate one killable */
     uint64_t unfreeze_cooldown_ns;
     uint64_t remote_cooldown_ns;    /* per process */
@@ -80,8 +81,10 @@ typedef struct {
     int cap_reason;
     uint64_t cap_ns;
     uint64_t remote_ns;             /* last accepted remote change */
-    int leak, terminated;
+    int leak, terminated, kill_sent;
+    uint64_t term_ns;               /* when SIGTERM was sent (for SIGKILL escalation) */
     int freezes;                    /* pressure freezes so far: each one doubles the unfreeze wait */
+    uint64_t last_unfreeze_ns;      /* when last released from pressure freeze (for backoff decay) */
 } mg_proc;
 
 typedef struct {
@@ -129,6 +132,7 @@ static inline void mg_config_default(mg_config *c) {
     c->leak_growth = 32 * MG_MIB;
     c->cap_headroom = 1 * MG_MIB;
     c->cap_min = 4 * MG_MIB;
+    c->as_margin = 8 * MG_MIB;
     c->kill_after_ns = 3000 * MG_MS;
     c->unfreeze_cooldown_ns = 5000 * MG_MS;
     c->remote_cooldown_ns = 5000 * MG_MS;
@@ -241,6 +245,7 @@ static inline int mg_config_line(mg_config *c, const char *input, char *err, siz
         { "leak.growth_mib", NULL, &c->leak_growth, MG_MIB },
         { "cap.headroom_mib", NULL, &c->cap_headroom, MG_MIB },
         { "cap.min_mib", NULL, &c->cap_min, MG_MIB },
+        { "freeze.as_margin_mib", NULL, &c->as_margin, MG_MIB },
         { "kill_after_ms", NULL, &c->kill_after_ns, MG_MS },
         { "unfreeze_cooldown_ms", NULL, &c->unfreeze_cooldown_ns, MG_MS },
         { "remote.cooldown_ms", NULL, &c->remote_cooldown_ns, MG_MS },
@@ -341,6 +346,18 @@ static inline int64_t mg_headroom(uint64_t free_bytes, uint64_t reserve, uint64_
     return (int64_t)free_bytes - (int64_t)reserve - (int64_t)outstanding;
 }
 
+/* How many bytes must be reclaimed from donors before a request for `want` bytes can be granted
+ * when current headroom is `headroom`. When headroom is negative (free RAM is already below
+ * reserve + outstanding), donors must cover BOTH the deficit (-headroom) AND `want`. */
+static inline uint64_t mg_reclaim_need(int64_t headroom, uint64_t want) {
+    if (headroom >= 0) {
+        uint64_t h = (uint64_t)headroom;
+        return want > h ? want - h : 0;
+    }
+    uint64_t deficit = (uint64_t)(-(headroom + 1)) + 1ull;
+    return want > UINT64_MAX - deficit ? UINT64_MAX : want + deficit;
+}
+
 /* What a request gets: all it wants, or as much as fits if that is still at least its useful
  * minimum, or nothing. */
 static inline uint64_t mg_grant_size(int64_t headroom, uint64_t want, uint64_t min) {
@@ -358,6 +375,17 @@ static inline uint32_t mg_effective_tier(const mg_config *c, const mg_proc *p) {
 
 static inline void mg_hist_push(mg_proc *p, uint64_t t_ns, uint64_t bytes) {
     p->priv = bytes;
+    /* Coalesce sub-100ms bursts into the newest slot (keeping the exact latest sample) so 64 history
+     * entries always span >= 6.3 s (> the 5 s leak window) even when kernel triggers fire rapidly. */
+    if (p->hist_n >= 2) {
+        int last = (p->hist_head - 1 + MG_HIST) % MG_HIST;
+        int prev = (p->hist_head - 2 + MG_HIST) % MG_HIST;
+        if (t_ns >= p->hist_t[prev] && t_ns - p->hist_t[prev] < 100 * MG_MS) {
+            p->hist[last] = bytes;
+            p->hist_t[last] = t_ns;
+            return;
+        }
+    }
     p->hist[p->hist_head] = bytes;
     p->hist_t[p->hist_head] = t_ns;
     p->hist_head = (p->hist_head + 1) % MG_HIST;
@@ -439,6 +467,20 @@ static inline mg_action *mg_push(mg_action *out, int max, int *n, int kind, int 
     return a;
 }
 
+/* The RLIMIT_DATA value that enforces a cap expressed, like every cap here, in PROCMGR_VALUE_PRIVATE_MEM
+ * bytes. procnto checks RLIMIT_DATA against as_stats.rlimit_data, which leaves out .data/.bss and
+ * thread stacks that PRIVATE_MEM counts; applying the cap unchanged would let the process grow by that
+ * gap (13 MiB for 8 MiB of .bss and eight 512 KiB stacks, measured on bare metal). So the kernel value
+ * is the cap minus the gap: the process can still grow by exactly cap - priv. rlimit_data < 0 (unread)
+ * keeps the cap as it is. The result is never above the cap. */
+static inline uint64_t mg_data_limit(uint64_t cap, uint64_t priv, long long rlimit_data) {
+    if (rlimit_data < 0 || (uint64_t)rlimit_data >= priv) return cap;
+    uint64_t gap = priv - (uint64_t)rlimit_data, rd = (uint64_t)rlimit_data;
+    if (cap > gap) return cap - gap;
+    uint64_t v = cap < rd ? cap : rd;   /* a cap inside the gap: no growth at all */
+    return v ? v : 1;                   /* 0 would mean "restore" to enforce() */
+}
+
 static inline uint64_t mg_freeze_value(const mg_config *c, const mg_proc *p) {
     uint64_t v = p->priv + c->cap_headroom;
     return v < c->cap_min ? c->cap_min : v;
@@ -489,15 +531,16 @@ static inline int mg_decide(const mg_config *c, mg_state *st, mg_proc *procs, in
         }
         uint64_t span = 0, growth = mg_leak_growth(c, p, now, &span);
         if (growth && !p->leak) {
-            p->leak = 1;
             uint64_t v = mg_freeze_value(c, p);
-            if (!p->cap || p->cap > v) {
-                mg_action *a = mg_push(out, max, &n, MG_ACT_CAP, p->pid, p->cap, v);
-                if (a) {
-                    snprintf(a->reason, MG_REASON, "leak: +%llu bytes in %llu ms and still growing; frozen at current usage",
-                             (unsigned long long)growth, (unsigned long long)(span / MG_MS));
-                    p->cap = v; p->cap_reason = MG_CAP_LEAK; p->cap_ns = now;
-                }
+            uint64_t target = (p->cap && p->cap < v) ? p->cap : v;
+            /* Upgrade an existing non-leak cap (e.g. pressure/remote) or install a new sticky leak cap.
+             * Only set p->leak once the cap action is actually queued (never lock out on full buffer). */
+            mg_action *a = mg_push(out, max, &n, MG_ACT_CAP, p->pid, p->cap, target);
+            if (a) {
+                snprintf(a->reason, MG_REASON, "leak: +%llu bytes in %llu ms and still growing; frozen at current usage",
+                         (unsigned long long)growth, (unsigned long long)(span / MG_MS));
+                p->leak = 1;
+                p->cap = target; p->cap_reason = MG_CAP_LEAK; p->cap_ns = now;
             }
         }
         int pressure = (st->level >= MG_LOW && p->cls == MG_BACKGROUND) || (st->level == MG_CRIT && p->cls == MG_NORMAL);
@@ -511,31 +554,60 @@ static inline int mg_decide(const mg_config *c, mg_state *st, mg_proc *procs, in
                 if (p->freezes < 30) p->freezes++;
             }
         }
-        /* A process frozen again and again waits longer each time: 1x, 2x, 4x ... 16x the cooldown. */
+        /* A process frozen again and again waits longer each time: 1x, 2x, 4x ... 16x the cooldown.
+         * Require BOTH elapsed freeze time AND clean MG_OK recovery dwell (now - st->level_ns)
+         * so a long LOW episode cannot immediately thaw on the first OK tick. */
         uint64_t wait = c->unfreeze_cooldown_ns << (p->freezes > 1 ? (p->freezes - 1 < 4 ? p->freezes - 1 : 4) : 0);
-        if (!pressure && p->cap && p->cap_reason == MG_CAP_PRESSURE && st->level == MG_OK && now - p->cap_ns >= wait) {
+        if (!pressure && p->cap && p->cap_reason == MG_CAP_PRESSURE && st->level == MG_OK &&
+            now - p->cap_ns >= wait && now - st->level_ns >= c->unfreeze_cooldown_ns) {
             /* released back to its budget, if the rule gives one */
             mg_action *a = mg_push(out, max, &n, budget ? MG_ACT_CAP : MG_ACT_UNCAP, p->pid, p->cap, budget);
             if (a) {
                 snprintf(a->reason, MG_REASON, "pressure cleared; released after %llu ms frozen (freeze #%d)%s",
                          (unsigned long long)((now - p->cap_ns) / MG_MS), p->freezes, budget ? ", back to its budget" : "");
                 p->cap = budget; p->cap_reason = budget ? MG_CAP_BUDGET : MG_CAP_NONE; p->cap_ns = now;
+                p->last_unfreeze_ns = now;
             }
+        } else if (st->level == MG_OK && p->freezes > 0 && p->cap_reason != MG_CAP_PRESSURE &&
+                   p->last_unfreeze_ns && now > p->last_unfreeze_ns &&
+                   now - p->last_unfreeze_ns >= 4 * wait) {
+            /* Decay freeze backoff after sustained clean operation so transient spikes hours apart
+             * do not permanently lock a process at 16x unfreeze delay. */
+            p->freezes--;
+            p->last_unfreeze_ns = now;
         }
     }
     if (st->level == MG_CRIT && now - st->level_ns >= c->kill_after_ns) {
-        mg_proc *victim = NULL;
+        /* Escalate to SIGKILL if a previously SIGTERM'd victim ignored it and is still alive. */
+        mg_proc *stubborn = NULL;
         for (int i = 0; i < nprocs; ++i) {
             mg_proc *p = &procs[i];
-            if (p->cls == MG_BACKGROUND && p->killable && !p->protected_ && !p->terminated && (!victim || p->priv > victim->priv)) victim = p;
+            if (p->terminated && !p->kill_sent && !p->protected_ && now - p->term_ns >= c->kill_after_ns &&
+                (!stubborn || p->priv > stubborn->priv)) stubborn = p;
         }
-        if (victim) {
-            mg_action *a = mg_push(out, max, &n, MG_ACT_TERM, victim->pid, victim->priv, 0);
+        if (stubborn) {
+            mg_action *a = mg_push(out, max, &n, MG_ACT_KILL, stubborn->pid, stubborn->priv, 0);
             if (a) {
-                snprintf(a->reason, MG_REASON, "critical for %llu ms after freezing; largest killable background process",
-                         (unsigned long long)((now - st->level_ns) / MG_MS));
-                victim->terminated = 1;
-                st->level_ns = now;          /* give the system time to recover before the next one */
+                snprintf(a->reason, MG_REASON, "still alive %llu ms after SIGTERM while CRITICAL; escalating to SIGKILL",
+                         (unsigned long long)((now - stubborn->term_ns) / MG_MS));
+                stubborn->kill_sent = 1;
+                st->level_ns = now;
+            }
+        } else {
+            mg_proc *victim = NULL;
+            for (int i = 0; i < nprocs; ++i) {
+                mg_proc *p = &procs[i];
+                if (p->cls == MG_BACKGROUND && p->killable && !p->protected_ && !p->terminated && (!victim || p->priv > victim->priv)) victim = p;
+            }
+            if (victim) {
+                mg_action *a = mg_push(out, max, &n, MG_ACT_TERM, victim->pid, victim->priv, 0);
+                if (a) {
+                    snprintf(a->reason, MG_REASON, "critical for %llu ms after freezing; largest killable background process",
+                             (unsigned long long)((now - st->level_ns) / MG_MS));
+                    victim->terminated = 1;
+                    victim->term_ns = now;
+                    st->level_ns = now;          /* give the system time to recover before the next one */
+                }
             }
         }
     }
@@ -564,6 +636,10 @@ static inline int mg_remote_set_proc(const mg_config *c, mg_state *st, mg_proc *
     if (cls == MG_CRITICAL && p->cls != MG_CRITICAL) { snprintf(msg, msgn, "the critical class is assigned by configuration only"); return 1; }
     if (p->cls == MG_CRITICAL && cls != -1 && cls != MG_CRITICAL) { snprintf(msg, msgn, "%s is critical and cannot be demoted remotely", p->name); return 1; }
     if (p->cls == MG_CRITICAL && cap > 0) { snprintf(msg, msgn, "critical processes are never capped"); return 1; }
+    if (cap >= 0 && p->cap && p->cap_reason == MG_CAP_LEAK && (cap == 0 || (uint64_t)cap > p->cap)) {
+        snprintf(msg, msgn, "%s has a sticky leak cap and cannot be uncapped or loosened remotely", p->name);
+        return 1;
+    }
     if (cap < -1) { snprintf(msg, msgn, "invalid cap"); return 22; }
     if (p->remote_ns && now - p->remote_ns < c->remote_cooldown_ns) {
         snprintf(msg, msgn, "cooldown: last change %llu ms ago (minimum %llu ms)",
