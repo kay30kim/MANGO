@@ -53,10 +53,10 @@ $Programs = [ordered]@{
 # Extra libraries some programs link. The BSD socket API lives in libsocket on QNX and the SDP ships
 # it only as a shared library (every target image has /lib/libsocket.so.4 for sshd), so those
 # programs are linked dynamically; everything else stays static.
-$Libs = @{ 'memgov-agent' = '-lsocket'; 'memgov-supervisor' = '-lm'; 'memgov_agent_test' = '-lm'; 'memgov-identify' = '-lpci'; 'surround-view' = '-lm'; 'fleet-sync' = '-llzma' }
+$Libs = @{ 'memgov-agent' = '-lsocket'; 'memgov-supervisor' = '-lm'; 'memgov_agent_test' = '-lm'; 'memgov-identify' = '-lpci'; 'surround-view' = '-lm'; 'fleet-sync' = '-llzma'; 'ota-agent' = '-lcrypto -lz' }
 # libpci (the QNX PCI server's client library) is also shared-only; memgov itself stays static and
 # runs memgov-identify once at start.
-$Dynamic = @('memgov-agent', 'memgov-identify', 'fleet-sync')   # fleet-sync links the image's /usr/lib/liblzma.so.5
+$Dynamic = @('memgov-agent', 'memgov-identify', 'fleet-sync', 'ota-agent')   # fleet-sync links liblzma.so.5; ota-agent links libcrypto.so.3 + libz.so.2
 $selected = @($Target | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($selected) {
     $unknown = @($selected | Where-Object { -not $Programs.Contains($_) })

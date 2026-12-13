@@ -14,12 +14,15 @@
 # -StaticNavMiB: the static policy's fixed map cache (1216 MiB fits the default 4 GiB-class domain).
 # Results: measurements\sdv\<run>\ (memgov stream, every workload's log, meta.json).
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('static', 'uncoordinated', 'memgov', 'learn', 'rules')][string]$Policy,
+    [Parameter(Mandatory = $true)][ValidateSet('static', 'uncoordinated', 'memgov', 'planner', 'learn', 'rules')][string]$Policy,
     [string]$HostAddress = 'qnx-amd.local',
     [ValidateRange(1, 40)][int]$Cycles = 6,
     [ValidateRange(0, 6144)][int]$CarveMiB = 3026,
     [ValidateRange(0, 50)][int]$FloorPct = 8,
     [ValidateRange(64, 2048)][int]$StaticNavMiB = 1216,
+    [int]$Seed = 7,
+    [int]$DisconnectAt = 0,
+    [ValidateSet('disabled', 'failure_triggered', 'event_driven', 'unrestricted')][string]$AiMode = 'event_driven',
     [string]$Kb = '',
     [string]$Label = '',
     [string]$SupervisorArgs = ''
@@ -56,7 +59,7 @@ function Invoke-Target([string]$User, [string]$Script) {
 function Note([string]$m) { $line = "[$(Get-Date -Format 'HH:mm:ss')] $m"; Write-Host $line; Add-Content -Path (Join-Path $Out 'harness.log') -Value $line }
 
 $meta = [ordered]@{ run = $run; policy = $Policy; workload_mode = $mode; dry_run = [bool]$dry; host = $HostAddress; cycles = $Cycles; cycle_s = 80;
-    carveout_mib = $CarveMiB; floor_pct = $floor; static_nav_mib = $StaticNavMiB; kb = $kbName; config = 'memgov-sdv.conf'; started = (Get-Date).ToString('s') }
+    carveout_mib = $CarveMiB; floor_pct = $floor; static_nav_mib = $StaticNavMiB; seed = $Seed; disconnect_at = $DisconnectAt; ai_mode = $AiMode; kb = $kbName; config = 'memgov-sdv.conf'; started = (Get-Date).ToString('s') }
 
 # ---- prepare: nothing of ours left running, fresh run directories
 Note "run $run on $HostAddress (policy $Policy, knowledge base kb-$kbName)"
@@ -81,12 +84,18 @@ Note ("RAM {0} MiB, free {1} MiB before the run; carve-out {2} MiB" -f [math]::F
 
 # ---- memgov (enforcing or dry-run), its stream, and for learn the agent and the supervisor
 $learn = ''
-if ($Policy -eq 'learn') {
+if ($Policy -in @('learn', 'planner')) {
     $runS = $Cycles * 80 + 120
+    $planFlag = if ($Policy -eq 'planner') { 'plan=1 plan.low_pct=8 plan.margin_pct=4 plan.max_mib=768 plan.donors=nav-maps miner=0 deploy=0 promote=0' } else { 'plan=0' }
+    $disconnectCmd = ''
+    if ($DisconnectAt -gt 0) {
+        $disconnectCmd = "(sleep $DisconnectAt; echo '@@DISCONNECT t='`$(date +%s); slay -s KILL memgov-supervisor memgov-agent >/dev/null 2>&1) > $tDir/disconnect.log 2>&1 &"
+    }
     $learn = @"
 (nohup ./memgov-agent -k $kbDir -v > $tDir/agent.log 2>&1 < /dev/null &)
 sleep 1
-(nohup ./memgov-supervisor name=sup-target kb_dir=$kbDir/sup 'link=$Dir/memgov-agent --link' log=$tDir/supervisor.ndjson run_s=$runS stop_file=$tDir/stop plan=0 $SupervisorArgs > $tDir/summary.json 2> $tDir/supervisor.err < /dev/null &)
+(nohup ./memgov-supervisor name=sup-target kb_dir=$kbDir/sup 'link=$Dir/memgov-agent --link' log=$tDir/supervisor.ndjson run_s=$runS stop_file=$tDir/stop $planFlag ai.mode=$AiMode $SupervisorArgs > $tDir/summary.json 2> $tDir/supervisor.err < /dev/null &)
+$disconnectCmd
 "@
 }
 $start = @"
@@ -102,8 +111,8 @@ test -f $kbDir/ruleset.mgr && { echo ruleset:; cat $kbDir/ruleset.mgr; } || echo
 Invoke-Target 'root' $start | ForEach-Object { Note "  $_" }
 
 # ---- the drive (runs as qnxuser; takes Cycles x 80 s plus the start)
-Note "drive: $Cycles cycles of 80 s, workloads in mode $mode, nav floor $floor %"
-$drive = Invoke-Target 'qnxuser' "sh memgov-demo/sdv-drive.sh $mode $Cycles $CarveMiB `$HOME/$uDir $floor $StaticNavMiB"
+Note "drive: $Cycles cycles of 80 s, workloads in mode $mode, nav floor $floor %, seed $Seed"
+$drive = Invoke-Target 'qnxuser' "sh memgov-demo/sdv-drive.sh $mode $Cycles $CarveMiB `$HOME/$uDir $floor $StaticNavMiB $Seed"
 $drive | Set-Content -Encoding ASCII (Join-Path $Out 'drive.log')
 $drive | ForEach-Object { Note "  $_" }
 

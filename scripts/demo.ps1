@@ -2,7 +2,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\demo.ps1
 #
-# It needs Windows, the QNX SDP 8.0, QEMU, the Rust toolchain and a QNX image built in the image
+# It needs Windows, the QNX SDP 8.0, QEMU, MinGW-w64 with CMake, and a QNX image built in the image
 # repository (README, "Quick start"). It does not need administrator rights, VirtualBox, physical
 # hardware or any AI service credential: the AI advisor of the controller-failure drill is the
 # built-in mock.
@@ -10,7 +10,7 @@
 # Steps, each a separate check (a failed check stops the run with a nonzero exit code and the path
 # of its log):
 #    1 preflight      tools and the image are present
-#    2 build          QNX programs (qcc), memgov-studio (cargo), host unit tests (when gcc is present)
+#    2 build          QNX programs (qcc), host programs and memgov-studio (MinGW-w64 + CMake, scripts\build-host.ps1)
 #    3 qemu           a fresh QEMU guest on a private copy of the image (scripts\qemu-target.ps1)
 #    4 ssh            the console prints the guest's SSH host key; ssh accepts only that key and logs in as root
 #    5 qnx            the guest runs QNX 8.0.0
@@ -31,7 +31,7 @@
 #   -ImageRepo <dir>     where the built image is (default: $env:MEMGOV_IMAGE_REPO, image\, ..\qnx_amd_image)
 #   -IdentityFile <key>  the private key matching the public key baked into the image
 #   -SdkEnv <bat>        qnxsdp-env.bat when it is not in the default place (see build-qnx.ps1)
-#   -NoBuild             use the binaries already in .build\qnx and host\memgov-studio\target
+#   -NoBuild             use the binaries already in .build\qnx, .build\host and .build\studio
 #   -SkipTests -SkipDrill -SkipRestart   leave out those steps (the report says so)
 #   -KeepTarget          leave the guest running at the end (otherwise it is stopped and, after a
 #                        successful run, its disk removed; a failed run keeps the disk for inspection)
@@ -62,7 +62,7 @@ $Root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'qemu-target.ps1') -MemoryMiB $MemoryMiB -Cpus $Cpus -IdentityFile $IdentityFile -ImageRepo $ImageRepo
 if (-not $HostAddress) { Remove-Item Env:MEMGOV_SSH_CONFIG -ErrorAction SilentlyContinue }
 . (Join-Path $PSScriptRoot 'vm-common.ps1')
-$Studio = Join-Path $Root 'host\memgov-studio\target\release\memgov-studio.exe'
+$Studio = Join-Path $Root '.build\studio\memgov-studio.exe'
 $Dir = '/data/home/root/memgov'
 $UseQemu = -not $HostAddress
 if (-not $TargetProfile) { $TargetProfile = if ($UseQemu) { 'qemu' } else { 'bare-metal' } }
@@ -182,7 +182,7 @@ try {
         param($log)
         $missing = @()
         foreach ($tool in @('ssh', 'scp', 'ssh-keygen')) { if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { $missing += "$tool (Windows optional feature OpenSSH Client)" } }
-        if (-not $NoBuild -and -not (Get-Command cargo -ErrorAction SilentlyContinue)) { $missing += 'cargo (Rust toolchain, https://rustup.rs)' }
+        if (-not $NoBuild -and -not (Get-Command cmake -ErrorAction SilentlyContinue)) { $missing += 'cmake (https://cmake.org; memgov-studio also needs MinGW-w64 gcc/g++)' }
         if ($NoBuild -and -not (Test-Path $Studio)) { $missing += "memgov-studio ($Studio; run without -NoBuild)" }
         if ($UseQemu) {
             $repo = Find-ImageRepo $ImageRepo
@@ -201,17 +201,8 @@ try {
             param($log)
             $qa = @(); if ($SdkEnv) { $qa = @('-SdkEnv', $SdkEnv) }
             if ((Run-Script $log 'build-qnx.ps1' $qa) -ne 0) { Fail 'QNX build failed' }
-            if (-not $env:LIBCLANG_PATH -and (Test-Path 'C:\Program Files\LLVM\bin\libclang.dll')) { $env:LIBCLANG_PATH = 'C:\Program Files\LLVM\bin' }
-            # HiGHS needs CMake and libclang; without them use the pure-Rust MILP solver (same model, slower)
-            $script:StudioFlags = @()
-            if (-not (Get-Command cmake -ErrorAction SilentlyContinue) -or -not ($env:LIBCLANG_PATH -and (Test-Path (Join-Path $env:LIBCLANG_PATH 'libclang.dll')))) {
-                $script:StudioFlags = @('--no-default-features', '--features', 'microlp')
-                Write-LogLine $log 'CMake or libclang not found: building memgov-studio with the microlp solver instead of HiGHS'
-            }
-            Push-Location (Join-Path $Root 'host\memgov-studio')
-            try { $code = Invoke-Logged $log { & cargo build --release @script:StudioFlags } } finally { Pop-Location }
-            if ($code -ne 0) { Fail 'memgov-studio build failed (cargo build --release)' }
-            'QNX programs in .build\qnx, memgov-studio built'
+            if ((Run-Script $log 'build-host.ps1' @('-NoTest')) -ne 0) { Fail 'host build failed (build-host.ps1)' }
+            'QNX programs in .build\qnx, host programs in .build\host, memgov-studio in .build\studio'
         }
     } else { Skip 'build' '-NoBuild: using the existing binaries' }
 
@@ -307,15 +298,9 @@ try {
             Write-LogLine $log $r.out
             if ($r.out -notmatch 'MEMGOV_RULES_TEST_PASS' -or $r.out -notmatch 'MEMGOV_AGENT_TEST_PASS') { Fail "unit tests on the target failed: $($r.out)" }
             $counts.target_unit = 'rules + agent suites pass on QNX'
-            if (Get-Command gcc -ErrorAction SilentlyContinue) {
-                if ((Run-Script $log 'build-host.ps1' @()) -ne 0) { Fail 'host unit tests failed (build-host.ps1)' }
-                $counts.host_unit = 'rules, agent and platform suites pass on this PC'
-            } else { $counts.host_unit = 'skipped: no MinGW-w64 gcc on PATH' }
-            Push-Location (Join-Path $Root 'host\memgov-studio')
-            try { $code = Invoke-Logged $log { & cargo test --release @script:StudioFlags } } finally { Pop-Location }
-            if ($code -ne 0) { Fail 'memgov-studio tests failed (cargo test --release)' }
-            $studioTests = (Get-Content $log | Select-String 'test result: ok\. (\d+) passed' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value } | Measure-Object -Sum).Sum
-            $counts.studio = "$studioTests passed"
+            if ((Run-Script $log 'build-host.ps1' @()) -ne 0) { Fail 'host unit tests failed (build-host.ps1)' }
+            $counts.host_unit = 'policy, rules, agent, platform and C++ workload suites pass on this PC'
+            $counts.studio = (Get-Content $log | Select-String '^studio_test : (\d+ passed, \d+ failed)' | Select-Object -Last 1).Matches[0].Groups[1].Value
             $code = Run-Script $log 'test-memgov.ps1' @('-HostAddress', $script:TargetHost, '-NoBuild')
             $summary = Get-Content $log | Select-String '^\s*(\d+) passed, (\d+) failed' | Select-Object -Last 1
             if (-not $summary) { Fail 'test-memgov.ps1 printed no summary' }

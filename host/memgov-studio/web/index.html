@@ -26,7 +26,8 @@
   color-scheme: dark;
   --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
   --grid: #303030; --axis: #474747; --ring: rgba(255,255,255,0.10);
-  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --other: #5a5a5a; --wash: rgba(255,255,255,0.05);
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+  --series-5: #a55eea; --series-6: #fd79a8; --series-7: #45aaf2; --series-8: #7bed9f; --other: #5a5a5a; --wash: rgba(255,255,255,0.05);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -159,8 +160,8 @@ tr.chosen td { background: var(--wash); }
       <div class="card-head"><h2>Planner</h2><span class="sub" id="opt-sub">every plan is scored by the same 30 s simulation before anything is sent</span></div>
       <div id="opt-body" class="empty">Waiting for the first planning cycle.</div>
       <div class="controls">
-        <label for="tn">Normal tier</label><input id="tn" type="number" min="850" max="950" step="25">
-        <label for="tb">Background tier</label><input id="tb" type="number" min="600" max="850" step="25">
+        <label for="tn">Normal tier</label><input id="tn" type="number" min="600" max="995" step="5">
+        <label for="tb">Background tier</label><input id="tb" type="number" min="500" max="995" step="5">
         <button id="apply-tiers" title="Send set-tier commands with source=manual">Apply tiers</button>
         <span id="cmd-msg" class="sub"></span>
       </div>

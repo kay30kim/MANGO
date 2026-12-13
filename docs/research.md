@@ -164,17 +164,17 @@ reserve shortfall), and (options per process)^(processes) combinations.
 | Option | Fit | Verdict |
 |---|---|---|
 | Exhaustive search over a small grid (what we had) | Exact over its grid, ~20 µs; but only 2^k freezes with k ≤ 3, no budgets | Kept as the fast heuristic, the warm start and the mock advisor |
-| **MILP with HiGHS** | Natural formulation; HiGHS is the strongest open-source MILP solver (MIT license; used by SciPy and JuMP); C++ library with a Rust binding (`good_lp`) | **Chosen** |
+| **MILP with HiGHS** | Natural formulation; HiGHS is the strongest open-source MILP solver (MIT license; used by SciPy and JuMP); C++ library, called directly from the C++ studio and linked statically | **Chosen** |
 | MILP with CBC, GLPK, lp_solve | Older, slower; GLPK is GPL (the repository is MIT) | No |
-| CP-SAT (OR-Tools) | Excellent for scheduling, but a very large C++ dependency, weak Rust bindings, and no gain for a linear model | No |
-| Pure-Rust MILP (`microlp`) | No native build; slower branch and bound | Kept as a build option (`--features microlp`) for machines without CMake |
+| CP-SAT (OR-Tools) | Excellent for scheduling, but a very large C++ dependency and no gain for a linear model | No |
 | Heuristics (simulated annealing, genetic) | No optimality bound, harder to explain to a safety reviewer | No |
 
-What we measured with `memgov-studio bench` (8 preloaded cases, this host): on quiet cases the MILP
-solves in 1.0–2.7 ms; with growing processes in 16–520 ms to optimality; with 12 and 41 processes it
-stops at the 0.8 s time limit with a better plan than the grid. Because it is warm-started with the
+What we measured with `memgov-studio bench` (8 preloaded cases, this host, [bench.md](sessions/bench.md)):
+on quiet cases the MILP solves in 0.5–2.8 ms; with growing processes in 2–400 ms to optimality; with 12
+processes it reaches the 0.5% gap in 0.67 s, and with 41 it stops at the 0.8 s time limit, each with a
+better plan than the grid. Because it is warm-started with the
 grid's plan (and strictly dominance-checked under the exact 1 s simulation) it is never worse than the
-grid. It is clearly better when several processes grow at once (12 processes: cost 23,744 vs 30,642) or
+grid. It is clearly better when several processes grow at once (12 processes: cost 8,340 vs 30,642) or
 when a budget beats a freeze (a 20 MiB/s leak: 789 vs 2,324), because the grid can only freeze.
 
 Two modelling details came from comparing the MILP with the simulation:

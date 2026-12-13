@@ -21,6 +21,7 @@ CARVE=${3:-3026}
 LOG=${4:-$HOME/sdv-logs/run}
 FLOOR=${5:-0}
 STATIC_NAV=${6:-1216}
+SEED=${7:-7}
 CYCLE_S=80
 DRIVE_S=40
 ARRIVE_S=40
@@ -37,17 +38,19 @@ sleep 5
 echo "@@E carveout_ready $(grep -c . "$LOG/soc-carveout.log")"
 
 ./cluster --prealloc 3 --fps 60 --seconds "$SECONDS_TOTAL" > "$LOG/cluster.log" 2>&1 &
-./surround-view --mode "$POLICY" $DRIVE > "$LOG/surround-view.log" 2>&1 &
-./nav-maps --mode "$POLICY" $DRIVE --static-mib "$STATIC_NAV" --max-mib 2048 --hot-mib 128 --floor-pct "$FLOOR" > "$LOG/nav-maps.log" 2>&1 &
-./assistant --mode "$POLICY" $DRIVE --ask-at 20,70 > "$LOG/assistant.log" 2>&1 &
+./surround-view --mode "$POLICY" $DRIVE --seed "$SEED" > "$LOG/surround-view.log" 2>&1 &
+./nav-maps --mode "$POLICY" $DRIVE --static-mib "$STATIC_NAV" --max-mib 2048 --hot-mib 128 --floor-pct "$FLOOR" --seed "$SEED" > "$LOG/nav-maps.log" 2>&1 &
+./assistant --mode "$POLICY" $DRIVE --ask-at 20,70 --seed "$SEED" > "$LOG/assistant.log" 2>&1 &
 ./ota-agent --mode "$POLICY" $DRIVE --segment-mib 256 --ring-mib 32 > "$LOG/ota-agent.log" 2>&1 &
-echo "@@E drive_start policy=$POLICY cycles=$CYCLES carveout_mib=$CARVE floor_pct=$FLOOR static_nav_mib=$STATIC_NAV"
+echo "@@E drive_start policy=$POLICY cycles=$CYCLES carveout_mib=$CARVE floor_pct=$FLOOR static_nav_mib=$STATIC_NAV seed=$SEED"
 
+LEG_BASE=0
+if [ "$SEED" != "7" ]; then LEG_BASE=$((SEED * 10)); fi
 i=0
 while [ "$i" -lt "$CYCLES" ]; do
     sleep "$ARRIVE_S"
     echo "@@E cycle=$i arrive"
-    ./fleet-sync --leg "$i" --log-mib 24 --preset 9 --deadline-s 30 > "$LOG/fleet-sync-$i.log" 2>&1 &
+    ./fleet-sync --leg $((LEG_BASE + i)) --log-mib 24 --preset 9 --deadline-s 30 > "$LOG/fleet-sync-$i.log" 2>&1 &
     sleep $((CYCLE_S - ARRIVE_S))
     i=$((i + 1))
 done

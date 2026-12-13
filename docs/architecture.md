@@ -35,7 +35,7 @@ flowchart LR
         O --> S -- "blocking read()" --> C
         C -- "devctl SET_PROC / SET_TIER / LEASE" --> E
     end
-    subgraph HOST["Windows host: memgov-studio (Rust)"]
+    subgraph HOST["Windows host: memgov-studio (C++17)"]
         L["SSH link"] --> ST["Store + recorder"]
         ST --> UI["Local web UI"]
         ST --> LAD["Fallback ladder"]
@@ -65,11 +65,11 @@ Who decides memgov's policies at any moment, from the top:
 | Level | Runs | Steps down when | Effect of stepping down |
 |---|---|---|---|
 | 1. Adaptive ML / AI advisor | built-in `advisor-ml` (online Hedge ensemble + per-program signatures + system drawdown, zero API key) or an external NDJSON advisor (`advisor-mock` also kept for deterministic fault drills) | no answer within 2 s, an invalid plan, the process exits | the solver plans alone |
-| 2. MILP solver | a thread in memgov-studio with a 1.5 s deadline (HiGHS time limit 0.8 s) | deadline missed, error, panic | the studio releases the lease: memgov undoes the controller's tiers and caps at once |
+| 2. MILP solver | a thread in memgov-studio with a 1.5 s deadline (HiGHS time limit 0.8 s) | deadline missed, error, exception | the studio releases the lease: memgov undoes the controller's tiers and caps at once |
 | 3. memgov rules | memgov on the target, always on as the safety net | — (memgov hangs or dies) | memgov-guard clears every limit and restarts memgov |
 | 4. plain QNX | procnto only, between a memgov failure and its restart (or for good after too many restarts) | — | — |
 
-The ladder is in [`control.rs`](../host/memgov-studio/src/control.rs) (`Ladder`, `run_with_deadline`).
+The ladder is in [`control.hpp`](../host/memgov-studio/src/control.hpp) (`Ladder`, `run_with_deadline`).
 After a step down, the level above is probed after 10 s, then 20, 40, up to 80 s; a probe that
 answers moves control back up. The studio itself can hang: if the controller stops, the 1 s lease
 heartbeat stops too, and memgov falls back by itself 3 s later. A crashed studio or a dropped SSH link
@@ -123,8 +123,7 @@ reports only grants, releases and errors, so renewals do not flood the telemetry
 
 ## memgov (QNX, C)
 
-[`src/memgov/memgov.c`](../src/memgov/memgov.c). One process, one thread and one dispatch loop. Everything
-arrives as a message or a pulse on the same channel, so there are no locks.
+[`src/memgov/memgov.c`](../src/memgov/memgov.c). One process, one thread and one dispatch loop (`SCHED_RR` priority 21) on a **`ChannelCreate(_NTO_CHF_FIXED_PRIORITY | _NTO_CHF_UNBLOCK | _NTO_CHF_DISCONNECT)`** channel so low-priority callers can never invert memgov's real-time dispatch priority. Client warning/reclaim pulses in [`libmemgov.h`](../src/libmemgov/libmemgov.h) use explicit bounded caller priorities (never `SIGEV_PULSE_PRIO_INHERIT`), preventing background subscribers from preempting critical workloads. After hardware probing and attaching `/dev/memgov`, memgov locks down 15 unused root kernel abilities (`REBOOT`, `FORK`, `SPAWN`, `SETUID`, `SETGID`, `CHROOT`, `CLOCKSET`, `IO`, `INTERRUPT`, `POWER`, `MEM_PHYS`, `MEM_ADD`, `TRACE`, etc.) via QNX's native **`procmgr_ability()`** (`abilities_locked: true` recorded in the `start` event). Unprivileged `DCMD_MEMGOV_REPORT` callers are rate-limited per OCB (20/s) to prevent telemetry ring flooding. Everything arrives as a message or a pulse on the same channel, so there are no locks.
 
 ### Observer
 
@@ -149,8 +148,8 @@ same code is compiled for the target and for the host unit tests.
 
 - **Tiers.** Each class gets its `RLIMIT_FREEMEM` tier: critical and unmanaged none, normal 900, background 750 (tenths of a percent of RAM).
 - **Leak detector.** At least 32 MiB of growth over 5 s, no drop larger than 256 KiB, and every third of the window growing at least half as fast as the average. On detection the process is frozen (`RLIMIT_DATA` = current usage + 1 MiB); the leak freeze is sticky.
-- **Pressure.** At LOW background processes are frozen at their current usage; at CRITICAL normal processes too. Pressure freezes are lifted when the level is OK again, after a cooldown that doubles on each new freeze of the same process (5, 10, 20, 40, 80 s).
-- **Last resort.** CRITICAL for 3 s after freezing: `SIGTERM` to the largest `killable` background process.
+- **Pressure.** At LOW background processes are frozen at their current usage; at CRITICAL normal processes too. Pressure freezes are lifted only after BOTH the exponential freeze duration (1x, 2x, 4x, 8x, 16x cooldown) AND a full clean `OK` recovery dwell (`unfreeze_cooldown_ns`) have elapsed; freeze counts decay after sustained clean operation.
+- **Last resort.** CRITICAL for 3 s after freezing: `SIGTERM` to the largest `killable` background process, escalating to `SIGKILL` (`MG_ACT_KILL`) if a `SIGTERM`-ignoring victim remains alive for another `kill_after_ns` while still CRITICAL (live victims remain in `private_total` until `PROCESS_DEATH`).
 - **Budgets.** A rule can give a normal or background process a memory budget
   (`rule=ota-adaptive:background:budget=2`, in MiB). memgov applies it as an `RLIMIT_DATA` cap when the
   process appears (cap reason `budget`). It is a ceiling: a pressure freeze can tighten it and releases
@@ -171,8 +170,8 @@ back. Cooperative processes can therefore ask before a large allocation and give
 2. **Headroom**: free RAM above the reserve (`grant.reserve_pct`, 15–20% of RAM, above the CRITICAL
    level), minus what earlier grants promised and is not in use yet, so the same free RAM is never
    granted twice (`mg_headroom()`). If it covers the request, memgov grants at once.
-3. **Reclaim**: otherwise memgov asks processes that declared idle memory (REPORT item `reclaimable`):
-   background before normal, never critical, protected or waiting ones, at most 4. It delivers
+3. **Reclaim**: otherwise memgov computes `need = mg_reclaim_need(headroom, want)` (covering both `want` AND any negative headroom deficit `-headroom` when free RAM is below reserve) and asks processes that declared idle memory (REPORT item `reclaimable`):
+   background before normal, never critical, protected or waiting ones, at most 4. Critical admission requests have 2 dedicated wait slots (`MAX_WAITING_CRIT = 6`) so proactive reclaims or non-critical requests (`MAX_WAITING = 4`) can never starve safety-critical admission. Processes with active leak/pressure/remote caps are refused grants. Failed `MsgDeliverEvent` deliveries, donor refusals, and donor disconnects immediately clear stale `reclaimable` state and wake waiting grants without stalling. It delivers
    `MEMGOV_EVENT_RECLAIM` on their subscription and holds the requester's reply (`_RESMGR_NOREPLY`).
    A donor reads what is asked (`DCMD_MEMGOV_RECLAIM_INFO`), releases idle memory (the tile services
    `munmap()` whole tiles; never memory in use) or refuses, and acknowledges (`DCMD_MEMGOV_RECLAIM_ACK`).
@@ -211,7 +210,7 @@ everything is decided and recorded. On `SIGTERM` memgov restores every limit it 
 
 ### `/dev/memgov`
 
-Defined in [`src/memgov/memgov_api.h`](../src/memgov/memgov_api.h) (API version 3).
+Defined in [`src/memgov/memgov_api.h`](../src/memgov/memgov_api.h) (API version 5, supporting both legacy Studio v4 leases and fenced v5 `DCMD_MEMGOV_LEASE2` / `DCMD_MEMGOV_RULES` / `DCMD_MEMGOV_COMMAND` / `DCMD_MEMGOV_PLATFORM`).
 
 | Message | Who | Purpose |
 |---|---|---|
@@ -258,18 +257,18 @@ start event of a memgov that memgov-guard restarted is never missed.
   `voice-assistant`, `telemetry-logger`, `browser`, `map-updater`, `plugin-host`, `ipc-broker`), and
   [`config/memgov-battery.conf`](../config/memgov-battery.conf) gives each name its class.
 
-## memgov-studio (Windows, Rust)
+## memgov-studio (Windows, C++17)
 
-[`host/memgov-studio`](../host/memgov-studio). Dependencies: `serde_json` and `good_lp` with HiGHS (MIT,
-built from source with CMake; `--no-default-features --features microlp` builds a pure-Rust fallback).
-The HTTP server uses `std::net`, and the UI is a single HTML page embedded in the binary.
+[`host/memgov-studio`](../host/memgov-studio). One dependency: HiGHS 1.16 (MIT), fetched as source by
+CMake and linked statically; JSON, SHA-256, ZIP reading and the HTTP server (Winsock or POSIX sockets)
+are in the sources, and the UI is a single HTML page embedded in the binary at build time.
 
 - **Link.** One persistent `ssh root@target memgovctl stream --commands`; it reconnects every 2 s and
   reads memgov-guard's status when the link drops.
 - **Store and recorder.** Every record is kept and written exactly as received. Studio records
   (`optimizer`, `control`, `fault`, `scenario`, `command`, `link`, `guard`) go into the same stream with
   the target time.
-- **Planning** ([`main.rs`](../host/memgov-studio/src/main.rs) `cycle`), every 5 s on the ladder above.
+- **Planning** ([`studio.cpp`](../host/memgov-studio/src/studio.cpp) `cycle`), every 5 s on the ladder above.
 - **UI.** Live charts (system memory stacked by process with tier and level lines and control-event
   ticks; private memory and caps per process; cluster frames lost), the fallback ladder with a
   who-was-in-control timeline and fault buttons, the planner comparison, the scenario battery, the
@@ -277,7 +276,7 @@ The HTTP server uses `std::net`, and the UI is a single HTML page embedded in th
 - **Tools.** `report` (exact comparison of sessions), `optimize` (the planners offline over a recording),
   `bench`, `forecast-bench` (causal 30 s `min_free` replay comparing linear vs Adaptive ML), `battery`, `plms` (PLMS `rlimits` export with `FREEMEM` + `DATA` budgets), `advisor-ml`, `advisor-mock`.
 
-### Model, simulation and cost ([`optimizer.rs`](../host/memgov-studio/src/optimizer.rs))
+### Model, simulation and cost ([`optimizer.cpp`](../host/memgov-studio/src/optimizer.cpp))
 
 - **Model per managed process:** current usage, slope over the last 10 s (least squares, never
   negative, and only if every third of the window grows, as in memgov's leak rule: a cache filled in one
@@ -297,7 +296,7 @@ The HTTP server uses `std::net`, and the UI is a single HTML page embedded in th
   the host guards (bounds; never protected, critical, unmanaged or memgov-capped targets; 15 s cooldown;
   2 per cycle), then memgov's guards.
 
-### MILP solver ([`solver.rs`](../host/memgov-studio/src/solver.rs))
+### MILP solver ([`solver.cpp`](../host/memgov-studio/src/solver.cpp))
 
 Why a MILP: the choice is discrete (one budget level per process, one tier per class), the effects add
 up linearly (memory held, refused memory, reserve shortfall), and the number of combinations grows as
@@ -321,11 +320,12 @@ SciPy and JuMP).
 - HiGHS is warm-started with the grid search's best plan (a complete initial solution, including every
   auxiliary variable), so the MILP is never worse than the grid in its own model, and a time limit can
   only cut improvements. Binaries whose value the bounds already decide are not created.
-- Time limit 0.8 s, MIP gap 0.5%, one thread. On the 8 preloaded bench cases: 1.0–520 ms when optimal;
-  the 12- and 41-process cases stop at the 0.8 s limit with a better plan than the grid (and every result
-  is strictly dominance-checked against the warm start under exact 1 s simulation).
+- Time limit 0.8 s, MIP gap 0.5%, one thread. On the 8 preloaded bench cases: 0.5–400 ms when optimal;
+  the 12-process case reaches the gap in 0.67 s and the 41-process case stops at the 0.8 s limit, both with
+  a better plan than the grid (and every result is strictly dominance-checked against the warm start under
+  exact 1 s simulation).
 
-### Advisor slot ([`advisor.rs`](../host/memgov-studio/src/advisor.rs))
+### Advisor slot ([`advisor.cpp`](../host/memgov-studio/src/advisor.cpp))
 
 - **Protocol.** One `{"type":"observation"}` line per cycle (models, tiers, bounds, reserve, horizon, cost
   weights, the rules a plan must follow); one `{"type":"plan","plan":{tier_normal, tier_background,
@@ -338,11 +338,11 @@ SciPy and JuMP).
   forecast MAE by 5.7% on archived VM runs and 9.0% on bare metal, verified via `forecast-bench`).
   `memgov-studio advisor-mock` answers with the grid search and is kept for deterministic drills. Any
   external program speaking this protocol plugs in via `--advisor "<command>"` or `--advisor-command <JSON argv>`
-  (user-triggered via **Ask AI once**); the OpenAI advisor
-  ([`host/studio_openai_advisor.py`](../host/studio_openai_advisor.py), contract in
-  [advisor-contract.md](advisor/advisor-contract.md)) is one such program.
+  (user-triggered via **Ask AI once**); the OpenAI advisor, `memgov-studio advisor-openai`
+  ([`openai_advisor.cpp`](../host/memgov-studio/src/openai_advisor.cpp), contract in
+  [advisor-contract.md](advisor/advisor-contract.md)), is one such program.
 
-### Scenario battery ([`scenario.rs`](../host/memgov-studio/src/scenario.rs), [`scenarios/battery.json`](../scenarios/battery.json))
+### Scenario battery ([`scenario.cpp`](../host/memgov-studio/src/scenario.cpp), [`scenarios/battery.json`](../scenarios/battery.json))
 
 Each scenario lists its workloads (with arguments and start delays), its config, timed faults and
 expectations on recorded metrics (`cluster_frames_lost_to_memory`, `min_free_bytes`, `time_critical_ns`,
@@ -358,13 +358,13 @@ with its memgov config, workload variables and whether the expectations judge it
 guest RAM sizes (the VM is reconfigured and rebooted for each, and what QNX reports is recorded), and
 `memgov-studio capacity` finds the lowest size at which every run of each strategy met the contract,
 keeping infrastructure errors apart from policy failures
-([`capacity.rs`](../host/memgov-studio/src/capacity.rs)).
+([`capacity.cpp`](../host/memgov-studio/src/capacity.cpp)).
 
 ## Changes from the proposal
 
 | Proposal | Implemented | Why |
 |---|---|---|
-| Python host viewer | Rust (`memgov-studio`) | Requested: something more efficient than Python |
+| Python host viewer | C++17 (`memgov-studio`) | Requested: something more efficient than Python. First written in Rust, then ported to C++ (2026-12-12) so the repository keeps to C and C++; the port was checked output for output against the Rust version on the archived sessions |
 | Claude, Codex and local-model backends | MILP solver + grid heuristic; the AI is an advisor slot with a mock | Requested: AI theoretical for now, a solver instead |
 | Device nodes `/dev/memgov/{policy,stream,ctl}` | One node `/dev/memgov` with `devctl` modes | Simpler; `cat /dev/memgov` still works |
 | Leak rule: "still growing in the last third" | Every third of the window must grow | On the target, a cache filled late in the window was frozen as a leak; a regression test covers it |
@@ -381,8 +381,8 @@ keeping infrastructure errors apart from policy failures
 | Level | File | Covers |
 |---|---|---|
 | Engine, host and target | [`tests/memgov_policy_test.c`](../tests/memgov_policy_test.c) | Config, glob rules, classification, hysteresis, tiers, leak vs spike vs jump vs slow growth, pressure freeze and release, backoff, sticky leak caps, termination, every remote guard, lease grant/renew/expiry/release and fallback, budgets, grants, verified credit and headroom, the journal (format, torn slots, old format, restore rule) |
-| Studio | `cargo test` (91 tests: 65 studio, 26 shadow evaluator) | Simulation and grid search, MILP (quiet, leak, never worse than the grid, never caps critical or memgov-capped processes, objective vs simulation, 40 processes within the time limit), Adaptive ML Hedge forecaster + system drawdown, ladder (fail, probe, backoff), deadlines (hang, panic, error) and the hung-thread limit, advisor validation, scenario file and expectations, paired statistics, elastic services and the reclaim ledger, capacity analysis, bench, recorder exactness |
-| Integration on QNX | [`scripts/test-memgov.ps1`](../scripts/test-memgov.ps1) | 55 checks over SSH, including lease expiry, release and expired-lease takeover, crash recovery, memgov-guard, `io_unblock`, `resume-memgov`, budgets and `DCMD_MEMGOV_POLICY`, original limits, PID reuse, torn journal, admission with verified reclaim, learned-rule & agent target tests, `/dev/shmem` orphan detection (`DCMD_PROC_MAPINFO`), and `memgov-identify` |
+| Studio | [`tests/studio_test.cpp`](../host/memgov-studio/tests/studio_test.cpp) (71 tests) | Simulation and grid search, MILP (quiet, leak, never worse than the grid, never caps critical or memgov-capped processes, objective vs simulation, 40 processes within the time limit), Adaptive ML Hedge forecaster + system drawdown, ladder (fail, probe, backoff), deadlines (hang, exception, error) and the hung-thread limit, advisor validation, scenario file and expectations, paired statistics, elastic services and the reclaim ledger, capacity analysis, bench, recorder exactness, the OpenAI request contract, `sdv-report` and `verify-evidence` on archived runs |
+| Integration on QNX | [`scripts/test-memgov.ps1`](../scripts/test-memgov.ps1) | 65 checks over SSH, including lease expiry, release and expired-lease takeover, crash recovery, memgov-guard, `io_unblock`, `resume-memgov`, budgets and `DCMD_MEMGOV_POLICY`, original limits, PID reuse, torn journal, admission with verified reclaim, learned-rule & agent target tests, `/dev/shmem` orphan detection (`DCMD_PROC_MAPINFO`), `memgov-identify`, `_NTO_CHF_FIXED_PRIORITY` and `procmgr_ability()` lockdown, memgov as uid 1000 governing a root process, and the static tiers kept when memgov-guard gives up |
 | Scenarios on the VM | [`scripts/run-battery.ps1`](../scripts/run-battery.ps1) | 10 scenarios, recorded, checked, re-judged offline with `verify`; `--repeat N` for paired rounds |
 | Minimum RAM | [`scripts/ram-sweep.ps1`](../scripts/ram-sweep.ps1) | `ram-contract` at several guest RAM sizes; `memgov-studio capacity` |
 

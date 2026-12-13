@@ -209,9 +209,10 @@ int main(int argc, char **argv) {
                    (unsigned long long)frees, level);
             fflush(stdout);
             if (connected) {
-                const char *keys[] = { "held_bytes", "target_bytes", "fails", "level" };
-                int64_t vals[] = { (int64_t)((uint64_t)held * chunk), (int64_t)target * 1024 * 1024, (int64_t)fails, level };
-                memgov_report(&mg, 0, 4, keys, vals);
+                const char *keys[] = { "held_bytes", "target_bytes", "fails", "level", "heap_free", "heap_arena" };
+                int64_t vals[] = { (int64_t)((uint64_t)held * chunk), (int64_t)target * 1024 * 1024, (int64_t)fails, level, 0, 0 };
+                memgov_heap_usage(&vals[4], &vals[5]);
+                memgov_report(&mg, 0, 6, keys, vals);
             }
             report_at += S;
         }

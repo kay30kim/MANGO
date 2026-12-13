@@ -5,20 +5,17 @@
 #   make qnx [ARCH=x86_64|aarch64le]   memgov, memgov-guard, memgovctl, agent, supervisor, workloads, target tests
 #                                      -> .build/qnx (x86_64) or .build/qnx-aarch64le
 #   make host                          portable host programs and unit tests (needs gcc; g++ for the C++ tests)
-#   make studio [STUDIO_FEATURES=highs|microlp]
-#                                      memgov-studio; highs needs cmake and libclang, microlp is pure Rust
-#   make test                          host C/C++ tests, cargo test, Python tests
+#   make studio                        memgov-studio (C++17, cmake; HiGHS is fetched on the first build) -> .build/studio
+#   make test                          host C/C++ tests and the studio tests
 #   make clean
 #
 # The flags are the same as scripts/build-qnx.ps1 (warnings are errors).
 
 ARCH            ?= x86_64
-STUDIO_FEATURES ?= highs
 QCC             ?= qcc
 QXX             ?= q++
 CC              ?= gcc
 CXX             ?= g++
-PYTHON          ?= python3
 
 QOUT  := .build/qnx$(if $(filter-out x86_64,$(ARCH)),-$(ARCH),)
 HOUT  := .build/host
@@ -43,7 +40,7 @@ QNX_STATIC := \
 .PHONY: qnx host studio test clean help
 
 help:
-	@sed -n '2,15p' Makefile
+	@sed -n '2,12p' Makefile
 
 qnx:
 	@mkdir -p $(QOUT)
@@ -55,6 +52,11 @@ qnx:
 	$(QCC) $(QFLAGS) -static src/supervisor/memgov_supervisor.c -o $(QOUT)/memgov-supervisor -lm
 	$(QCC) $(QFLAGS) -static tests/memgov_agent_test.c -o $(QOUT)/memgov_agent_test -lm
 	$(QXX) $(QCXXFLAGS) -static src/workloads/memory_workload.cpp -o $(QOUT)/memory_workload
+	$(QCC) $(QFLAGS) -static src/sdv/surround_view.c -o $(QOUT)/surround-view -lm
+	$(QCC) $(QFLAGS) -static src/sdv/nav_maps.c -o $(QOUT)/nav-maps
+	$(QCC) $(QFLAGS) -static src/sdv/assistant.c -o $(QOUT)/assistant
+	$(QCC) $(QFLAGS) src/sdv/fleet_sync.c -o $(QOUT)/fleet-sync -llzma
+	$(QCC) $(QFLAGS) src/sdv/ota_agent.c -o $(QOUT)/ota-agent -lcrypto -lz
 	@echo "Built into $(QOUT)"
 
 host:
@@ -66,20 +68,23 @@ host:
 	$(CC) $(CFLAGS_COMMON) tests/memgov_rules_test.c -o $(HOUT)/memgov_rules_test
 	$(CC) $(CFLAGS_COMMON) tests/memgov_agent_test.c -o $(HOUT)/memgov_agent_test -lm
 	$(CC) $(CFLAGS_COMMON) tests/memgov_platform_test.c -o $(HOUT)/memgov_platform_test
+	$(CC) $(CFLAGS_COMMON) tests/memgov_ai_modes_test.c -o $(HOUT)/memgov_ai_modes_test
 	@if command -v $(CXX) >/dev/null; then set -e; for t in bounded_cache buffer_pool workload_telemetry; do \
 	  $(CXX) -std=c++17 -Wall -Wextra -Werror tests/$$t.cpp -o $(HOUT)/cpp_$$t; done; fi
 
 studio:
-	cd host/memgov-studio && cargo build --release $(if $(filter microlp,$(STUDIO_FEATURES)),--no-default-features --features microlp,)
+	cmake -S host/memgov-studio -B .build/studio -DCMAKE_BUILD_TYPE=Release
+	cmake --build .build/studio -j
 
-test: host
+test: host studio
 	$(HOUT)/memgov_policy_test
-	$(HOUT)/memgov_rules_test tests/fixtures/platform
-	$(HOUT)/memgov_agent_test tests/fixtures/platform
+	$(HOUT)/memgov_rules_test
+	$(HOUT)/memgov_agent_test
 	$(HOUT)/memgov_platform_test tests/fixtures/platform
+	@mkdir -p $(HOUT)/ai-modes
+	$(HOUT)/memgov_ai_modes_test $(HOUT)/memgov-supervisor tests/fixtures/ai-replay.ndjson $(HOUT)/ai-modes
 	@if [ -x $(HOUT)/cpp_bounded_cache ]; then $(HOUT)/cpp_bounded_cache && $(HOUT)/cpp_buffer_pool && $(HOUT)/cpp_workload_telemetry >/dev/null; fi
-	cd host/memgov-studio && cargo test --release $(if $(filter microlp,$(STUDIO_FEATURES)),--no-default-features --features microlp,)
-	$(PYTHON) -m unittest discover -s tests -p "test_*.py"
+	.build/studio/studio_test
 
 clean:
-	rm -rf .build/qnx .build/qnx-aarch64le $(HOUT)
+	rm -rf .build/qnx .build/qnx-aarch64le $(HOUT) .build/studio

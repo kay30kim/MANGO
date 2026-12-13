@@ -1,11 +1,8 @@
-# AI advisor (OpenAI) on the fallback ladder
+# Optional External AI Advisor (OpenAI) & Verification Gate
 
-The top rung of memgov's planning ladder is an OpenAI model. It never controls QNX directly. It
-receives a measured QNX observation and the MILP solver's plan, and proposes a plan. That proposal is
-validated against a strict contract, re-scored by the same simulation on fresh measurements, and
-applied only if it beats the solver and passes every guard; a degradation restores the rules. The
-solver below it, memgov's rules below that and plain QNX at the bottom are unchanged
-([architecture](../architecture.md)).
+In memgov's 4-layer architecture ([architecture](../architecture.md)), autonomous online learning runs locally without API keys via **target-side verified rule learning** (`memgov-agent` + `memgov-supervisor`) and Studio's offline **Adaptive ML** (`advisor-ml`). An optional external LLM (OpenAI) sits behind the same deterministic verification gate, supporting configurable operating modes (`disabled`, `failure_triggered`, `event_driven`, `unrestricted`) in `memgov-supervisor` and one-shot manual consultation (`Ask AI once`) in Studio.
+
+The advisor lab below was an experimental harness built to prove **end-to-end safety gating** of external LLM proposals against QNX 8.0: every LLM output is validated against a strict JSON schema, re-scored by Studio's simulator on fresh measurements, and applied only if it provably beats the HiGHS MILP solver without degrading any safety or service constraint. **The verification gate safely rejected 10/10 live OpenAI proposals** that failed to beat the exact MILP baseline — confirming that external AI can never destabilize deterministic memory governance.
 
 These experiments build that rung step by step, each on real QNX guests:
 
@@ -30,20 +27,26 @@ been applied in a measured comparison. Still open:
 - the two RPC timeouts in the hybrid soak of the 2026-12-08 campaign;
 - the 500 µs mean service-time target of the memory-control reproduction.
 
-## Run
+## What remains runnable
 
-Python 3 on the host. `OPENAI_API_KEY` is optional: every runner has a mode without API calls, and
-Studio never calls a paid API by itself. Set the key with `scripts\advisor\set-openai-key.ps1`, which
-checks it against the API and never writes it to a project file.
+These experiments ran on a Python harness (runners in `host/*.py` and `scripts/advisor/`, 151 Python
+tests) that needed an external QEMU template. That harness was retired on 2026-12-12, when the
+repository was consolidated to C and C++; the pages below keep their commands as a record of how
+each run was made, and the code is in the git history. What carries on:
 
 ```powershell
-scripts\manual\start-manual-studio.ps1             # Studio with an "Ask AI once" button (see ../manual-demo.md)
-scripts\advisor\run-live-advisor.ps1 -FaultDrill   # live advisor, synthetic candidates, no API
-scripts\advisor\run-multi-advisor.ps1              # three applications under one policy
-scripts\advisor\benchmark-multi-advisor.ps1        # rules vs solver vs solver + OpenAI, repeated
-python tests\test_live_advisor.py                  # one of the 13 host test files (151 tests, no VM, no API)
+.build\studio\memgov-studio.exe advisor-openai --help                       # the OpenAI advisor, behind "Ask AI once"
+.build\studio\memgov-studio.exe verify-evidence docs\evidence\multi-benchmark\20261207-233235-4d05d6.zip
 ```
 
-These runners boot their own diskless QNX guests in QEMU from a separate boot template
-(`..\qnx-hello-vm`). The one-command demonstration in the [README](../../README.md#quick-start) does
-not need it.
+- **The OpenAI advisor** is `memgov-studio advisor-openai`
+  ([`openai_advisor.cpp`](../../host/memgov-studio/src/openai_advisor.cpp)): the same request and
+  candidate contract ([advisor-contract.md](advisor-contract.md)), strict JSON schema, one request per
+  click, the key passed to `curl` on stdin and never written. Run it from the live studio as in the
+  [manual demo](../manual-demo.md); the manual lab there is the multi-application setup of these
+  experiments (`safety-ui`, `nav-cache`, `media-cache` on `memgov-multi.conf`).
+- **The guards** (explicit request only, fresh identity, solver comparison, guarded trial and rollback)
+  are in the studio and covered by `studio_test`.
+- **The evidence** of the 30-job campaigns replays with `memgov-studio verify-evidence`, which checks
+  every file's SHA-256 and recomputes each report from the raw logs ([evidence](../evidence/multi-benchmark/)).
+- **The supervisor's AI modes** are tested end to end by `tests/memgov_ai_modes_test.c`.

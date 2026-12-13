@@ -10,11 +10,11 @@ commit's sources. The sessions record `working_tree_dirty: true` because the RAM
 committed after the runs.
 
     scripts\deploy.ps1 -HostAddress qnx-amd.local
-    scripts\test-memgov.ps1 -HostAddress qnx-amd.local -NoBuild           # test-memgov.txt: 55 passed, 0 failed
+    scripts\test-memgov.ps1 -HostAddress qnx-amd.local -NoBuild           # test-memgov.txt: 65 passed, 0 failed
     scripts\run-battery.ps1 -HostAddress qnx-amd.local -NoBuild -NoDeploy  # battery.md, battery.json, paired.json
 
 **Results.**
-- Integration checks: **55 of 55 passed** (`test-memgov.txt`, re-run 2026-12-10 after QNX hardening: original 48 plus target-side rule/agent unit tests, `memgov-identify`, `io_unblock`, `resume-memgov`, expired-lease takeover, and `memgov-agent` `/dev/shmem` orphan detection via `DCMD_PROC_MAPINFO`). The reclaim check sized its grant reserve to 90% from the measured free RAM.
+- Integration checks: **65 of 65 passed** (`test-memgov.txt`, re-run 2026-12-12: original 48 plus target-side rule/agent unit tests, `memgov-identify`, `io_unblock`, `resume-memgov`, expired-lease takeover, `memgov-agent` `/dev/shmem` orphan detection via `DCMD_PROC_MAPINFO`, `_NTO_CHF_FIXED_PRIORITY` and `procmgr_ability()` lockdown, memgov as uid 1000 governing a root process, and the static tiers kept when memgov-guard gives up). The reclaim check sized its grant reserve to 90% from the measured free RAM.
 - Battery: 10 of 10 scenarios passed, and all 12 judged runs passed (plus a 2026-12-10 bare-metal re-validation of `cockpit` and `fallback-drill` with the built-in offline `Adaptive ML` advisor and active-first ladder, both PASS with 0 lost and 0 late cluster frames; used for [`docs/img/memgov-studio.png`](../../img/memgov-studio.png) and [`docs/img/memgov-studio-ladder.png`](../../img/memgov-studio-ladder.png)).
 - Scaling: the 7 scenarios marked `scale_with_ram` ran with sizes x6.95, and memgov ran with
   `leak.growth_mib=222` (`ram-memgov-battery.conf`). The factor and the RAM size are in each session's

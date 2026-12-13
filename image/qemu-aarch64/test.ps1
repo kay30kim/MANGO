@@ -3,13 +3,13 @@
 # cockpit A/B and controller-failure drill with memgov studio.
 #   image\qemu-aarch64\test.ps1 [-Seconds 60] [-SkipBattery]
 # Writes logs\test-<stamp>.log and the studio sessions under logs\sessions-<stamp>\. Needs the studio
-# built (cargo build --release in host\memgov-studio, or scripts\demo.ps1 once).
+# built (scripts\build-host.ps1, or scripts\demo.ps1 once).
 param([int]$Seconds = 60, [switch]$SkipBattery)
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $repo = Split-Path (Split-Path $here -Parent) -Parent
 $scripts = Join-Path $repo 'scripts'
-$studio = Join-Path $repo 'host\memgov-studio\target\release\memgov-studio.exe'
+$studio = Join-Path $repo '.build\studio\memgov-studio.exe'
 $env:MEMGOV_TARGET = 'memgov-arm'
 $env:MEMGOV_SSH_CONFIG = Join-Path $here 'ssh_config'
 $env:MEMGOV_TARGET_PROFILE = 'qemu'

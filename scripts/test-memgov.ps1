@@ -120,7 +120,7 @@ Check 'released lease: memgov removes the remote cap at once' (($out -split "`n"
 Write-Host "`n== crash recovery (memgov killed with limits in force)"
 Start-Sleep -Seconds 1
 $out = Remote 'root' "cat /dev/shmem/memgov.state; slay -s KILL memgov; sleep 1; ls /dev/shmem"
-Check 'memgov keeps a journal with the limits in force' ($out -match 'MGSTATE 3' -and $out -match 'freemem 750 \S+ media-indexer') $out
+Check 'memgov keeps a journal with the limits in force' ($out -match 'MGSTATE 4' -and $out -match 'freemem 750 \S+ media-indexer') $out
 Check 'a SIGKILLed memgov leaves the state file behind' ($out -match 'memgov.state') $out
 $out = Remote 'root' "cd $Dir; (nohup ./memgov -c memgov-cockpit.conf > /tmp/memgov-test.log 2>&1 < /dev/null &); sleep 1; ./memgovctl stream 400 > /tmp/memgov-test-stream.ndjson 2>&1 < /dev/null & p=`$!; sleep 1; kill `$p; wait; grep 'stale_limits_cleared' /tmp/memgov-test-stream.ndjson; rm -f /tmp/memgov-test-stream.ndjson; cat /tmp/memgov-test.log"
 $ev = ($out -split "`n") | Where-Object { $_ -match 'stale_limits_cleared' } | Select-Object -First 1
@@ -177,7 +177,10 @@ Check 'test processes start with their own soft data limits (400 MiB, 32 MiB) an
 Remote 'root' "cd $Dir; (nohup ./memgov -c memgov-test-limits.conf > /tmp/memgov-test.log 2>&1 < /dev/null &); sleep 1; echo started" | Out-Null
 $a1 = Limits $pidA
 $b1 = Limits $pidB
-Check 'the 64 MiB budget caps the process that had 400 MiB' ($a1 -and $a1.data.soft -eq 67108864) ($a1 | ConvertTo-Json -Compress)
+# Budgets count PRIVATE_MEM; RLIMIT_DATA does not count .data/.bss and stacks, so the kernel value is the
+# budget minus that gap (memgov_policy.h mg_data_limit): a little under 64 MiB.
+$capped = { param($l) $l -and $l.data.soft -is [ValueType] -and $l.data.soft -le 67108864 -and $l.data.soft -gt 58720256 }
+Check 'the 64 MiB budget caps the process that had 400 MiB (minus the .bss/stack gap)' (& $capped $a1) ($a1 | ConvertTo-Json -Compress)
 Check 'a stricter limit the process already had (32 MiB) is kept, not loosened to the budget' ($b1 -and $b1.data.soft -eq 33554432) ($b1 | ConvertTo-Json -Compress)
 Remote 'root' 'slay -s TERM memgov; sleep 1' | Out-Null
 $a2 = Limits $pidA
@@ -186,7 +189,7 @@ Check 'a clean stop puts back the original 400 MiB (not unlimited) and the origi
 Check 'and leaves the stricter 32 MiB limit as it was' ($b2 -and $b2.data.soft -eq 33554432) ($b2 | ConvertTo-Json -Compress)
 Remote 'root' "cd $Dir; (nohup ./memgov -c memgov-test-limits.conf > /tmp/memgov-test.log 2>&1 < /dev/null &); sleep 1; slay -s KILL memgov; sleep 1" | Out-Null
 $a3 = Limits $pidA
-Check 'a killed memgov leaves its 64 MiB cap behind' ($a3 -and $a3.data.soft -eq 67108864) ($a3 | ConvertTo-Json -Compress)
+Check 'a killed memgov leaves its 64 MiB cap behind' ((& $capped $a3) -and $a3.data.soft -eq $a1.data.soft) ($a3 | ConvertTo-Json -Compress)
 $ev = StaleEvent 'memgov-cockpit.conf'
 Remote 'root' 'slay -s TERM memgov; sleep 1' | Out-Null
 $a4 = Limits $pidA
@@ -281,7 +284,44 @@ $out = Remote 'root' "cd $Dir; ./memgov-agent --test-shm memgov_orphan_test 8 1 
 $shm = try { ($out -split "`n" | Where-Object { $_ -match '^\{"probe":"shm"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null }
 $orph = if ($shm -and $shm.list) { $shm.list | Where-Object { $_.name -eq 'memgov_orphan_test' } | Select-Object -First 1 } else { $null }
 Check 'memgov-agent detects an unmapped /dev/shmem orphan via DCMD_PROC_MAPINFO' ($orph -and $orph.orphan_candidate -eq $true -and $orph.mappers -eq 0 -and $orph.size -eq 8388608) $out
+$startEvRaw = Remote 'root' "cd $Dir; ./memgovctl stream 256 > /tmp/mg-start.ndjson 2>/dev/null < /dev/null & p=`$!; sleep 1; kill -TERM `$p; wait `$p 2>/dev/null; grep 'kind.*start' /tmp/mg-start.ndjson; rm -f /tmp/mg-start.ndjson"
+$startEv = try { ($startEvRaw -split "`n" | Where-Object { $_ -match '"kind":"start"' } | Select-Object -First 1) | ConvertFrom-Json } catch { $null }
+Check 'memgov dispatch channel uses _NTO_CHF_FIXED_PRIORITY (no priority inversion)' ($startEv -and $startEv.fixed_priority -eq $true) $startEvRaw
+Check 'memgov locks unused root abilities via QNX procmgr_ability()' ($startEv -and $startEv.abilities_locked -eq $true) $startEvRaw
 Remote 'root' 'slay -s TERM memgov >/dev/null 2>&1; rm -f /dev/shmem/memgov_orphan_test /dev/shmem/memgov.state' | Out-Null
+
+Write-Host "`n== least privilege: memgov as uid 1000 governs a root process (procmgr_ability allowlist)"
+# The leaker runs as root, memgov as qnxuser (-u 1000:1000): every limit it sets on that process needs
+# PROCMGR_AID_RLIMIT_PEER, kept by the allowlist while everything else (fork, spawn, setuid...) is denied.
+Remote 'root' "cd $Dir; rm -f /dev/shmem/memgov.state; (nohup ./memgov -u 1000:1000 -c memgov-cockpit.conf > /tmp/memgov-test.log 2>&1 < /dev/null &); sleep 1; (nohup /persist/home/memgov-demo/media-indexer --rate-mib 20 --seconds 75 > /tmp/memgov-test-rootleak.log 2>&1 < /dev/null &); echo ok" | Out-Null
+Start-Sleep -Seconds 10
+$out = Remote 'root' "cd $Dir; ./memgovctl stream 400 > /tmp/mg-nr.ndjson 2>/dev/null < /dev/null & p=`$!; sleep 1; kill -TERM `$p; wait `$p 2>/dev/null; grep -E 'kind.:.start|action.:.cap.*media-indexer' /tmp/mg-nr.ndjson; rm -f /tmp/mg-nr.ndjson; cat /dev/shmem/memgov.state"
+$evs = @(($out -split "`n") | Where-Object { $_ -match '^\{' } | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } })
+$st0 = $evs | Where-Object { $_.kind -eq 'start' } | Select-Object -First 1
+$cap = $evs | Where-Object { $_.action -eq 'cap' -and $_.name -eq 'media-indexer' } | Select-Object -First 1
+Check 'memgov -u runs as uid 1000 with the locked non-root ability allowlist' ($st0 -and $st0.uid -eq 1000 -and $st0.abilities -eq 'nonroot_allowlist' -and $st0.abilities_locked) $out
+Check 'as uid 1000 it still freezes a leaking root process (RLIMIT_PEER) and journals it' ($cap -and $cap.applied -and $out -match ' data \d+ \S+ media-indexer') $out
+Check 'the leak freeze also caps RLIMIT_AS (thread stacks, shared memory) and journals it' ($cap -and $cap.as_cap -gt 0 -and $out -match ' as \d+ \S+ media-indexer') $out
+Check 'the RLIMIT_DATA value leaves out what PRIVATE_MEM counts but RLIMIT_DATA does not (data_gap)' ($cap -and $cap.data_gap -gt 0) ($cap | ConvertTo-Json -Compress)
+$a = Remote 'root' 'tail -1 /tmp/memgov-test-rootleak.log'
+Start-Sleep -Seconds 3
+$b = Remote 'root' 'tail -1 /tmp/memgov-test-rootleak.log'
+Check 'the frozen root leaker stops growing' ((& $held $a) -gt 0 -and (& $held $a) -eq (& $held $b)) "$a | $b"
+$pidRoot = (Remote 'root' "pidin -F '%a %N' | awk '`$2 ~ /^media-indexer`$/ {print `$1}' | head -1").Trim()
+$out = Remote 'root' "slay -s TERM memgov; sleep 1; tail -1 /tmp/memgov-test.log; $Dir/memgovctl limits $pidRoot"
+$lim = try { ($out -split "`n" | Where-Object { $_ -match '^\{"pid"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null }
+Check 'a clean stop as uid 1000 restores DATA, FREEMEM and AS on the root process' ($out -match 'limits restored' -and $lim -and "$($lim.data.soft)" -eq 'unlimited' -and "$($lim.as.soft)" -eq 'unlimited' -and "$($lim.freemem.soft)" -eq 'unlimited') $out
+
+Write-Host "`n== memgov-guard gives up: the static RLIMIT_FREEMEM tiers stay (layer 1 keeps protecting)"
+Remote 'root' "cd $Dir; rm -f /dev/shmem/memgov.state; (nohup ./memgov-guard -r 0 -- ./memgov -c memgov-cockpit.conf > /tmp/memgov-test-guard.log 2>&1 < /dev/null &); sleep 2; ./memgovctl fault kill-memgov; sleep 2" | Out-Null
+$out = Remote 'root' "tail -3 /tmp/memgov-test-guard.log; $Dir/memgovctl limits $pidRoot"
+$lim = try { ($out -split "`n" | Where-Object { $_ -match '^\{"pid"' } | Select-Object -Last 1) | ConvertFrom-Json } catch { $null }
+Check 'after giving up the guard keeps the tiers and lifts only the per-process caps' ($out -match '"state":"gave_up".*"tiers_kept":([1-9])' -and $lim -and "$($lim.freemem.soft)" -eq '750' -and "$($lim.data.soft)" -eq 'unlimited') $out
+$ev = StaleEvent 'memgov-cockpit.conf'
+Remote 'root' 'slay -s TERM memgov-guard memgov >/dev/null 2>&1; sleep 1' | Out-Null
+$lim = Limits $pidRoot
+Check 'a memgov started later still restores the kept tiers from the journal' ($ev -and $ev.cleared -ge 1 -and $lim -and "$($lim.freemem.soft)" -eq 'unlimited') "$($ev | ConvertTo-Json -Compress) $($lim | ConvertTo-Json -Compress)"
+Remote 'root' 'slay -s TERM memgov-guard memgov media-indexer >/dev/null 2>&1; rm -f /dev/shmem/memgov.state' | Out-Null
 
 Write-Host "`n$script:passed passed, $script:failed failed"
 exit $script:failed

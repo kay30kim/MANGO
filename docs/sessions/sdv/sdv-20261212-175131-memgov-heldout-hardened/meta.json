@@ -1,0 +1,21 @@
+{
+    "run":  "sdv-20261212-175131-memgov-heldout-hardened",
+    "policy":  "memgov",
+    "workload_mode":  "memgov",
+    "dry_run":  false,
+    "host":  "qnx-amd.local",
+    "cycles":  6,
+    "cycle_s":  80,
+    "carveout_mib":  3026,
+    "floor_pct":  8,
+    "static_nav_mib":  1216,
+    "seed":  99,
+    "disconnect_at":  0,
+    "ai_mode":  "event_driven",
+    "kb":  "sdv-20261212-175131-memgov-heldout-hardened",
+    "config":  "memgov-sdv.conf",
+    "started":  "2026-12-12T17:51:31",
+    "total_bytes":  7468675072,
+    "free_bytes_at_start":  7016947712,
+    "finished":  "2026-12-12T18:00:03"
+}

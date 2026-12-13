@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'vm-common.ps1')
 $HostAddress = Resolve-VmAddress $Root $HostAddress
-$Studio = Join-Path $Root 'host\memgov-studio\target\release\memgov-studio.exe'
+$Studio = Join-Path $Root '.build\studio\memgov-studio.exe'
 
 if (-not $NoDeploy) {
     $deployArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'deploy.ps1'), '-HostAddress', $HostAddress)

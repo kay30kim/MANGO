@@ -60,7 +60,7 @@ flowchart LR
 | memgov-agent | target | C (QNX) | evidence probes, incident detection and investigation, rule-outcome measurement, knowledge base, protocol endpoint, `--link` bridge | new |
 | memgov-supervisor | target or PC | portable C11 (qcc / MinGW) | lease client (primary, standby, observer), forecaster, planner, miner, verification pipeline, AI gate and providers, supervisor knowledge | new |
 | memgov-learn-report | PC | portable C11 | exact metrics of an experiment run | new |
-| memgov-studio | PC | Rust | MILP planning, battery, live UI, recording | existing, unchanged |
+| memgov-studio | PC | C++17 | HiGHS MILP planning, offline Adaptive ML (`advisor-ml`), OpenAI advisor (`advisor-openai`), `sdv-report`, `verify-evidence`, battery, live UI | integrated |
 
 No new language, framework or service was introduced. The C parts share three headers:
 
@@ -185,7 +185,7 @@ flowchart LR
   the miner proposes:
 
   ```
-  when started(P, 5000) then reclaim(D, M) cooldown 60
+  when started(P, 5000) then reclaim(D, M) cooldown <dynamic>
   ```
 
   * D is the least general glob covering the cooperative donors that held reclaimable memory in
@@ -249,8 +249,8 @@ to move. That is what learned rules are for.
 * **What it cannot do.** The model has no shell, no direct access to the target and no
   executable code. It cannot activate anything, and it never sees the lease token.
 * **Providers.**
-  * `openai`: the Responses API the project already uses (`host/openai_shadow.py`): same endpoint,
-    the same default model and strict JSON schema, store=false. It is called through the `curl`
+  * `openai`: the Responses API the studio's advisor also uses (`memgov-studio advisor-openai`): same
+    endpoint, the same default model and strict JSON schema, store=false. It is called through the `curl`
     program; the key is passed on curl's stdin, so it is never in a command line, a file or a log,
     and failure bodies are never printed.
   * `command`: any local program that reads the request JSON on stdin and prints the answer.
@@ -282,7 +282,7 @@ measured experiments.
 
 | Item | Status |
 |---|---|
-| fenced lease, fenced commands, legacy-request refusal | implemented; unit-tested; integration suite 48/48 on bare metal |
+| fenced lease, fenced commands, legacy-request refusal | implemented; unit-tested; integration suite 65/65 on bare metal |
 | rule language, target evaluation, activation guard, runtime demotion, CRC ruleset | implemented; unit-tested (host and target) |
 | agent: accounting identity, shm listing, mapping owners, orphan candidates | implemented; verified on bare metal |
 | agent: incidents, investigator, knowledge base, rule outcomes | implemented; unit-tested; exercised in the experiments |

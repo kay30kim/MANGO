@@ -12,7 +12,7 @@
  *   memgovctl fault <hang-memgov|kill-memgov|resume-memgov>
  *                                         fault injection for the fallback demo: SIGSTOP / SIGKILL /
  *                                         SIGCONT memgov (memgov-guard is expected to recover)
- *   memgovctl limits <pid>                a process's RLIMIT_DATA and RLIMIT_FREEMEM soft/hard limits
+ *   memgovctl limits <pid>                a process's RLIMIT_DATA, RLIMIT_FREEMEM and RLIMIT_AS soft/hard limits
  *                                         and start time, as JSON (works without memgov; root)
  *
  * Stdin commands use the same syntax as set-proc / set-tier / lease / fault; each gets one
@@ -352,23 +352,23 @@ static int top(unsigned interval_ms) {
 
 /* What a process's limits are now, read directly from the kernel. */
 static int print_limits(int pid) {
-    struct rlimit d, f;
-    if (prlimit(pid, RLIMIT_DATA, NULL, &d) == -1 || prlimit(pid, RLIMIT_FREEMEM, NULL, &f) == -1) {
+    struct rlimit d, f, a;
+    if (prlimit(pid, RLIMIT_DATA, NULL, &d) == -1 || prlimit(pid, RLIMIT_FREEMEM, NULL, &f) == -1 || prlimit(pid, RLIMIT_AS, NULL, &a) == -1) {
         fprintf(stderr, "memgovctl: prlimit %d: %s\n", pid, strerror(errno));
         return 1;
     }
     char name[MG_STATE_NAME] = "";
     mg_read_name(pid, name, sizeof name);
-    char v[4][24];
-    rlim_t x[4] = { d.rlim_cur, d.rlim_max, f.rlim_cur, f.rlim_max };
-    for (int k = 0; k < 4; ++k) {
+    char v[6][24];
+    rlim_t x[6] = { d.rlim_cur, d.rlim_max, f.rlim_cur, f.rlim_max, a.rlim_cur, a.rlim_max };
+    for (int k = 0; k < 6; ++k) {
         if (x[k] == RLIM_INFINITY) snprintf(v[k], sizeof v[k], "\"unlimited\"");
         else snprintf(v[k], sizeof v[k], "%llu", (unsigned long long)x[k]);
     }
     printf("{\"pid\":%d,\"name\":", pid);
     json_str(stdout, name);
-    printf(",\"start_ns\":%llu,\"data\":{\"soft\":%s,\"hard\":%s},\"freemem\":{\"soft\":%s,\"hard\":%s}}\n",
-           (unsigned long long)mg_read_start_ns(pid), v[0], v[1], v[2], v[3]);
+    printf(",\"start_ns\":%llu,\"data\":{\"soft\":%s,\"hard\":%s},\"freemem\":{\"soft\":%s,\"hard\":%s},\"as\":{\"soft\":%s,\"hard\":%s}}\n",
+           (unsigned long long)mg_read_start_ns(pid), v[0], v[1], v[2], v[3], v[4], v[5]);
     return 0;
 }
 

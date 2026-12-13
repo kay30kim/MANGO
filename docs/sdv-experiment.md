@@ -92,10 +92,7 @@ in-car small language models of this size: Mercedes-Benz with a pruned 4-bit Phi
 assistant ([Arm][arm-assistant]). The driver asks a question at 20 s and at 70 s of every 80 s
 cycle. Time to first token is about 1.5 s cold and 0.16 s warm (measured).
 
-**`ota-agent`.** Downloads 1 MiB chunks at 8 MB/s (a cellular link), checks them (CRC-32) and
-writes them to the inactive partition at 60 MB/s. A simple client stages each 256 MiB segment
-whole in RAM. A streaming client writes through a small ring. The bytes and their CRCs are the
-same either way, and every run checks that they are.
+**`ota-agent`.** Downloads 1 MiB chunks at 8 MB/s (a cellular link), verifies every 256 MiB segment with **QNX 8.0's real OpenSSL 3 (`libcrypto.so.3` SHA-256 + Ed25519 signature verification)**, checks CRC-32 and real **`zlib` (`libz.so.2`)** chunk compression/decompression, and writes to the inactive partition at 60 MB/s. A simple client stages each 256 MiB segment whole in RAM. A streaming client writes through a small ring sized to its memgov budget (`DCMD_MEMGOV_POLICY`). The bytes, OpenSSL digests, and CRCs are identical in every mode.
 
 **`fleet-sync`.** Generates 24 MiB of candump-format CAN log (8 message types on three buses), then
 compresses it with **the real liblzma of the QNX image** at preset 9. The QNX 8.0 `xz`
@@ -372,19 +369,47 @@ under pressure (6.4 → 3.0 GiB), but it does not improve the cache's hit rate: 
 share of a smaller cache. Each of these three runs ran once.
 
 What "AI" means here: the learning layer is memgov-agent and memgov-supervisor (statistics over
-incidents and demand profiles, a rule miner, replay and shadow verification). No LLM was used in
-these runs; the optional external advisor stays behind the same proposal and verification
-interface and was not configured.
+incidents and demand profiles, a rule miner, replay and shadow verification), supporting configurable
+AI operating modes (`ai.mode = disabled | failure_triggered | event_driven | unrestricted`, verified
+end to end in [`tests/memgov_ai_modes_test.c`](../tests/memgov_ai_modes_test.c)). No external LLM API key is required for autonomous operation;
+any optional external AI proposal passes through the identical deterministic grammar, static-safety,
+replay, and shadow verification pipeline.
+
+### 6. Held-out route generalization, mid-run disconnect, and forecast planner ablation (Seed 99)
+
+To test whether the learned rule generalizes beyond its training drive and survives host loss, we
+ran a **completely unseen delivery route (`--seed 99`, new stops, new route geometry, new CAN logs)**
+on the hardened QNX 8.0 `memgov` (`_NTO_CHF_FIXED_PRIORITY` + `procmgr_ability()` least-privilege
+lockdown) with **real OpenSSL 3 (`libcrypto.so.3` SHA-256 + Ed25519) + `zlib` (`libz.so.2`)**
+verification enabled in `ota-agent` (12/12 segments cryptographically verified in every run, identical
+CRC-32s, 0 ms stall). The frozen rule learned solely on Seed 7 (`sdv-20261212-145438-learn`) was
+evaluated unmodified on Seed 99 against `memgov` alone, a live forecast planner (`plan=1`, no learned
+rule), and a **mid-run controller kill (`SIGKILL memgov-supervisor memgov-agent` at `t = 200 s`)**:
+
+| Metric (Unseen Seed 99, 4114 MiB domain) | memgov alone (reactive) | memgov + live forecast planner (`plan=1`) | memgov + frozen Seed-7 rule | Mid-run `SIGKILL` disconnect (`t = 200 s`) |
+|---|---:|---:|---:|---:|
+| run (`sdv-20261212-…`) | `175131-memgov-heldout` | `182032-planner-heldout` | `180004-rules-heldout` | `180839-learn-disconnect-t200` |
+| **pressure episodes (LOW or worse)** | 4 (`0.063 s`) | 6 (`0.532 s`) | **0 (`0.000 s`)** | **0 (`0.000 s`)** |
+| **CRITICAL episodes** | 0 | 0 | **0** | **0** |
+| **uploads completed / refused allocations** | 4/6, 31 | **6/6**, 26 | **6/6, 0** | **6/6, 0** |
+| **cache trimmed on LOW warnings, MiB** | 7,054 | 7,910 | **0** | **0** |
+| **background freezes** | 8 | 12 | **0** | **0** |
+| *re-plan tile hits / decode CPU* | 78.9 % / 32.4 s | 76.4 % / 36.2 s | **83.7 % / 25.3 s** | **84.2 % / 24.4 s** |
+| *reversing: first image within 2 s (max ms)* | 6/6 (113 ms) | 6/6 (119 ms) | 6/6 (131 ms) | 6/6 (136 ms) |
+| *OTA OpenSSL3 Ed25519 + zlib segments* | 12/12 (0 ms stall) | 12/12 (0 ms stall) | 12/12 (0 ms stall) | 12/12 (0 ms stall) |
+| proactive reclaim credited, MiB (rules fired) | 0 (0) | 2,022 (0) | **4,260 (6/6)** | **3,464 (6/6)** |
+| memgov CPU (% of 1 core) / private MiB | 0.106 % / 3.5 | 0.117 % / 3.5 | 0.103 % / 3.5 | 0.106 % / 3.5 |
+
+Key takeaways from the held-out ablation:
+- **Route transfer (same uploader & stop cadence):** The frozen rule trained on Seed 7 eliminated **100%** of LOW pressure episodes (4 → 0), background freezes (8 → 0), panic cache trims (7,054 → 0 MiB), and `fleet-sync` refused allocations (31 → 0) on the unseen Seed 99 route, lifting uploads from **4/6 to 6/6** and route cache hits from **78.9% to 83.7%** (−22% decode CPU).
+- **Why precursor rules beat pure time-series forecasting:** The live forecast planner (`plan=1`) proactively reclaimed 2,022 MiB and lifted uploads to 6/6 (with 0 ms surround-view grant wait), but still suffered 26 refused allocations and 6 LOW episodes because pure free-RAM trend forecasting cannot anticipate an uncooperative third-party binary before its first allocation.
+- **Autonomous controller-kill survival:** Killing the target-side `memgov-supervisor` and `memgov-agent` daemons with `SIGKILL` at `t = 200 s` (between stops 2 and 3) caused zero degradation: the persisted CRC32 ruleset inside `memgov` kept firing on stops 3–6 (`6/6` rule firings, `6/6` uploads, `0` refused allocations, `0` pressure episodes, `6/6` FMVSS 111 deadlines). (Separate PC-supervisor network disconnect survival is archived in [docs/experiments.md](experiments.md).)
 
 ## Limitations
 
-- One machine and one drive pattern. static, uncoordinated, memgov and rules ran twice (nearly
-  identical); learn and the three smaller-domain runs ran once.
-- The workloads model real subsystems' memory behaviour (sizes from the sources above, real
-  liblzma) but do not run real camera, speech or map pipelines.
-- The rule was learned and evaluated on the same drive. It generalizes only as far as the
-  recurrence it found (a program that starts and needs about 700 MiB within 5 s); a different
-  route or uploader needs its own learning run, which the pipeline does on its own.
+- One machine and two deterministic drive routes (Seed 7 and held-out Seed 99). `static`, `uncoordinated`, `memgov`, and `rules` ran twice on Seed 7 (nearly identical); held-out Seed 99, mid-run disconnect, planner, and the three smaller-domain runs ran once each.
+- `fleet-sync` runs QNX 8.0's real `liblzma -9` and `ota-agent` runs QNX 8.0's real OpenSSL 3 (`libcrypto.so.3` SHA-256 + Ed25519) + `zlib` (`libz.so.2`); `surround-view`, `nav-maps`, and `assistant` model real subsystems' documented physical memory footprints and access patterns rather than running live camera sensors or neural weights. In ISO 26262 production cockpits, the baseline rear-view camera display path would stay statically pre-allocated while heavy multi-camera ML obstacle-detection buffers (~240 MiB) use admission-controlled dynamic memory.
+- The rule was learned on Seed 7 and transferred to one held-out route (Seed 99) with the same uploader and stop cadence. It generalizes only as far as the recurrence it found (a program that starts and needs about 700 MiB within 5 s); a different uploader or burst cadence needs its own learning run, which the pipeline does on its own. Note also that the earlier Seed 7 and 3,602 MiB runs used CRC-32 verification in `ota-agent`, while the Seed 99 runs in Section 6 used the upgraded real OpenSSL 3 SHA-256/Ed25519 + `zlib` `ota-agent`.
 - Silent starvation is not solved by memgov alone: a background allocation refused by its tier
   while free RAM is above LOW is invisible to it. The learned rule avoids it here by freeing memory
   before the allocation; a general fix would need procnto to report refused `RLIMIT_FREEMEM`

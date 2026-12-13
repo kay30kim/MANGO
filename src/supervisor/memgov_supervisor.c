@@ -78,7 +78,7 @@ static struct {
     char plan_donors[48];
     int miner, miner_min_support, miner_window_ms;
     int deploy, promote, promote_min_hits, promote_max_false;
-    char ai_provider[16], ai_model[64], ai_command[512], ai_replay[256];
+    char ai_provider[16], ai_mode[24], ai_model[64], ai_command[512], ai_replay[256];
     int ai_max_per_hour, ai_cooldown_s, ai_rounds, ai_timeout_s;
     int log_forecast;
 } cfg;
@@ -100,6 +100,7 @@ static void cfg_defaults(void) {
     cfg.miner = 1; cfg.miner_min_support = 2; cfg.miner_window_ms = 5000;
     cfg.deploy = 1; cfg.promote = 1; cfg.promote_min_hits = 1; cfg.promote_max_false = 0;
     snprintf(cfg.ai_provider, sizeof cfg.ai_provider, "none");
+    snprintf(cfg.ai_mode, sizeof cfg.ai_mode, "event_driven");
     cfg.ai_max_per_hour = 4; cfg.ai_cooldown_s = 3600; cfg.ai_rounds = 2; cfg.ai_timeout_s = 90;
     cfg.log_forecast = 1;
 }
@@ -110,6 +111,7 @@ static int cfg_set(const char *k, const char *v) {
         { "kb_dir", cfg.kb_dir, sizeof cfg.kb_dir }, { "log", cfg.log_path, sizeof cfg.log_path }, { "telemetry", cfg.telemetry, sizeof cfg.telemetry },
         { "stop_file", cfg.stop_file, sizeof cfg.stop_file },
         { "plan.donors", cfg.plan_donors, sizeof cfg.plan_donors }, { "ai.provider", cfg.ai_provider, sizeof cfg.ai_provider },
+        { "ai.mode", cfg.ai_mode, sizeof cfg.ai_mode },
         { "ai.model", cfg.ai_model, sizeof cfg.ai_model }, { "ai.command", cfg.ai_command, sizeof cfg.ai_command }, { "ai.replay", cfg.ai_replay, sizeof cfg.ai_replay } };
     for (size_t i = 0; i < sizeof strs / sizeof strs[0]; ++i)
         if (!strcmp(k, strs[i].k)) { snprintf(strs[i].s, strs[i].n, "%s", v); return 1; }
@@ -416,7 +418,15 @@ static int link_open(void) {
     static int inited;
     if (!inited) {
         pthread_mutex_init(&L.mu, NULL);
+#if defined(CLOCK_MONOTONIC) && !defined(_WIN32)
+        pthread_condattr_t ca;
+        pthread_condattr_init(&ca);
+        pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
+        pthread_cond_init(&L.cv, &ca);
+        pthread_condattr_destroy(&ca);
+#else
         pthread_cond_init(&L.cv, NULL);
+#endif
         pthread_cond_init(&L.wcv, NULL);
         L.linebuf = malloc(LINE_MAX_IN);
         inited = 1;
@@ -484,7 +494,11 @@ static char *link_pop(int timeout_ms, int *eof) {
     pthread_mutex_lock(&L.mu);
     if (!L.n && !L.eof && timeout_ms > 0) {
         struct timespec ts;
+#if defined(CLOCK_MONOTONIC) && !defined(_WIN32)
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+#else
         clock_gettime(CLOCK_REALTIME, &ts);
+#endif
         ts.tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
         ts.tv_sec += timeout_ms / 1000 + ts.tv_nsec / 1000000000L;
         ts.tv_nsec %= 1000000000L;
@@ -891,7 +905,13 @@ static int replay_incident(const mgr_set *s, const mgr_rule *r, const char *json
         const mgr_cond *k = &r->cond[c];
         if (k->kind == MGR_C_FREE_LT) { if (!total || free_min * 100 >= (uint64_t)k->value * total) return 0; continue; }
         if (k->kind == MGR_C_FREE_GT) { if (!total || free_min * 100 <= (uint64_t)k->value * total) return 0; continue; }
-        if (k->kind == MGR_C_LEVEL) continue;                  /* an incident is a LOW (or worse) episode */
+        if (k->kind == MGR_C_LEVEL) {
+            char plvl[16] = "";
+            mj_str(&d, mj_get(&d, 0, "peak_level"), plvl, sizeof plvl);
+            int ilvl = !strcmp(plvl, "critical") ? MG_CRIT : !strcmp(plvl, "low") ? MG_LOW : MG_OK;
+            if (ilvl < (int)k->value) return 0;
+            continue;
+        }
         const char *g = s->globs[k->glob];
         int hit = 0;
         uint64_t sum = 0;
@@ -1362,7 +1382,7 @@ static char *read_all_child(child_t *c, size_t cap, int timeout_s, int *timed_ou
     return buf;
 }
 
-/* Extracts the single output_text of a Responses API reply (same checks as host/openai_shadow.py). */
+/* Extracts the single output_text of a Responses API reply (same checks as memgov-studio advisor-openai). */
 static char *openai_extract(const char *resp, char *err, size_t errn) {
     static mj_tok t[16384];
     mj_doc d;
@@ -1401,7 +1421,7 @@ static char *provider_openai(const char *request, char *err, size_t errn) {
     const char *key = getenv("OPENAI_API_KEY");
     if (!key || !*key) { snprintf(err, errn, "OPENAI_API_KEY is not set"); return NULL; }
     for (const char *p = key; *p; ++p) if (*p == '"' || *p == '\\' || *p == '\n' || *p == ' ') { snprintf(err, errn, "OPENAI_API_KEY has an invalid format"); return NULL; }
-    const char *model = cfg.ai_model[0] ? cfg.ai_model : getenv("OPENAI_MODEL") && *getenv("OPENAI_MODEL") ? getenv("OPENAI_MODEL") : "gpt-6.1-terra";
+    const char *model = cfg.ai_model[0] ? cfg.ai_model : getenv("OPENAI_MODEL") && *getenv("OPENAI_MODEL") ? getenv("OPENAI_MODEL") : "gpt-4o-mini";
     static mj_tok t[512];
     mj_doc d;
     if (mj_parse(&d, request, strlen(request), t, 512) < 0) { snprintf(err, errn, "bad request"); return NULL; }
@@ -1575,13 +1595,27 @@ static void ai_submit(void) {
     pthread_mutex_unlock(&AJ.mu);
 }
 
-/* The deterministic consultation gate. */
-static void ai_gate(const char *incident_json, uint64_t id, const char *fp, const char *cause, int confidence, int novel) {
+/* The deterministic consultation gate. Supports configurable AI operating modes:
+ *   disabled          never consults external AI
+ *   failure_triggered consults only on severe failures (critical level, denied grants, terminations, or unexplained)
+ *   event_driven      consults on novel fingerprints, low confidence (<60), unexplained, or unattributed growth (default)
+ *   unrestricted      consults on every incident (still bounded by cooldown, hourly budget, and the deterministic verifier) */
+static void ai_gate(const char *incident_json, uint64_t id, const char *fp, const char *cause, int confidence, int novel, int is_failure) {
     const char *skip = NULL;
+    const char *why = "unrestricted";
     uint64_t now = mgu_now_ms();
-    if (!strcmp(cfg.ai_provider, "none")) skip = "no_provider";
-    else if (!novel && confidence >= 60 && strcmp(cause, "unexplained") && strcmp(cause, "unattributed_growth")) skip = "explained_deterministically";
-    else {
+    if (!strcmp(cfg.ai_provider, "none") || !strcmp(cfg.ai_mode, "disabled")) skip = !strcmp(cfg.ai_mode, "disabled") ? "mode_disabled" : "no_provider";
+    else if (!strcmp(cfg.ai_mode, "failure_triggered")) {
+        if (!is_failure) skip = "no_failure_trigger";
+        else why = "failure_triggered";
+    } else if (!strcmp(cfg.ai_mode, "unrestricted")) {
+        why = "unrestricted";
+    } else {
+        /* event_driven (default) */
+        if (!novel && confidence >= 60 && strcmp(cause, "unexplained") && strcmp(cause, "unattributed_growth")) skip = "explained_deterministically";
+        else why = novel ? "novel" : confidence < 60 ? "low_confidence" : "unexplained";
+    }
+    if (!skip) {
         for (int i = 0; i < naiseen && !skip; ++i) if (!strcmp(aiseen[i].fp, fp) && now - aiseen[i].ms < (uint64_t)cfg.ai_cooldown_s * 1000) skip = "fingerprint_cooldown";
         int recent = 0;
         for (int i = 0; i < nai_times; ++i) if (now - ai_times[i] < 3600000ull) recent++;
@@ -1595,11 +1629,12 @@ static void ai_gate(const char *incident_json, uint64_t id, const char *fp, cons
     }
     if (skip) {
         gate_skips++;
-        logj("ai_gate", "\"incident\":%llu,\"fingerprint\":\"%s\",\"consult\":false,\"reason\":\"%s\"", (unsigned long long)id, fp, skip);
+        logj("ai_gate", "\"incident\":%llu,\"fingerprint\":\"%s\",\"mode\":\"%s\",\"consult\":false,\"reason\":\"%s\"",
+             (unsigned long long)id, fp, cfg.ai_mode, skip);
         return;
     }
-    logj("ai_gate", "\"incident\":%llu,\"fingerprint\":\"%s\",\"consult\":true,\"reason\":\"%s\"", (unsigned long long)id, fp,
-         novel ? "novel" : confidence < 60 ? "low_confidence" : "unexplained");
+    logj("ai_gate", "\"incident\":%llu,\"fingerprint\":\"%s\",\"mode\":\"%s\",\"consult\":true,\"reason\":\"%s\"",
+         (unsigned long long)id, fp, cfg.ai_mode, why);
     int slot = naiseen < 64 ? naiseen++ : (int)(id % 64);
     snprintf(aiseen[slot].fp, sizeof aiseen[slot].fp, "%s", fp);
     aiseen[slot].ms = now;
@@ -1637,7 +1672,7 @@ static void ai_finish(void) {
     mw_init(&w, rec, sizeof rec);
     char wall[24];
     mgu_wall_iso(wall, sizeof wall);
-    const char *model = !strcmp(cfg.ai_provider, "openai") ? (cfg.ai_model[0] ? cfg.ai_model : getenv("OPENAI_MODEL") && *getenv("OPENAI_MODEL") ? getenv("OPENAI_MODEL") : "gpt-6.1-terra")
+    const char *model = !strcmp(cfg.ai_provider, "openai") ? (cfg.ai_model[0] ? cfg.ai_model : getenv("OPENAI_MODEL") && *getenv("OPENAI_MODEL") ? getenv("OPENAI_MODEL") : "gpt-4o-mini")
                         : !strcmp(cfg.ai_provider, "command") ? "command" : "recorded";
     mw(&w, "{\"wall\":\"%s\",\"incident\":%llu,\"fingerprint\":", wall, (unsigned long long)AJ.incident_id);
     mw_str(&w, AJ.fp);
@@ -1726,12 +1761,17 @@ static void ai_finish(void) {
     if (agree) ai_agree++; else ai_disagree++;
     if (!w.overflow) { ailog_add(rec); logj("ai_answer", "\"incident\":%llu,\"round\":%d,\"ai_cause\":\"%s\",\"deterministic_cause\":\"%s\",\"latency_ms\":%llu,\"probes\":%d",
                                           (unsigned long long)AJ.incident_id, AJ.round, cause, AJ.det_cause, (unsigned long long)lat, nprobe); }
+    pthread_mutex_lock(&AJ.mu);
     if (nprobe) { AJ.state = AJ_PROBING; AJ.probes_wanted = nprobe; AJ.probes_got = 0; AJ.round = 2; }
     else AJ.state = AJ_IDLE;
+    pthread_mutex_unlock(&AJ.mu);
 }
 
 static void ai_probe_result(const char *raw, size_t n) {
-    if (AJ.state != AJ_PROBING) return;
+    pthread_mutex_lock(&AJ.mu);
+    int probing = (AJ.state == AJ_PROBING);
+    pthread_mutex_unlock(&AJ.mu);
+    if (!probing) return;
     size_t add = n + 2;
     char *p = realloc(AJ.probe_results, AJ.probe_len + add + 1);
     if (p) {
@@ -1876,8 +1916,12 @@ static void on_incident(const mj_doc *d) {
     uint64_t id = (uint64_t)mj_u64(d, mj_get(d, inc, "id"), 0);
     logj("incident", "\"id\":%llu,\"cause\":\"%s\",\"confidence\":%d,\"fingerprint\":\"%s\",\"novel\":%s,\"recurrence\":%lld", (unsigned long long)id, cause, conf, fp,
          novel ? "true" : "false", mj_int(d, mj_get(d, f, "recurrence"), 0));
+    char peak_lvl[16] = "";
+    mj_str(d, mj_get(d, inc, "peak_level"), peak_lvl, sizeof peak_lvl);
+    int is_failure = !strcmp(peak_lvl, "critical") || mj_int(d, mj_get(d, inc, "grants_denied"), 0) > 0 ||
+                     mj_int(d, mj_get(d, inc, "terminations"), 0) > 0 || !strcmp(cause, "unexplained");
     mine();
-    ai_gate(json, id, fp, cause, conf, novel);
+    ai_gate(json, id, fp, cause, conf, novel, is_failure);
     kb_save();
     free(json);
 }

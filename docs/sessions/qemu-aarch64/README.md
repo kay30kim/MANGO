@@ -34,7 +34,7 @@ with no source change.
 
 **Why drill run 1 failed.** This is a margin in the drill, not an Arm difference.
 - In each control cycle (every 5 s) the studio first runs a pending probe of the level above, then
-  the active level ([`main.rs`](../../../host/memgov-studio/src/main.rs), `cycle`).
+  the active level (`main.rs` `cycle` in the Rust studio of that time, now [`studio.cpp`](../../../host/memgov-studio/src/studio.cpp)).
 - With an advisor probe pending, a hung solver can therefore take up to 5 s + 2.0 s (advisor
   deadline) + 1.5 s (solver deadline) = **8.5 s** to detect.
 - The drill keeps the solver hung for **8 s** (from 20 s to 28 s).

@@ -223,13 +223,14 @@ static void test_unfreeze_backs_off(void) {
         st.free = TOTAL * 20 / 100;                              /* LOW: frozen */
         int n = mg_decide(&c, &st, &p, 1, t, a, 16);
         CHECK(find(a, n, MG_ACT_CAP, 4) && p.freezes == round);
-        st.free = TOTAL * 40 / 100;                              /* OK again */
+        st.free = TOTAL * 40 / 100;                              /* OK again immediately */
+        mg_decide(&c, &st, &p, 1, t + 1 * MG_MS, a, 16);         /* transitions to OK at t+1ms */
         uint64_t wait = c.unfreeze_cooldown_ns << (round - 1);   /* 5 s, 10 s, 20 s */
         n = mg_decide(&c, &st, &p, 1, t + wait - 1 * MG_MS, a, 16);
         CHECK(count_kind(a, n, MG_ACT_UNCAP, -1) == 0);
-        n = mg_decide(&c, &st, &p, 1, t + wait, a, 16);
+        n = mg_decide(&c, &st, &p, 1, t + wait + 1 * MG_MS, a, 16);
         CHECK(count_kind(a, n, MG_ACT_UNCAP, -1) == 1);
-        t += wait + 1 * S;
+        t += wait + 2 * S;
     }
 }
 
@@ -262,8 +263,13 @@ static void test_terminate_last_resort(void) {
     CHECK(count_kind(a, n, MG_ACT_TERM, -1) == 0);           /* 2 s < kill_after 3 s */
     n = mg_decide(&c, &st, procs, 3, 13 * S, a, 16);
     CHECK(count_kind(a, n, MG_ACT_TERM, -1) == 1 && find(a, n, MG_ACT_TERM, 3));
+    /* If the process ignores SIGTERM and stays alive while still CRITICAL, escalate to SIGKILL. */
+    n = mg_decide(&c, &st, procs, 3, 15 * S, a, 16);
+    CHECK(count_kind(a, n, MG_ACT_KILL, -1) == 0);           /* 2 s < kill_after 3 s */
+    n = mg_decide(&c, &st, procs, 3, 16 * S, a, 16);
+    CHECK(count_kind(a, n, MG_ACT_KILL, -1) == 1 && find(a, n, MG_ACT_KILL, 3));
     n = mg_decide(&c, &st, procs, 3, 20 * S, a, 16);
-    CHECK(count_kind(a, n, MG_ACT_TERM, -1) == 0);           /* no other killable process */
+    CHECK(count_kind(a, n, MG_ACT_TERM, -1) == 0 && count_kind(a, n, MG_ACT_KILL, -1) == 0);
 }
 
 static void test_remote_guards(void) {
@@ -526,6 +532,32 @@ static void test_state_journal(void) {
     CHECK(mg_state_restore_target(&in[2], 1, 8 * MG_MIB, MG_LIM_INF, &t) == MG_RESTORE_DO && t == 400 * MG_MIB);   /* original, not unlimited */
     CHECK(mg_state_restore_target(&in[2], 1, 8 * MG_MIB, 300 * MG_MIB, &t) == MG_RESTORE_DO && t == 300 * MG_MIB); /* never above the hard limit */
     CHECK(crc32_known());
+
+    /* an RLIMIT_AS entry (leak freeze) round-trips too */
+    mg_state_entry as = { .pid = 4200, .start_ns = 5, .kind = MG_LIM_AS, .applied = 72 * MG_MIB, .orig = MG_LIM_INF };
+    snprintf(as.name, sizeof as.name, "leaker");
+    memset(file, 0, sizeof file);
+    len = mg_state_format(file, MG_STATE_SLOT, 4, &as, 1);
+    CHECK(len > 0 && strstr(file, " as 75497472 inf leaker") != NULL);
+    n = mg_state_read(file, sizeof file, out, MG_STATE_MAX, &seq, &damaged);
+    CHECK(n == 1 && out[0].kind == MG_LIM_AS && out[0].applied == 72 * MG_MIB);
+}
+
+/* A cap in PRIVATE_MEM bytes becomes an RLIMIT_DATA value in as_stats.rlimit_data bytes. */
+static void test_data_limit(void) {
+    /* measured: 8 MiB .bss + 8 x 512 KiB stacks -> PRIVATE_MEM 13385728, rlimit_data 12288 */
+    uint64_t priv = 13385728, rd = 12288, cap = priv + MG_MIB;
+    CHECK(mg_data_limit(cap, priv, (long long)rd) == rd + MG_MIB);            /* growth left: exactly 1 MiB */
+    CHECK(mg_data_limit(cap, priv, -1) == cap);                               /* unread: unchanged */
+    CHECK(mg_data_limit(cap, 4 * MG_MIB, (long long)(4 * MG_MIB)) == cap);    /* no gap */
+    CHECK(mg_data_limit(4 * MG_MIB, priv, (long long)rd) == rd);              /* cap inside the gap: no growth */
+    CHECK(mg_data_limit(2048, priv, (long long)rd) == 2048);                  /* never above the cap */
+    /* a budget below current usage stays below it */
+    CHECK(mg_data_limit(10 * MG_MIB, 20 * MG_MIB, (long long)(18 * MG_MIB)) == 8 * MG_MIB);
+    mg_config c;
+    mg_config_default(&c);
+    char err[160];
+    CHECK(c.as_margin == 8 * MG_MIB && mg_config_line(&c, "freeze.as_margin_mib=0", err, sizeof err) && c.as_margin == 0);
 }
 
 static void test_hardening_invariants(void) {
@@ -570,14 +602,43 @@ static void test_hardening_invariants(void) {
 }
 
 /* Writes a journal by hand, for the VM tests (identity and torn-journal checks):
- *   memgov_policy_test --write-journal <file> <pid> <start_ns> <data|freemem> <applied> <orig|inf> <name> [--tear] */
+ *   memgov_policy_test --write-journal <file> <pid> <start_ns> <data|freemem|as> <applied> <orig|inf> <name> [--tear] */
+static void test_reclaim_need_and_dwell_decay(void) {
+    /* Negative headroom: -40 MiB headroom + 64 MiB want => donors must free 104 MiB, not 64 MiB. */
+    CHECK(mg_reclaim_need(-(int64_t)(40 * MG_MIB), 64 * MG_MIB) == 104 * MG_MIB);
+    CHECK(mg_reclaim_need(0, 64 * MG_MIB) == 64 * MG_MIB);
+    CHECK(mg_reclaim_need((int64_t)(20 * MG_MIB), 64 * MG_MIB) == 44 * MG_MIB);
+    CHECK(mg_reclaim_need((int64_t)(80 * MG_MIB), 64 * MG_MIB) == 0);
+
+    /* Unfreeze dwell: after 20 s frozen at LOW, returning to OK must still dwell unfreeze_cooldown_ns. */
+    mg_config c = config_with_rules();
+    mg_proc p;
+    mg_proc_init(&c, &p, 9, "ota-update");
+    mg_hist_push(&p, 0, 200 * MG_MIB);
+    mg_state st = { .total = TOTAL, .free = TOTAL * 20 / 100 };
+    mg_action a[16];
+    mg_decide(&c, &st, &p, 1, 10 * S, a, 16);
+    CHECK(p.cap_reason == MG_CAP_PRESSURE && p.freezes == 1);
+    /* Still LOW at 30 s, then recovers to OK at 30 s: must NOT uncap immediately! */
+    st.free = TOTAL * 40 / 100;
+    int n = mg_decide(&c, &st, &p, 1, 30 * S, a, 16);
+    CHECK(count_kind(a, n, MG_ACT_UNCAP, -1) == 0);
+    n = mg_decide(&c, &st, &p, 1, 34 * S, a, 16);
+    CHECK(count_kind(a, n, MG_ACT_UNCAP, -1) == 0);
+    n = mg_decide(&c, &st, &p, 1, 35 * S, a, 16);
+    CHECK(count_kind(a, n, MG_ACT_UNCAP, -1) == 1);
+    /* Sustained clean operation decays freeze count back toward 0. */
+    mg_decide(&c, &st, &p, 1, 60 * S, a, 16);
+    CHECK(p.freezes == 0);
+}
+
 static int write_journal(int argc, char **argv) {
-    if (argc < 9) { fprintf(stderr, "usage: memgov_policy_test --write-journal <file> <pid> <start_ns> <data|freemem> <applied> <orig|inf> <name> [--tear]\n"); return 2; }
+    if (argc < 9) { fprintf(stderr, "usage: memgov_policy_test --write-journal <file> <pid> <start_ns> <data|freemem|as> <applied> <orig|inf> <name> [--tear]\n"); return 2; }
     mg_state_entry e;
     memset(&e, 0, sizeof e);
     e.pid = atoi(argv[3]);
     e.start_ns = strtoull(argv[4], NULL, 10);
-    e.kind = strcmp(argv[5], "freemem") == 0 ? MG_LIM_FREEMEM : MG_LIM_DATA;
+    e.kind = strcmp(argv[5], "freemem") == 0 ? MG_LIM_FREEMEM : strcmp(argv[5], "as") == 0 ? MG_LIM_AS : MG_LIM_DATA;
     e.applied = strtoull(argv[6], NULL, 10);
     e.orig = strcmp(argv[7], "inf") == 0 ? MG_LIM_INF : strtoull(argv[7], NULL, 10);
     snprintf(e.name, sizeof e.name, "%s", argv[8]);
@@ -608,7 +669,9 @@ int main(int argc, char **argv) {
     test_budgets();
     test_grants();
     test_state_journal();
+    test_data_limit();
     test_hardening_invariants();
+    test_reclaim_need_and_dwell_decay();
     if (failures) { printf("MEMGOV_POLICY_TEST_FAIL %d\n", failures); return 1; }
     printf("MEMGOV_POLICY_TEST_PASS\n");
     return 0;

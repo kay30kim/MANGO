@@ -170,6 +170,7 @@ static void client_reset(client_t *c) {
     free(c->q);
     memset(c, 0, sizeof *c);
     c->fd = -1;
+    c->last_seq = -1;
 }
 
 /* Queues one line for a client. Telemetry is dropped first when the client falls behind; if even an
@@ -358,18 +359,14 @@ static int scan_mappers_ex(int *failed) {
 static int scan_failed;
 static int scan_mappers(void) { return scan_mappers_ex(&scan_failed); }
 
-/* Key=value numbers from /proc/<pid>/vmstat (map_shared, anon, ...). Returns -1 when unreadable. */
+/* One as_stats counter of /proc/<pid>/vmstat in bytes (map_shared, map_private, rlimit_data, ...).
+ * Returns -1 when unreadable. */
 static int64_t vmstat_field(int pid, const char *key) {
     char path[64], buf[2048];
     snprintf(path, sizeof path, "/proc/%d/vmstat", pid);
     long n = mgu_read_file(path, buf, sizeof buf);
     if (n <= 0) return -1;
-    size_t kl = strlen(key);
-    for (char *line = strtok(buf, "\n"); line; line = strtok(NULL, "\n")) {
-        while (*line == ' ') line++;
-        if (!strncmp(line, key, kl) && line[kl] == '=') return (int64_t)strtoull(line + kl + 1, NULL, 0);
-    }
-    return -1;
+    return mgi_vmstat_value(buf, key, sysconf(_SC_PAGESIZE));
 }
 
 typedef struct { uint64_t t; vmstats_t vm; uint64_t priv_sum, shm_total; int64_t residual; } acct_t;
@@ -673,9 +670,19 @@ static incident_t inc;
 
 static const char *trigger_kind(int t) { return mgi_trigger_names[t]; }
 
+static int cmp_aproc_priv_desc(const void *a, const void *b) {
+    uint64_t pa = ((const aproc *)a)->priv, pb = ((const aproc *)b)->priv;
+    return pa < pb ? 1 : pa > pb ? -1 : 0;
+}
+
 static void incident_snapshot_min(void) {
-    inc.priv_n = 0;
-    for (int i = 0; i < ntrack && inc.priv_n < HIST_PROCS; ++i) inc.at_min[inc.priv_n++] = track[i];
+    /* Copy and sort descending by private RAM so top memory consumers are never dropped when >HIST_PROCS exist. */
+    static aproc sorted[MAX_TRACK];
+    int n = ntrack < MAX_TRACK ? ntrack : MAX_TRACK;
+    memcpy(sorted, track, (size_t)n * sizeof sorted[0]);
+    if (n > 1) qsort(sorted, (size_t)n, sizeof sorted[0], cmp_aproc_priv_desc);
+    inc.priv_n = n < HIST_PROCS ? n : HIST_PROCS;
+    for (int i = 0; i < inc.priv_n; ++i) inc.at_min[i] = sorted[i];
 }
 
 static void incident_open(int trigger, uint64_t t) {
@@ -764,7 +771,7 @@ static void incident_close(uint64_t t) {
         p->priv_before = inc.before_n ? 0 : a->priv;
         for (int j = 0; j < inc.before_n; ++j) if (inc.before[j].pid == a->pid) { p->priv_before = inc.before[j].priv; break; }
         p->age_ms = a->named_t && inc.t_free_min >= a->named_t ? (inc.t_free_min - a->named_t) / 1000000ull : UINT64_MAX;
-        p->map_shared = -1;
+        p->map_shared = vmstat_field(a->pid, "map_shared");    /* -1 once the process is gone */
         p->heap_free = a->heap_free;
         p->heap_arena = a->heap_arena;
         p->reclaimable = a->reclaimable;
@@ -1452,6 +1459,10 @@ static void heartbeat(void) {
         if (err) mw(&w, ",\"memgov\":false");
         else {
             s.lease_holder[sizeof s.lease_holder - 1] = 0;
+            /* Reconcile cached client lease state against live memgov status (catches expiry/preemption). */
+            if (c->holds && (!s.lease_active || strcmp(s.lease_holder, c->controller) != 0)) {
+                c->holds = 0; c->epoch = 0; c->nonce = 0;
+            }
             mw(&w, ",\"memgov\":true,\"level\":\"%s\",\"free\":%llu,\"total\":%llu,\"lease\":{\"active\":%s,\"holder\":", mg_level_names[s.level < 3 ? s.level : 0],
                (unsigned long long)s.free_bytes, (unsigned long long)s.total_bytes, s.lease_active ? "true" : "false");
             mw_str(&w, s.lease_active ? s.lease_holder : "");
@@ -1537,7 +1548,7 @@ static int daemon_main(void) {
                 mgu_lines_init(&c->in, c->inbuf, IN_LINE_MAX);
                 fcntl(fd, F_SETFL, O_NONBLOCK);
                 mgu_hex64(mgu_now_ns() ^ ((uint64_t)slot << 56) ^ (uint64_t)fd, c->session);
-                c->last_seq = 0;
+                c->last_seq = -1;
             } else {
                 client_t *c = &clients[map[k]];
                 if (pf[k].revents & (POLLIN | POLLHUP | POLLERR)) {

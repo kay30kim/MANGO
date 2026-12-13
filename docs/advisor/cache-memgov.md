@@ -1,5 +1,10 @@
 # C++ cache integration with memgov
 
+> **Retired harness.** The Python runners, wrappers and tests named on this page were removed on
+> 2026-12-12, when the repository was consolidated to C and C++; their commands below record how this
+> run was made, and the code is in the git history. What carries on (the OpenAI advisor in the studio,
+> `memgov-studio verify-evidence`) is listed in [README.md](README.md#what-remains-runnable).
+
 The existing `memory_workload` has an opt-in `--memgov` mode. It follows the
 process's QNX memory budget and releases cached results when another managed
 process requests memory. This is the application-side control connection;
