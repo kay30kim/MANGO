@@ -2,7 +2,7 @@
 #   scripts\build-host.ps1 [-NoTest]
 # .build\host:   memgov-supervisor.exe (the supervisory controller, same source as the QNX build),
 #                memgov-learn-report.exe (learned-rules experiment metrics), memgov-identify.exe
-#                (--classify <file>), and the portable C/C++ unit tests
+#                (--classify <file>), and the portable C unit tests
 # .build\studio: memgov-studio.exe (C++17; CMake fetches HiGHS on the first build) and studio_test.exe
 # Needs gcc, g++ and cmake on PATH (a Chocolatey MinGW-w64 in C:\ProgramData\mingw64 is found by itself).
 param([switch]$NoTest)
@@ -33,17 +33,17 @@ $programs = [ordered]@{
     'memgov_platform_test' = @('tests\memgov_platform_test.c')
     'memgov_policy_test'   = @('tests\memgov_policy_test.c')
     'memgov_ai_modes_test' = @('tests\memgov_ai_modes_test.c')
+    'memgov_solver_test'   = @('tests\memgov_solver_test.c', '-lm')
+    'memgov_advisor_test'  = @('tests\memgov_advisor_test.c', '-lpthread', '-lm')
+    'bounded_cache_test'   = @('tests\bounded_cache.c')
+    'buffer_pool_test'     = @('tests\buffer_pool.c')
+    'workload_telemetry_test' = @('tests\workload_telemetry.c')
 }
 foreach ($name in $programs.Keys) {
     $src = $programs[$name][0]
     Write-Host "+ gcc $src -> .build\host\$name.exe"
     $code = Invoke-Native 'gcc' ($flags + @((Join-Path $Root $src), '-o', (Join-Path $Out "$name.exe")) + @($programs[$name] | Select-Object -Skip 1))
     if ($code -ne 0) { throw "gcc failed for $src" }
-}
-foreach ($t in @('bounded_cache', 'buffer_pool', 'workload_telemetry')) {
-    Write-Host "+ g++ tests\$t.cpp -> .build\host\cpp_$t.exe"
-    $code = Invoke-Native 'g++' @('-std=c++17', '-O2', '-Wall', '-Wextra', '-Werror', '-static', (Join-Path $Root "tests\$t.cpp"), '-o', (Join-Path $Out "cpp_$t.exe"))
-    if ($code -ne 0) { throw "g++ failed for tests\$t.cpp" }
 }
 
 Write-Host '+ cmake host\memgov-studio -> .build\studio'
@@ -56,7 +56,8 @@ if ($code -ne 0) { throw 'memgov-studio build failed' }
 
 if (-not $NoTest) {
     $fixtures = Join-Path $Root 'tests\fixtures\platform'
-    $tests = @('memgov_policy_test', 'memgov_rules_test', 'memgov_agent_test', 'memgov_platform_test', 'memgov_ai_modes_test', 'cpp_bounded_cache', 'cpp_buffer_pool', 'cpp_workload_telemetry') |
+    $tests = @('memgov_policy_test', 'memgov_rules_test', 'memgov_agent_test', 'memgov_platform_test', 'memgov_ai_modes_test', 'memgov_solver_test', 'memgov_advisor_test',
+               'bounded_cache_test', 'buffer_pool_test', 'workload_telemetry_test') |
         ForEach-Object { Join-Path $Out "$_.exe" }
     foreach ($exe in $tests + @(Join-Path $StudioOut 'studio_test.exe')) {
         $testArgs = @(if ($exe -like '*platform_test*') { $fixtures })

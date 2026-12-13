@@ -264,8 +264,10 @@ Eliminates `rustc`, `cargo`, `good_lp`, `libclang`, and `bindgen` completely.
   the studio already has. It reproduces CPython's float sums and `statistics.mean` exactly, gives the same
   verdict as `verify.py` on all 4 archives and rejects the same tampered files.
 - **2026-12-12, Phase 4.2.** Kay's Python OpenAI advisor for the studio became `memgov-studio
-  advisor-openai` (same contract, strict schema, key on curl's stdin). Its default model is `gpt-4o-mini`,
-  the same as `memgov-supervisor`; the archived campaigns used `gpt-6.1-terra` (set `OPENAI_MODEL` to repeat them).
+  advisor-openai` (same contract, strict schema, key on curl's stdin). On 2026-12-13 it became `advisor-api`
+  (the old name still works) and, with the supervisor, accepts any OpenAI-compatible endpoint (`--api
+  responses|chat`, `--base-url`, `--key-env`); the default stays OpenAI with `gpt-6.1-terra`, the model of the
+  archived campaigns.
 - **2026-12-12, Phase 4.2.** `tests/test_ai_modes.py` became `tests/memgov_ai_modes_test.c` (run by
   `build-host.ps1` and `make test`). The manual lab's launcher (which needed an external QEMU template) was
   replaced by `scripts/target/manual-lab.sh`, installed by `deploy.ps1` ([manual-demo.md](manual-demo.md)).
@@ -280,3 +282,20 @@ Eliminates `rustc`, `cargo`, `good_lp`, `libclang`, and `bindgen` completely.
   the current policy and the grid score exactly as in the Rust bench; the MILP plans are better
   (12 processes: 8,339.8 vs 23,743.5) because the C++ build reaches the 0.5% gap where the Rust build
   stopped at the 0.8 s limit ([bench.md](sessions/bench.md)).
+- **2026-12-13, merge of `origin/main`.** Kay had ported in parallel; the two ports were compared and
+  the better one kept each time. Kept from Kay: the C cache workload (`memory_workload.c`,
+  `bounded_cache.h`, `buffer_pool.h`, `telemetry.h`, `mt19937.h` and their C tests, replacing our C++
+  ones; target code stays C), the integration suite as one C program (`tests/memgov_integration_test.c`,
+  extended here with the 17 checks the PowerShell suite had added, so it is the full 65), the standalone
+  runtime `memgov-run` with its test, the C grid solver in the supervisor (`solver=1`) with its golden
+  test, fenced `MEMGOV_OP_SET_CAP`, `scripts/target.ps1` and `deploy.ps1 -Standalone`. Kay's C tests
+  were written against an older memgov: they expected journal format 3 and exact RLIMIT_DATA caps, and
+  now accept `MGSTATE 4` and the cap minus `data_gap`, as the PowerShell suite did. Not kept: Kay's
+  Python and Rust changes (both languages are gone here), the Studio benchmark view and the
+  `scripts/advisor`/`scripts/manual` runners that needed the retired Python harness, and `target.ps1`'s
+  `manual` backend for the same reason. The supervisor's and the studio's model advisor now take any
+  OpenAI-compatible endpoint (`ai.provider=api`, `ai.api=responses|chat`, `ai.base_url`, `ai.key_env`;
+  studio `advisor-api --api/--base-url/--key-env`), tested against mocked Responses and Chat
+  Completions servers. `image/flash.ps1`'s inline Python writer became `image/scripts/usb_writer.cpp`,
+  which also checks that every volume it dismounts lies on the disk it writes; it was tested by writing
+  the image to files only.

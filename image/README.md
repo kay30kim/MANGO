@@ -39,7 +39,7 @@ All of it is in [`scripts/configure.ps1`](scripts/configure.ps1):
 
 Requirements: Windows, the QNX SDP 8.0 in `%USERPROFILE%\qnx800`, the BSP package
 `com.qnx.qnx800.bsp.hw.x86_64` 0.5.0.00836 installed with QNX Software Center, QEMU for the virtual
-test, and Python 3 only for `flash.ps1` (its raw disk write and readback).
+test, and MinGW-w64 g++ for `flash.ps1` (it builds `scripts/usb_writer.cpp`, the raw disk write and readback).
 
 ```powershell
 image\build-image.ps1 -Build -Validate                  # extract the BSP, configure, compile, build and check the image

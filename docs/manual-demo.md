@@ -2,7 +2,7 @@
 
 Start and stop applications yourself from a QNX shell and watch the `memgov studio` graphs in the
 browser. `report.html` is not the live view. Everything below uses this repository only: a QNX 8.0
-target (the QEMU guest from `scripts\qemu-target.ps1`, or the laptop booted from the USB image), the
+target (the QEMU guest from `scripts\target.ps1`, or the laptop booted from the USB image), the
 programs installed by `scripts\deploy.ps1`, and `memgov-studio`.
 
 | Window | Role | What you control |
@@ -17,7 +17,7 @@ programs installed by `scripts\deploy.ps1`, and `memgov-studio`.
 For a QEMU guest (`start` prints its name and the `$env:MEMGOV_SSH_CONFIG` line to set):
 
 ```powershell
-scripts\qemu-target.ps1 start -Name lab
+scripts\target.ps1 start -Name lab
 $env:MEMGOV_SSH_CONFIG = '<dir>\ssh_config'      # as printed
 scripts\deploy.ps1 -HostAddress memgov-lab
 ```
@@ -51,13 +51,13 @@ never sent to the target or printed):
 
 ```powershell
 $studio = (Resolve-Path .build\studio\memgov-studio.exe).Path
-$ai = ConvertTo-Json -Compress @($studio, 'advisor-openai', '--out', 'sessions\manual-api')
+$ai = ConvertTo-Json -Compress @($studio, 'advisor-api', '--out', 'sessions\manual-api')
 .build\studio\memgov-studio.exe live --host <target> --no-optimizer --record manual --advisor-command $ai --advisor-deadline-ms 30000 --open
 ```
 
 The browser opens at `http://127.0.0.1:8765/`; if the port is taken, use the address Studio prints.
 For the QEMU guest, use `--host memgov-<name>` in a window where `$env:MEMGOV_SSH_CONFIG` is set as
-`qemu-target.ps1 start` printed: Studio, like the scripts, takes the port, key and pinned host key from it. Starting Studio or turning Planning on never makes a paid request.
+`target.ps1 start` printed: Studio, like the scripts, takes the port, key and pinned host key from it. Starting Studio or turning Planning on never makes a paid request.
 
 `--no-optimizer` starts with host Planning off. **memgov's QNX rules still apply**, so this state is
 not an unmanaged baseline.
@@ -138,7 +138,7 @@ after a scenario, restart memgov on `memgov-multi.conf` (step 1).
 window: memgov's lease expires and host control is released. Studio telemetry is saved in
 `sessions\<UTC>-manual\`, and the evidence for each API request in `sessions\manual-api\`. API calls
 and candidate validation are recorded separately from confirmed application. Copy target `/tmp` logs
-before stopping a QEMU guest (`scripts\qemu-target.ps1 stop -Name <name>`) if you need them.
+before stopping a QEMU guest (`scripts\target.ps1 stop -Name <name>`) if you need them.
 
 ## Manual-path check (2026-12-08, host date)
 

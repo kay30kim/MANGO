@@ -2,7 +2,6 @@
 qnx.local.json
 measurements/
 /sessions/
-host/memgov-studio/target/
 
 # QNX image recipe: the BSP and everything built from it stay local (QNX license)
 image/artifacts/

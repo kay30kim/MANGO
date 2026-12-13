@@ -9,7 +9,7 @@
 //
 // Built in: `memgov-studio advisor-ml` (adaptive forecaster, ml_advisor.cpp), `advisor-mock` (the
 // grid heuristic standing in for a model, can be told to hang, so the fallback path can be shown and
-// tested end to end) and `advisor-openai` (one OpenAI proposal per user request, openai_advisor.cpp).
+// tested end to end) and `advisor-api` (one model proposal per user request from any OpenAI-compatible endpoint, openai_advisor.cpp).
 #pragma once
 #include <chrono>
 #include <memory>

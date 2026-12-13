@@ -338,9 +338,9 @@ SciPy and JuMP).
   forecast MAE by 5.7% on archived VM runs and 9.0% on bare metal, verified via `forecast-bench`).
   `memgov-studio advisor-mock` answers with the grid search and is kept for deterministic drills. Any
   external program speaking this protocol plugs in via `--advisor "<command>"` or `--advisor-command <JSON argv>`
-  (user-triggered via **Ask AI once**); the OpenAI advisor, `memgov-studio advisor-openai`
+  (user-triggered via **Ask AI once**); the model advisor, `memgov-studio advisor-api`
   ([`openai_advisor.cpp`](../host/memgov-studio/src/openai_advisor.cpp), contract in
-  [advisor-contract.md](advisor/advisor-contract.md)), is one such program.
+  [advisor-contract.md](advisor/advisor-contract.md)), is one such program, for any OpenAI-compatible API.
 
 ### Scenario battery ([`scenario.cpp`](../host/memgov-studio/src/scenario.cpp), [`scenarios/battery.json`](../scenarios/battery.json))
 
@@ -354,7 +354,7 @@ battery is embedded in the executable and can be run from the UI or with `memgov
 
 A scenario can define its own modes as variants of a base mode (`baseline`, `rules`, `managed`), each
 with its memgov config, workload variables and whether the expectations judge it; `ram-contract` judges
-`plain`, `static` and `adaptive` with one service contract. `scripts/ram-sweep.ps1` runs it at several
+`plain`, `static` and `adaptive` with one service contract. `tools/experiments/ram-sweep.ps1` runs it at several
 guest RAM sizes (the VM is reconfigured and rebooted for each, and what QNX reports is recorded), and
 `memgov-studio capacity` finds the lowest size at which every run of each strategy met the contract,
 keeping infrastructure errors apart from policy failures
@@ -384,6 +384,6 @@ keeping infrastructure errors apart from policy failures
 | Studio | [`tests/studio_test.cpp`](../host/memgov-studio/tests/studio_test.cpp) (71 tests) | Simulation and grid search, MILP (quiet, leak, never worse than the grid, never caps critical or memgov-capped processes, objective vs simulation, 40 processes within the time limit), Adaptive ML Hedge forecaster + system drawdown, ladder (fail, probe, backoff), deadlines (hang, exception, error) and the hung-thread limit, advisor validation, scenario file and expectations, paired statistics, elastic services and the reclaim ledger, capacity analysis, bench, recorder exactness, the OpenAI request contract, `sdv-report` and `verify-evidence` on archived runs |
 | Integration on QNX | [`scripts/test-memgov.ps1`](../scripts/test-memgov.ps1) | 65 checks over SSH, including lease expiry, release and expired-lease takeover, crash recovery, memgov-guard, `io_unblock`, `resume-memgov`, budgets and `DCMD_MEMGOV_POLICY`, original limits, PID reuse, torn journal, admission with verified reclaim, learned-rule & agent target tests, `/dev/shmem` orphan detection (`DCMD_PROC_MAPINFO`), `memgov-identify`, `_NTO_CHF_FIXED_PRIORITY` and `procmgr_ability()` lockdown, memgov as uid 1000 governing a root process, and the static tiers kept when memgov-guard gives up |
 | Scenarios on the VM | [`scripts/run-battery.ps1`](../scripts/run-battery.ps1) | 10 scenarios, recorded, checked, re-judged offline with `verify`; `--repeat N` for paired rounds |
-| Minimum RAM | [`scripts/ram-sweep.ps1`](../scripts/ram-sweep.ps1) | `ram-contract` at several guest RAM sizes; `memgov-studio capacity` |
+| Minimum RAM | [`tools/experiments/ram-sweep.ps1`](../tools/experiments/ram-sweep.ps1) | `ram-contract` at several guest RAM sizes; `memgov-studio capacity` |
 
 What each test measures, how it could pass wrongly and what guards against it: [test-audit.md](test-audit.md).

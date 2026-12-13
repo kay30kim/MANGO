@@ -27,6 +27,9 @@ static Value strings(const std::vector<std::string> &v) {
 }
 static Value opt_str(const std::optional<std::string> &s) { return s ? Value(*s) : Value(); }
 
+// API keys never reach ssh: OPENAI_API_KEY and the variable an --advisor-command names with --key-env.
+static std::vector<std::string> secret_env = {"OPENAI_API_KEY"};
+
 // ---------------------------------------------------------------- arguments
 
 [[noreturn]] void usage() {
@@ -49,7 +52,7 @@ static Value opt_str(const std::optional<std::string> &s) { return s ? Value(*s)
                  "  memgov-studio capacity <sweep-dir>... [--scenario ram-contract] [--reference static] [--target adaptive] [--json]\n"
                  "  memgov-studio advisor-ml\n"
                  "  memgov-studio advisor-mock\n"
-                 "  memgov-studio advisor-openai [--model <name>] [--timeout-s <s>] [--out <dir>]\n";
+                 "  memgov-studio advisor-api [--api responses|chat] [--base-url <url>] [--model <name>] [--key-env <VAR>] [--timeout-s <s>] [--out <dir>]\n";
     std::exit(2);
 }
 
@@ -72,7 +75,7 @@ Args parse_args_from(const std::vector<std::string> &raw) {
     auto tp = sys::getenv_str("MEMGOV_TARGET_PROFILE");
     if (tp && !tp->empty()) a.target_profile = tp;
     a.raw = raw;
-    static const char *own_args[] = {"report", "verify", "capacity", "advisor-mock", "advisor-ml", "advisor-openai", "forecast-bench", "sdv-report", "verify-evidence"};
+    static const char *own_args[] = {"report", "verify", "capacity", "advisor-mock", "advisor-ml", "advisor-api", "advisor-openai", "forecast-bench", "sdv-report", "verify-evidence"};
     for (auto c : own_args)
         if (a.cmd == c) return a;  // these take several paths and flags; they read `raw`
     bool explicit_optimizer = false;
@@ -120,6 +123,8 @@ Args parse_args_from(const std::vector<std::string> &raw) {
             if (command.empty() || command[0].empty()) usage();
             for (auto &s : command)
                 if (s.find('\0') != std::string::npos) usage();
+            for (size_t i = 0; i + 1 < command.size(); i++)
+                if (command[i] == "--key-env" && !command[i + 1].empty()) secret_env.push_back(command[i + 1]);
             a.advisor_command = command;
         } else if (k == "--advisor-deadline-ms") a.advisor_deadline_ms = parse_or_usage<uint64_t>(val());
         else if (k == "--solver-deadline-ms") a.solver_deadline_ms = parse_or_usage<uint64_t>(val());
@@ -283,7 +288,7 @@ static sys::SpawnOptions ssh_options(sys::Stdio in) {
     o.in = in;
     o.out = sys::Stdio::Piped;
     o.err = sys::Stdio::Piped;
-    o.env_remove = {"OPENAI_API_KEY"};
+    o.env_remove = secret_env;
     return o;
 }
 
@@ -1160,7 +1165,7 @@ int run_studio(const std::vector<std::string> &raw) {
     if (cmd == "plms") return plms(*a);
     if (cmd == "advisor-ml") return run_ml();
     if (cmd == "advisor-mock") return run_mock();
-    if (cmd == "advisor-openai") return openai::command(a->raw);
+    if (cmd == "advisor-api" || cmd == "advisor-openai") return openai::command(a->raw);
     if (cmd == "forecast-bench") return forecast_bench(paths_after_command(*a), as_json) ? 0 : 1;
     if (cmd == "capacity") return capacity::command(a->raw);
     if (cmd == "sdv-report") return sdv::command(a->raw);

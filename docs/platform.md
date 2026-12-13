@@ -60,7 +60,7 @@ flowchart LR
 | memgov-agent | target | C (QNX) | evidence probes, incident detection and investigation, rule-outcome measurement, knowledge base, protocol endpoint, `--link` bridge | new |
 | memgov-supervisor | target or PC | portable C11 (qcc / MinGW) | lease client (primary, standby, observer), forecaster, planner, miner, verification pipeline, AI gate and providers, supervisor knowledge | new |
 | memgov-learn-report | PC | portable C11 | exact metrics of an experiment run | new |
-| memgov-studio | PC | C++17 | HiGHS MILP planning, offline Adaptive ML (`advisor-ml`), OpenAI advisor (`advisor-openai`), `sdv-report`, `verify-evidence`, battery, live UI | integrated |
+| memgov-studio | PC | C++17 | HiGHS MILP planning, offline Adaptive ML (`advisor-ml`), model advisor for any OpenAI-compatible API (`advisor-api`), `sdv-report`, `verify-evidence`, battery, live UI | integrated |
 
 No new language, framework or service was introduced. The C parts share three headers:
 
@@ -249,10 +249,14 @@ to move. That is what learned rules are for.
 * **What it cannot do.** The model has no shell, no direct access to the target and no
   executable code. It cannot activate anything, and it never sees the lease token.
 * **Providers.**
-  * `openai`: the Responses API the studio's advisor also uses (`memgov-studio advisor-openai`): same
-    endpoint, the same default model and strict JSON schema, store=false. It is called through the `curl`
-    program; the key is passed on curl's stdin, so it is never in a command line, a file or a log,
-    and failure bodies are never printed.
+  * `api` (or `openai`): any OpenAI-compatible endpoint, as in the studio's advisor (`memgov-studio
+    advisor-api`). `ai.api=responses` is OpenAI's Responses API (strict JSON schema, store=false, the
+    default); `ai.api=chat` is Chat Completions with a strict `response_format` schema, served by OpenAI,
+    Gemini, Mistral, Groq, OpenRouter and local servers (Ollama, vLLM, LM Studio, llama.cpp).
+    `ai.base_url` is https, or plain http only to this machine; `ai.key_env` names the variable that
+    holds the key (empty for a keyless local server); `ai.model` defaults to `gpt-6.1-terra` on OpenAI's
+    endpoint and is required elsewhere. It is called through the `curl` program; the key is passed on
+    curl's stdin, so it is never in a command line, a file or a log, and failure bodies are never printed.
   * `command`: any local program that reads the request JSON on stdin and prints the answer.
   * `replay`: recorded answers for tests, always labelled `replay` and never reported as AI output.
   * `none`.

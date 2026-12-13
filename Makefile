@@ -2,31 +2,29 @@
 #
 # The QNX programs need the QNX SDP 8.0 environment in the shell:  source ~/qnx800/qnxsdp-env.sh
 # Targets:
-#   make qnx [ARCH=x86_64|aarch64le]   memgov, memgov-guard, memgovctl, agent, supervisor, workloads, target tests
+#   make qnx [ARCH=x86_64|aarch64le]   memgov, memgov-guard, memgovctl, memgov-run, agent, supervisor, workloads, target tests
 #                                      -> .build/qnx (x86_64) or .build/qnx-aarch64le
-#   make host                          portable host programs and unit tests (needs gcc; g++ for the C++ tests)
+#   make host                          portable host programs and unit tests (needs gcc)
 #   make studio                        memgov-studio (C++17, cmake; HiGHS is fetched on the first build) -> .build/studio
-#   make test                          host C/C++ tests and the studio tests
+#   make test                          host C tests and the studio tests
 #   make clean
 #
 # The flags are the same as scripts/build-qnx.ps1 (warnings are errors).
 
 ARCH            ?= x86_64
 QCC             ?= qcc
-QXX             ?= q++
 CC              ?= gcc
-CXX             ?= g++
 
 QOUT  := .build/qnx$(if $(filter-out x86_64,$(ARCH)),-$(ARCH),)
 HOUT  := .build/host
 CFLAGS_COMMON := -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-format-truncation
 QFLAGS := -Vgcc_nto$(ARCH) $(CFLAGS_COMMON)
-QCXXFLAGS := -Vgcc_nto$(ARCH) -std=c++14 -O2 -Wall -Wextra -Werror -Wno-format-truncation
 
 # static programs; memgov-agent (libsocket) and memgov-identify (libpci) are linked dynamically
 QNX_STATIC := \
   memgov:src/memgov/memgov.c \
   memgovctl:src/memgov/memgovctl.c \
+  memgov-run:src/runtime/memgov_run.c \
   memgov-guard:src/memgov/memgov_guard.c \
   memload:src/demo/memload.c \
   ota-verify:src/demo/ota_verify.c \
@@ -35,7 +33,10 @@ QNX_STATIC := \
   tile-service:src/demo/tile_service.c \
   mem-hog:src/demo/mem_hog.c \
   memgov_rules_test:tests/memgov_rules_test.c \
-  memgov_policy_test:tests/memgov_policy_test.c
+  memgov_policy_test:tests/memgov_policy_test.c \
+  memgov_integration_test:tests/memgov_integration_test.c \
+  memgov-run-test:tests/memgov_run_test.c \
+  memory_workload:src/workloads/memory_workload.c
 
 .PHONY: qnx host studio test clean help
 
@@ -51,7 +52,7 @@ qnx:
 	$(QCC) $(QFLAGS) src/agent/memgov_agent.c -o $(QOUT)/memgov-agent -lsocket
 	$(QCC) $(QFLAGS) -static src/supervisor/memgov_supervisor.c -o $(QOUT)/memgov-supervisor -lm
 	$(QCC) $(QFLAGS) -static tests/memgov_agent_test.c -o $(QOUT)/memgov_agent_test -lm
-	$(QXX) $(QCXXFLAGS) -static src/workloads/memory_workload.cpp -o $(QOUT)/memory_workload
+	$(QCC) $(QFLAGS) -static tests/memgov_advisor_test.c -o $(QOUT)/memgov-advisor-test -lm
 	$(QCC) $(QFLAGS) -static src/sdv/surround_view.c -o $(QOUT)/surround-view -lm
 	$(QCC) $(QFLAGS) -static src/sdv/nav_maps.c -o $(QOUT)/nav-maps
 	$(QCC) $(QFLAGS) -static src/sdv/assistant.c -o $(QOUT)/assistant
@@ -69,8 +70,9 @@ host:
 	$(CC) $(CFLAGS_COMMON) tests/memgov_agent_test.c -o $(HOUT)/memgov_agent_test -lm
 	$(CC) $(CFLAGS_COMMON) tests/memgov_platform_test.c -o $(HOUT)/memgov_platform_test
 	$(CC) $(CFLAGS_COMMON) tests/memgov_ai_modes_test.c -o $(HOUT)/memgov_ai_modes_test
-	@if command -v $(CXX) >/dev/null; then set -e; for t in bounded_cache buffer_pool workload_telemetry; do \
-	  $(CXX) -std=c++17 -Wall -Wextra -Werror tests/$$t.cpp -o $(HOUT)/cpp_$$t; done; fi
+	$(CC) $(CFLAGS_COMMON) tests/memgov_solver_test.c -o $(HOUT)/memgov_solver_test -lm
+	$(CC) $(CFLAGS_COMMON) tests/memgov_advisor_test.c -o $(HOUT)/memgov_advisor_test -lpthread -lm
+	@set -e; for t in bounded_cache buffer_pool workload_telemetry; do $(CC) $(CFLAGS_COMMON) tests/$$t.c -o $(HOUT)/$${t}_test; done
 
 studio:
 	cmake -S host/memgov-studio -B .build/studio -DCMAKE_BUILD_TYPE=Release
@@ -83,7 +85,9 @@ test: host studio
 	$(HOUT)/memgov_platform_test tests/fixtures/platform
 	@mkdir -p $(HOUT)/ai-modes
 	$(HOUT)/memgov_ai_modes_test $(HOUT)/memgov-supervisor tests/fixtures/ai-replay.ndjson $(HOUT)/ai-modes
-	@if [ -x $(HOUT)/cpp_bounded_cache ]; then $(HOUT)/cpp_bounded_cache && $(HOUT)/cpp_buffer_pool && $(HOUT)/cpp_workload_telemetry >/dev/null; fi
+	$(HOUT)/memgov_solver_test
+	$(HOUT)/memgov_advisor_test
+	$(HOUT)/bounded_cache_test && $(HOUT)/buffer_pool_test && $(HOUT)/workload_telemetry_test
 	.build/studio/studio_test
 
 clean:

@@ -33,7 +33,7 @@ try {
         & ./scripts/configure.ps1
     }
     if ($Build -or $All) {
-        Checked { cmd /d /c 'call "%QNX_SDP_DIR%\qnxsdp-env.bat" >nul && q++ -Vgcc_ntox86_64 -Wall -Wextra tests/smoke_test.cpp -o artifacts/smoke_test && make -C bsp install' }
+        Checked { cmd /d /c 'call "%QNX_SDP_DIR%\qnxsdp-env.bat" >nul && qcc -Vgcc_ntox86_64 -std=gnu11 -O2 -Wall -Wextra tests/smoke_test.c -o artifacts/smoke_test && make -C bsp install' }
         Checked { cmd /d /c scripts\image.cmd }
     }
     if ($Validate -or $All -or $Flash) { Checked { & ./scripts/audit_elf.ps1 }; & ./scripts/validate_image.ps1 }

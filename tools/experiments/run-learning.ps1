@@ -1,11 +1,11 @@
 # Learned-rules and distributed-control experiments on a QNX target (bare metal or VM).
-#   scripts\run-learning.ps1 -Mode <mode> [-HostAddress qnx-amd.local] [-Iterations 8] [-Kb <name>] [-CutAfter 4]
+#   tools\experiments\run-learning.ps1 -Mode <mode> [-HostAddress qnx-amd.local] [-Iterations 8] [-Kb <name>] [-CutAfter 4]
 # Modes (docs/experiments.md):
 #   plain   memgov alone, no learned rules (the baseline)
 #   rules   memgov alone with the learned ruleset of an earlier run (-Kb): autonomous, offline
 #   A       memgov + memgov-agent + memgov-supervisor, all on the target, no network, no AI
 #   C       memgov + memgov-agent on the target, memgov-supervisor on this PC over SSH, no AI
-#   B       like C with ai.provider=openai (needs OPENAI_API_KEY in this PC's environment)
+#   B       like C with ai.provider=api (OpenAI by default: needs OPENAI_API_KEY in this PC's environment)
 #   D       like C, but after -CutAfter iterations the PC side is killed: the target goes on alone
 #   E, F    link failures without a workload, -Repeat times: E kills the target-side link process,
 #           F stops it (SIGSTOP, a stalled link); measures how fast memgov falls back
@@ -27,7 +27,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Root = Split-Path $PSScriptRoot -Parent
+$Root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $Dir = '/data/home/root/memgov'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $run = "learn-$stamp-$Mode"
@@ -40,7 +40,7 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $Supervisor = Join-Path $Root '.build\host\memgov-supervisor.exe'
 $Report = Join-Path $Root '.build\host\memgov-learn-report.exe'
 $SshOpts = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5')
-# a QEMU guest started by scripts\qemu-target.ps1 is reached through its own ssh config
+# a QEMU guest started by scripts\target.ps1 is reached through its own ssh config
 $SshF = ''
 if ($env:MEMGOV_SSH_CONFIG) {
     $SshOpts = @('-F', $env:MEMGOV_SSH_CONFIG) + $SshOpts

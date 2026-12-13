@@ -12,22 +12,27 @@
 # Nothing outside that directory is written, and only processes recorded in target.json are stopped.
 #
 # As a command:
-#   scripts\qemu-target.ps1 start  [-Name n] [-MemoryMiB 2048] [-Cpus 2] [-Port 0] [-IdentityFile key] [-ImageRepo dir]
-#   scripts\qemu-target.ps1 stop   -Name n [-RemoveDisk]
-#   scripts\qemu-target.ps1 status
+#   scripts\target.ps1 start  [-Name n] [-MemoryMiB 2048] [-Cpus 2] [-Port 0] [-IdentityFile key] [-ImageRepo dir]
+#   scripts\target.ps1 stop   -Name n [-RemoveDisk]
+#   scripts\target.ps1 status
+#   scripts\target.ps1 connect|shell|studio -Name n             (a guest started here)
+#   scripts\target.ps1 connect|shell|studio -HostAddress host   (any QNX target reached over SSH)
 # "start" prints the commands to reach the guest, for example:
 #   $env:MEMGOV_SSH_CONFIG = '<dir>\ssh_config'; scripts\test-memgov.ps1 -HostAddress memgov-<name> -NoBuild
 # Dot-sourced, it provides Start-QemuTarget, Wait-QemuTarget, Restart-QemuTarget, Stop-QemuTarget,
 # Invoke-QemuTarget and Use-QemuTarget (sets MEMGOV_SSH_CONFIG and MEMGOV_TARGET for the other scripts).
 param(
-    [Parameter(Position = 0)][ValidateSet('start', 'stop', 'status', '')][string]$Action = '',
+    [Parameter(Position = 0)][ValidateSet('start', 'stop', 'status', 'connect', 'shell', 'studio', '')][string]$Action = '',
     [string]$Name = '',
     [ValidateRange(256, 65536)][int]$MemoryMiB = 2048,
     [ValidateRange(1, 16)][int]$Cpus = 2,
     [ValidateRange(0, 65535)][int]$Port = 0,
     [string]$IdentityFile = '',
     [string]$ImageRepo = '',
-    [switch]$RemoveDisk
+    [switch]$RemoveDisk,
+    [ValidateSet('image','ssh')][string]$Backend = 'image',
+    [string]$HostAddress, [string]$SshConfig, [string]$User = 'root',
+    [switch]$NoBrowser, [switch]$Observe
 )
 
 $script:QemuRoot = Split-Path $PSScriptRoot -Parent
@@ -60,7 +65,7 @@ function Get-ImageDigest([string]$image) {
 
 function Write-QemuSshConfig($t) {
     $fwd = { param($p) ($p -replace '\\', '/') }
-    $lines = @("# written by scripts\qemu-target.ps1 for the QEMU guest $($t.name); used with ssh -F",
+    $lines = @("# written by scripts\target.ps1 for the QEMU guest $($t.name); used with ssh -F",
         "Host $($t.alias)",
         '  HostName 127.0.0.1',
         "  Port $($t.port)",
@@ -222,6 +227,40 @@ function Use-QemuTarget($t) {
 
 if ($MyInvocation.InvocationName -ne '.') {
     $ErrorActionPreference = 'Stop'
+    if ($HostAddress) { $Backend = 'ssh' }
+    if ($Backend -eq 'ssh' -or $Action -in 'connect','shell','studio') {
+        if ($Action -notin 'connect','shell','studio','status') { throw 'An existing QNX target supports connect, status, shell and studio; boot it separately.' }
+        if ($Backend -eq 'image') {
+            if (!$Name) { throw 'Select an image target with -Name, or use -HostAddress for an existing QNX machine.' }
+            Use-QemuTarget (Get-QemuTarget $Name)
+        } elseif ($SshConfig) { $env:MEMGOV_SSH_CONFIG = (Resolve-Path -LiteralPath $SshConfig).Path }
+        else { Remove-Item Env:MEMGOV_SSH_CONFIG -ErrorAction SilentlyContinue }
+        . (Join-Path $PSScriptRoot 'vm-common.ps1')
+        $address = Resolve-VmAddress -Root $script:QemuRoot -HostAddress $HostAddress
+        if ($address.StartsWith('-') -or $address -notmatch '^[A-Za-z0-9_.:\[\]-]+$' -or $User -notmatch '^[A-Za-z0-9_-]+$') { throw 'Invalid SSH host or user.' }
+        $connection = @($script:Ssh) + @('-o','StrictHostKeyChecking=yes')
+        if ($Port) { $connection += @('-p', "$Port") }
+        if ($IdentityFile) { $connection += @('-i', (Resolve-Path -LiteralPath $IdentityFile).Path) }
+        if ($Action -eq 'studio') {
+            $studio = Join-Path $script:QemuRoot '.build\studio\memgov-studio.exe'
+            if (!(Test-Path -LiteralPath $studio)) { throw 'Build the studio first: scripts\build-host.ps1' }
+            $studioOptions = @('live','--host',$address,'--user',$User)
+            if ($Port) { $studioOptions += @('--port', "$Port") }
+            if ($IdentityFile) { $studioOptions += @('--identity', (Resolve-Path -LiteralPath $IdentityFile).Path) }
+            if ($Observe) { $studioOptions += '--no-optimizer' }
+            if (!$NoBrowser) { $studioOptions += '--open' }
+            & $studio @studioOptions
+        } elseif ($Action -eq 'shell') { & ssh @connection "$User@$address" }
+        else {
+            & ssh @connection "$User@$address" 'uname -a'
+            if ($LASTEXITCODE -eq 0) {
+                $env:MEMGOV_TARGET = $address
+                Write-Host "Selected QNX target: $address (MEMGOV_TARGET)."
+            }
+        }
+        if ($LASTEXITCODE -ne 0) { throw "Target command failed with exit code $LASTEXITCODE." }
+        return
+    }
     switch ($Action) {
         'start' {
             $t = Start-QemuTarget -Name $Name -MemoryMiB $MemoryMiB -Cpus $Cpus -Port $Port -IdentityFile $IdentityFile -ImageRepo $ImageRepo
@@ -232,7 +271,7 @@ if ($MyInvocation.InvocationName -ne '.') {
             Write-Host "  `$env:MEMGOV_SSH_CONFIG = '$($t.ssh_config)'"
             Write-Host "  ssh -F `$env:MEMGOV_SSH_CONFIG root@$($t.alias)"
             Write-Host "  scripts\deploy.ps1 -HostAddress $($t.alias)"
-            Write-Host "Stop it: scripts\qemu-target.ps1 stop -Name $($t.name) [-RemoveDisk]"
+            Write-Host "Stop it: scripts\target.ps1 stop -Name $($t.name) [-RemoveDisk]"
         }
         'stop' {
             if (-not $Name) { throw 'stop needs -Name' }
@@ -251,6 +290,6 @@ if ($MyInvocation.InvocationName -ne '.') {
                 }
             }
         }
-        default { Write-Host 'usage: scripts\qemu-target.ps1 start|stop|status [-Name n] [-MemoryMiB 2048] [-Cpus 2] [-Port 0] [-IdentityFile key] [-ImageRepo dir] [-RemoveDisk]' }
+        default { Write-Host 'usage: scripts\target.ps1 start|stop|status|connect|shell|studio [-HostAddress host] [-Name n] [-MemoryMiB 2048] [-Cpus 2] [-Port 0] [-IdentityFile key] [-ImageRepo dir] [-RemoveDisk]' }
     }
 }

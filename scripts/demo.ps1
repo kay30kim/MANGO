@@ -11,7 +11,7 @@
 # of its log):
 #    1 preflight      tools and the image are present
 #    2 build          QNX programs (qcc), host programs and memgov-studio (MinGW-w64 + CMake, scripts\build-host.ps1)
-#    3 qemu           a fresh QEMU guest on a private copy of the image (scripts\qemu-target.ps1)
+#    3 qemu           a fresh QEMU guest on a private copy of the image (scripts\target.ps1)
 #    4 ssh            the console prints the guest's SSH host key; ssh accepts only that key and logs in as root
 #    5 qnx            the guest runs QNX 8.0.0
 #    6 deploy         memgov, the workloads and the tests are installed in the guest
@@ -58,8 +58,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
-# qemu-target.ps1 has its own parameters: dot-source it with the same values, so ours are kept
-. (Join-Path $PSScriptRoot 'qemu-target.ps1') -MemoryMiB $MemoryMiB -Cpus $Cpus -IdentityFile $IdentityFile -ImageRepo $ImageRepo
+# target.ps1 has its own parameters: dot-source it with the same values, so ours are kept
+. (Join-Path $PSScriptRoot 'target.ps1') -MemoryMiB $MemoryMiB -Cpus $Cpus -IdentityFile $IdentityFile -ImageRepo $ImageRepo
 if (-not $HostAddress) { Remove-Item Env:MEMGOV_SSH_CONFIG -ErrorAction SilentlyContinue }
 . (Join-Path $PSScriptRoot 'vm-common.ps1')
 $Studio = Join-Path $Root '.build\studio\memgov-studio.exe'
@@ -299,7 +299,7 @@ try {
             if ($r.out -notmatch 'MEMGOV_RULES_TEST_PASS' -or $r.out -notmatch 'MEMGOV_AGENT_TEST_PASS') { Fail "unit tests on the target failed: $($r.out)" }
             $counts.target_unit = 'rules + agent suites pass on QNX'
             if ((Run-Script $log 'build-host.ps1' @()) -ne 0) { Fail 'host unit tests failed (build-host.ps1)' }
-            $counts.host_unit = 'policy, rules, agent, platform and C++ workload suites pass on this PC'
+            $counts.host_unit = 'policy, rules, agent, platform, AI-mode and workload suites pass on this PC'
             $counts.studio = (Get-Content $log | Select-String '^studio_test : (\d+ passed, \d+ failed)' | Select-Object -Last 1).Matches[0].Groups[1].Value
             $code = Run-Script $log 'test-memgov.ps1' @('-HostAddress', $script:TargetHost, '-NoBuild')
             $summary = Get-Content $log | Select-String '^\s*(\d+) passed, (\d+) failed' | Select-Object -Last 1
@@ -423,7 +423,7 @@ try {
     Write-Host "`nFAILED: $failure" -ForegroundColor Red
 } finally {
     if ($script:Target) {
-        if ($KeepTarget) { Write-Host "guest left running: scripts\qemu-target.ps1 stop -Name $($script:Target.name) -RemoveDisk" }
+        if ($KeepTarget) { Write-Host "guest left running: scripts\target.ps1 stop -Name $($script:Target.name) -RemoveDisk" }
         else {
             $remove = ($exitCode -eq 0)
             Stop-QemuTarget $script:Target -Graceful -RemoveDisk:$remove
@@ -435,7 +435,16 @@ try {
     $script:Facts.minutes = [math]::Round(((Get-Date) - $T0).TotalMinutes, 1)
     $result = [ordered]@{ result = $(if ($exitCode -eq 0) { 'pass' } else { 'fail' }); failure = $failure; checks = $script:Checks; facts = $script:Facts }
     $result | ConvertTo-Json -Depth 12 | Set-Content -Encoding UTF8 (Join-Path $RunDir 'demo-report.json')
-    & (Join-Path $PSScriptRoot 'demo-report.ps1') -RunDir $RunDir
+    # demo-report.md: the checks as a table, the facts, and the cockpit A/B report when there is one
+    $md = @("# memgov demo: $($result.result.ToUpper())", '')
+    if ($failure) { $md += @("**Failure:** $failure", '') }
+    $md += @('| Step | Check | Result | Detail | Log |', '|---|---|---|---|---|')
+    foreach ($c in $script:Checks) { $md += "| $($c.step) | $($c.name) | $($c.status) | $(($c.detail -replace '\|', '/')) | $(if ($c.log) { Split-Path $c.log -Leaf }) |" }
+    $md += @('', '## Facts', '', '```json', ($script:Facts | ConvertTo-Json -Depth 12), '```', '',
+        'Timing figures (late frames, latencies) from a QEMU TCG guest are emulator timing, not hardware timing.')
+    $cock = Join-Path $RunDir 'cockpit-report.md'
+    if (Test-Path $cock) { $md += @('', '## Cockpit A/B (memgov-studio report)', '', (Get-Content -Raw -Encoding UTF8 $cock)) }
+    $md -join "`n" | Set-Content -Encoding UTF8 (Join-Path $RunDir 'demo-report.md')
     Write-Host "`nReport: $(Join-Path $RunDir 'demo-report.md')" -ForegroundColor Cyan
 }
 exit $exitCode

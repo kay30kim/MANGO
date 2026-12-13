@@ -1,6 +1,6 @@
 #!/bin/sh
 # Recurring-incident scenario for the learned-rules experiments (run as qnxuser on the target by
-# scripts\run-learning.ps1; config/memgov-learned.conf classifies the programs).
+# tools\experiments\run-learning.ps1; config/memgov-learned.conf classifies the programs).
 #
 #   burst-scenario.sh <iterations> <filler_mib> <donor_tiles> <burst_mib> [gap_s] [first_iteration]
 #

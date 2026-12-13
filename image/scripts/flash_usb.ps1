@@ -31,69 +31,18 @@ $volumes = @(foreach ($part in @(Get-Partition -DiskNumber $DiskNumber -ErrorAct
     if (!$paths.Count -and $part.DriveLetter) { throw 'Mounted partition has no identifiable volume path' }
     foreach ($v in $paths) { $v.TrimEnd('\') }
 })
-@'
-"""Windows DASD writer. Called only after flash_usb.ps1 checks and confirms identity."""
-import ctypes as c
-from ctypes import wintypes as w
-import hashlib, sys
-from contextlib import ExitStack
-from pathlib import Path
-
-def main():
-    image, checksum, path, number, *volumes = sys.argv[1:]
-    k = c.WinDLL("kernel32", use_last_error=True)
-    create = k.CreateFileW
-    create.argtypes = [w.LPCWSTR,w.DWORD,w.DWORD,w.LPVOID,w.DWORD,w.DWORD,w.HANDLE]
-    create.restype = w.HANDLE
-    def check(ok):
-        if not ok: raise c.WinError(c.get_last_error())
-    def handle(name):
-        h = create(name, 0xc0000000, 3, None, 3, 0x80000000, None)
-        check(h != c.c_void_p(-1).value)
-        stack.callback(k.CloseHandle,w.HANDLE(h))
-        return w.HANDLE(h)
-    def ioctl(h, code, out=None):
-        n=w.DWORD()
-        check(k.DeviceIoControl(h,code,None,0,out,c.sizeof(out) if out is not None else 0,c.byref(n),None))
-    with ExitStack() as stack, Path(image).open("rb") as src:
-        if hashlib.file_digest(src,"sha256").hexdigest().lower()!=checksum.lower(): raise ValueError("Image changed")
-        src.seek(0)
-        disk=handle(path)
-        for volume in volumes:
-            vol=handle(volume)
-            ioctl(vol,0x90018)
-            ioctl(vol,0x90020)
-        # Query the bus and removable-media bit on the same open handle used for writing.
-        query=(w.DWORD*3)(0,0,0)
-        descriptor=c.create_string_buffer(4096)
-        returned=w.DWORD()
-        check(k.DeviceIoControl(disk,0x2d1400,c.byref(query),c.sizeof(query),descriptor,len(descriptor),c.byref(returned),None))
-        if returned.value<32 or descriptor.raw[10]!=1 or int.from_bytes(descriptor.raw[28:32],"little")!=7:
-            raise ValueError("Open device is not removable USB storage")
-        ident=(w.DWORD*3)()
-        ioctl(disk,0x2d1080,ident)
-        if ident[0]!=7 or ident[1]!=int(number): raise ValueError("Disk identity mismatch")
-        n=w.DWORD()
-        size=0
-        while block:=src.read(1024*1024):
-            check(k.WriteFile(disk,block,len(block),c.byref(n),None))
-            if n.value!=len(block): raise IOError("Short write")
-            size+=n.value
-        check(k.FlushFileBuffers(disk))
-        check(k.SetFilePointerEx(disk,c.c_longlong(0),None,0))
-        digest=hashlib.sha256()
-        buf=c.create_string_buffer(1024*1024)
-        while size:
-            want=min(size,len(buf))
-            check(k.ReadFile(disk,buf,want,c.byref(n),None))
-            if n.value!=want: raise IOError("Short read")
-            digest.update(buf.raw[:want])
-            size-=want
-        if digest.hexdigest().lower()!=checksum.lower(): raise IOError("USB readback checksum mismatch")
-        print("Verified USB readback",digest.hexdigest())
-if __name__=="__main__": main()
-
-'@ | python - $image $record.sha256 $path $DiskNumber @volumes
+# The writer (usb_writer.cpp, built here with MinGW-w64 g++) re-checks on the handle it writes that the
+# device is removable USB storage with this disk number, that every volume lies on it, then locks and
+# dismounts them, writes, flushes, reads the image back and compares the SHA-256.
+$source = Join-Path $PSScriptRoot 'usb_writer.cpp'
+$writer = Join-Path $PSScriptRoot '..\artifacts\usb-writer.exe'
+if (!(Test-Path $writer) -or (Get-Item $writer).LastWriteTime -lt (Get-Item $source).LastWriteTime) {
+    $choco = 'C:\ProgramData\mingw64\mingw64\bin'
+    if (!(Get-Command g++ -ErrorAction SilentlyContinue) -and (Test-Path "$choco\g++.exe")) { $env:Path = "$choco;$env:Path" }
+    & g++ -std=c++17 -O2 -Wall -Wextra -Werror -municode -static $source -o $writer -lbcrypt
+    if ($LASTEXITCODE) { throw 'Cannot build the USB writer (needs MinGW-w64 g++).' }
+}
+& $writer $image $record.sha256 $path $DiskNumber @volumes | Out-Host
 if ($LASTEXITCODE) { throw 'USB write or readback failed. Do not boot this medium.' }
 
 

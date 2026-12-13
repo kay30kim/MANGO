@@ -6,6 +6,7 @@
 #include <functional>
 #include <iostream>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <thread>
 
@@ -434,6 +435,127 @@ TEST(openai_contract_accepts_the_studio_observation_and_rejects_unsafe_plans) {
                                  m["solver_plan"]["caps"] = J(R"([{"pid":202,"cap":8388608}])"); }));  // memgov's cap
     CHECK(!broken([](Value &m) { m["weights"]["extra"] = Value(1); }));
     CHECK(!broken([](Value &m) { m["models"].as_array_mut()->at(1)["pid"] = Value(101); }));  // duplicate PID
+}
+
+// One HTTP exchange on a local socket: the advisor's real curl request in, a canned API reply out.
+struct FakeApi {
+    std::string request_line, headers, body;
+};
+static void serve_once(sys::Listener &listener, FakeApi &seen, const std::function<std::string(const Value &)> &reply) {
+    auto s = listener.accept();
+    if (!s) return;
+    s->set_timeouts(10, 10);
+    std::string data;
+    char buf[8192];
+    size_t head_end = std::string::npos, length = 0;
+    bool continued = false;
+    for (;;) {
+        if (head_end == std::string::npos && (head_end = data.find("\r\n\r\n")) != std::string::npos) {
+            seen.headers = data.substr(0, head_end);
+            std::string lower = seen.headers;
+            for (auto &c : lower) c = (char)tolower((unsigned char)c);
+            size_t at = lower.find("content-length:");
+            if (at != std::string::npos) length = std::stoul(lower.substr(at + 15));
+            if (lower.find("expect: 100-continue") != std::string::npos && !continued) {
+                s->write_all("HTTP/1.1 100 Continue\r\n\r\n");
+                continued = true;
+            }
+        }
+        if (head_end != std::string::npos && data.size() >= head_end + 4 + length) break;
+        long n = s->read(buf, sizeof buf);
+        if (n <= 0) return;
+        data.append(buf, (size_t)n);
+    }
+    seen.request_line = data.substr(0, data.find("\r\n"));
+    seen.body = data.substr(head_end + 4, length);
+    auto body = Value::parse(seen.body);
+    std::string answer = reply(body ? *body : Value());
+    s->write_all("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + std::to_string(answer.size()) +
+                 "\r\nConnection: close\r\n\r\n" + answer);
+}
+
+// The candidate a well-behaved model returns: the solver plan, with the request's id and digest.
+static Value keep_solver_plan(const Value &request) {
+    return obj({{"schema_version", 1}, {"type", "advisor_candidate"}, {"request_id", request["request_id"]},
+                {"snapshot_sha256", request["snapshot_sha256"]}, {"plan", request["solver_plan"]}, {"explanation", "Keep the solver plan."}});
+}
+
+TEST(api_advisor_speaks_chat_completions_and_responses_to_any_endpoint) {
+    std::string error;
+    auto listener = sys::Listener::bind("127.0.0.1:18731", &error);
+    CHECK_MSG(listener != nullptr, error);
+    if (!listener) return;
+    std::string base = "http://" + listener->local_addr() + "/v1";
+    std::string line = studio_request().dump() + "\n";
+
+    // Chat Completions to a keyless local server (Ollama, vLLM, LM Studio...)
+    FakeApi chat;
+    std::thread server([&] {
+        serve_once(*listener, chat, [](const Value &body) {
+            auto request = Value::parse(body["messages"].items().at(1)["content"].str_or(""));
+            Value content = request ? keep_solver_plan(*request) : Value();
+            return obj({{"id", "chatcmpl-fixture"}, {"model", body["model"]},
+                        {"choices", arr({obj({{"index", 0}, {"finish_reason", "stop"},
+                                              {"message", obj({{"role", "assistant"}, {"refusal", Value()}, {"content", content.dump()}})}})})},
+                        {"usage", obj({{"prompt_tokens", 10}, {"completion_tokens", 5}, {"total_tokens", 15}})}}).dump();
+        });
+    });
+    std::istringstream in(line);
+    std::ostringstream out;
+    int code = openai::run({"studio", "advisor-api", "--api", "chat", "--base-url", base, "--model", "local-model", "--key-env", ""}, in, out);
+    server.join();
+    auto result = Value::parse(out.str());
+    CHECK(code == 0);
+    CHECK_MSG(result && (*result)["type"] == "plan", out.str());
+    CHECK(starts_with(chat.request_line, "POST /v1/chat/completions "));
+    CHECK(chat.headers.find("Authorization") == std::string::npos);  // --key-env '': no key is sent
+    auto sent = Value::parse(chat.body);
+    CHECK(sent && (*sent)["model"] == "local-model" && (*sent)["response_format"]["type"] == "json_schema");
+    CHECK(result && (*result)["api"]["provider"] == listener->local_addr() && (*result)["api"]["usage"]["total_tokens"].u64_or(0) == 15);
+
+    // The Responses API with a key taken from the variable named by --key-env
+#ifdef _WIN32
+    _putenv_s("MEMGOV_TEST_AI_KEY", "fixture-key");
+#else
+    setenv("MEMGOV_TEST_AI_KEY", "fixture-key", 1);
+#endif
+    FakeApi responses;
+    std::thread server2([&] {
+        serve_once(*listener, responses, [](const Value &body) {
+            auto request = Value::parse(body["input"].str_or(""));
+            Value content = request ? keep_solver_plan(*request) : Value();
+            return obj({{"id", "resp-fixture"}, {"status", "completed"}, {"model", body["model"]},
+                        {"output", arr({obj({{"type", "message"}, {"content", arr({obj({{"type", "output_text"}, {"text", content.dump()}})})}})})}}).dump();
+        });
+    });
+    std::istringstream in2(line);
+    std::ostringstream out2;
+    code = openai::run({"studio", "advisor-api", "--base-url", base, "--model", "some-model", "--key-env", "MEMGOV_TEST_AI_KEY"}, in2, out2);
+    server2.join();
+#ifdef _WIN32
+    _putenv_s("MEMGOV_TEST_AI_KEY", "");
+#else
+    unsetenv("MEMGOV_TEST_AI_KEY");
+#endif
+    result = Value::parse(out2.str());
+    CHECK_MSG(code == 0 && result && (*result)["type"] == "plan", out2.str());
+    CHECK(starts_with(responses.request_line, "POST /v1/responses "));
+    CHECK(responses.headers.find("Bearer fixture-key") != std::string::npos);
+    CHECK(out2.str().find("fixture-key") == std::string::npos);  // the key never comes back out
+
+    // A refused or truncated chat answer is a rejection, never a plan
+    FakeApi refused;
+    std::thread server3([&] {
+        serve_once(*listener, refused, [](const Value &) {
+            return obj({{"choices", arr({obj({{"finish_reason", "stop"}, {"message", obj({{"refusal", "no"}, {"content", Value()}})}})})}}).dump();
+        });
+    });
+    std::istringstream in3(line);
+    std::ostringstream out3;
+    openai::run({"studio", "advisor-api", "--api", "chat", "--base-url", base, "--model", "local-model", "--key-env", ""}, in3, out3);
+    server3.join();
+    result = Value::parse(out3.str());
+    CHECK_MSG(result && (*result)["type"] == "error", out3.str());
 }
 
 // ---------------------------------------------------------------- solver

@@ -1,5 +1,6 @@
 // The studio's offline and batch commands, and the web UI server.
 #pragma once
+#include <iosfwd>
 #include <memory>
 #include <optional>
 #include <string>
@@ -81,10 +82,13 @@ double python_mean(const std::vector<double> &values);
 double python_sum(const std::vector<double> &values);
 } // namespace evidence
 
-// `memgov-studio advisor-openai`: one OpenAI Responses API proposal per request, on the advisor
-// protocol (stdin/stdout), with a strict candidate contract and optional evidence recording.
+// `memgov-studio advisor-api` (alias advisor-openai): one model proposal per request from any
+// OpenAI-compatible endpoint (Responses or Chat Completions), on the advisor protocol (stdin/stdout),
+// with a strict candidate contract and optional evidence recording.
 namespace openai {
 int command(const std::vector<std::string> &raw);
+// The same on any streams (raw[0] and raw[1] are the program and the command name).
+int run(const std::vector<std::string> &raw, std::istream &in, std::ostream &out);
 std::string sha256_hex(const std::string &bytes);
 // The strict contract on a Studio request (observation + solver_plan + solver_cost).
 Status check_request(const Value &message);

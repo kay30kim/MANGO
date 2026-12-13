@@ -1,6 +1,6 @@
 /*
  * memgov-learn-report - exact per-iteration metrics of a learned-rules experiment run
- * (scripts\run-learning.ps1). Portable C11; reads only what the run recorded, invents nothing.
+ * (tools\experiments\run-learning.ps1). Portable C11; reads only what the run recorded, invents nothing.
  *
  * Usage: memgov-learn-report <run_dir>
  *   <run_dir>/stream.ndjson    memgov's telemetry stream for the whole run (memgovctl stream 0)

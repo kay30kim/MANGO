@@ -1,5 +1,7 @@
 # Optional External AI Advisor (OpenAI) & Verification Gate
 
+For local C control and the optional QNX rule advisor, see the [standalone runtime](../standalone.md).
+
 In memgov's 4-layer architecture ([architecture](../architecture.md)), autonomous online learning runs locally without API keys via **target-side verified rule learning** (`memgov-agent` + `memgov-supervisor`) and Studio's offline **Adaptive ML** (`advisor-ml`). An optional external LLM (OpenAI) sits behind the same deterministic verification gate, supporting configurable operating modes (`disabled`, `failure_triggered`, `event_driven`, `unrestricted`) in `memgov-supervisor` and one-shot manual consultation (`Ask AI once`) in Studio.
 
 The advisor lab below was an experimental harness built to prove **end-to-end safety gating** of external LLM proposals against QNX 8.0: every LLM output is validated against a strict JSON schema, re-scored by Studio's simulator on fresh measurements, and applied only if it provably beats the HiGHS MILP solver without degrading any safety or service constraint. **The verification gate safely rejected 10/10 live OpenAI proposals** that failed to beat the exact MILP baseline — confirming that external AI can never destabilize deterministic memory governance.
@@ -14,7 +16,7 @@ These experiments build that rung step by step, each on real QNX guests:
 | Policy benchmark | Rules vs solver vs solver + OpenAI on one cache workload, repeated and matched | 9/9 runs and 3/3 matched groups valid; no AI benefit shown | [policy-benchmark.md](policy-benchmark.md) |
 | Multi-application advisor | One guarded policy for three applications, critical application protected, whole-policy rollback | 16/16 fault-drill checks, 12/12 real-API checks; the real proposal tied the solver | [multi-app-advisor.md](multi-app-advisor.md) |
 | Multi-application benchmark | 30 jobs: steady, burst and pressure profiles and three 10-minute soaks | 29/30 jobs and 9/10 groups valid; 480,600 requests; all 10 OpenAI proposals valid, none applied | [multi-app-benchmark.md](multi-app-benchmark.md), [stability-validation.md](stability-validation.md), [evidence](../evidence/multi-benchmark/) |
-| Cache workload | The C++ cache service (`src/workloads/memory_workload.cpp`) on memgov budgets and verified reclaim | 15/15 integration checks | [cache-memgov.md](cache-memgov.md) |
+| Cache workload | The C cache service (`src/workloads/memory_workload.c`) on memgov budgets and verified reclaim | 15/15 integration checks | [cache-memgov.md](cache-memgov.md) |
 | Memory-control reproduction | Budgets and reclaim on the map/media services, rerun with this toolchain | 6.98x less private RAM for the same OTA input; the 500 µs mean service-time target failed (904.2–1,392.8 µs) | [memory-control-verification.md](memory-control-verification.md) |
 
 ## Bottom line
@@ -35,14 +37,16 @@ repository was consolidated to C and C++; the pages below keep their commands as
 each run was made, and the code is in the git history. What carries on:
 
 ```powershell
-.build\studio\memgov-studio.exe advisor-openai --help                       # the OpenAI advisor, behind "Ask AI once"
+.build\studio\memgov-studio.exe advisor-api --help                          # the model advisor, behind "Ask AI once"
 .build\studio\memgov-studio.exe verify-evidence docs\evidence\multi-benchmark\20261207-233235-4d05d6.zip
 ```
 
-- **The OpenAI advisor** is `memgov-studio advisor-openai`
-  ([`openai_advisor.cpp`](../../host/memgov-studio/src/openai_advisor.cpp)): the same request and
+- **The model advisor** is `memgov-studio advisor-api` (alias `advisor-openai`;
+  [`openai_advisor.cpp`](../../host/memgov-studio/src/openai_advisor.cpp)): the same request and
   candidate contract ([advisor-contract.md](advisor-contract.md)), strict JSON schema, one request per
-  click, the key passed to `curl` on stdin and never written. Run it from the live studio as in the
+  click, the key passed to `curl` on stdin and never written. It defaults to OpenAI's Responses API and
+  `gpt-6.1-terra`, the setup of these campaigns; `--api chat --base-url <url> --model <m>` points it at
+  any other OpenAI-compatible provider or a local server. Run it from the live studio as in the
   [manual demo](../manual-demo.md); the manual lab there is the multi-application setup of these
   experiments (`safety-ui`, `nav-cache`, `media-cache` on `memgov-multi.conf`).
 - **The guards** (explicit request only, fresh identity, solver comparison, guarded trial and rollback)

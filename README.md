@@ -179,7 +179,7 @@ binaries and the same open-loop work: 750 requests, and the same answers in all 
 per service). One contract judges them all: every request answered, mean CPU per answer at most 0.5 ms
 (a cache miss costs about 4 ms), no frame lost to memory, never CRITICAL, nothing killed, no reclaim
 credited beyond what was released. For each size the VM was reconfigured and rebooted
-(`scripts\ram-sweep.ps1`), with two counterbalanced rounds.
+(`tools\experiments\ram-sweep.ps1`), with two counterbalanced rounds.
 
 | Guest RAM (QNX reports) | plain QNX (memgov observes) | fixed budgets for each peak | memgov grants + verified reclaim |
 |---|---|---|---|
@@ -249,9 +249,10 @@ Evaluated strictly causally via `memgov-studio forecast-bench` across **795** re
 | Archived 1 GiB VM battery (`docs/sessions/battery/*`) | 334 | 100.8 MiB | **95.1 MiB** | **-5.7%** (`shm-gap` **-33.5%**) | +63.3 MiB | **+47.9 MiB** | 179.2 MiB | **167.2 MiB** |
 | Bare-metal AMD Ryzen 5 3500U (`baremetal-amd`) | 461 | 673.3 MiB | **612.6 MiB** | **-9.0%** (`shm-gap` **-42.1%**) | +448.2 MiB | **+317.3 MiB** | 1,377.6 MiB | **1,251.1 MiB** |
 
-An optional external OpenAI advisor (`memgov-studio advisor-openai`, [`openai_advisor.cpp`](host/memgov-studio/src/openai_advisor.cpp);
+An optional external model advisor (`memgov-studio advisor-api`, [`openai_advisor.cpp`](host/memgov-studio/src/openai_advisor.cpp);
 contract in [advisor-contract.md](docs/advisor/advisor-contract.md)) also plugs into the same rung behind
-the **Ask AI once** button (the key never leaves the host). In the recorded 30-job OpenAI campaign
+the **Ask AI once** button (the key never leaves the host). It talks to any OpenAI-compatible endpoint:
+OpenAI, Gemini, Mistral, Groq, OpenRouter, or a local Ollama, vLLM or LM Studio. In the recorded 30-job OpenAI campaign
 (2026-12-08), 29/30 jobs and 9/10 matched groups passed with 480,600 requests served and zero allocation
 denials; all 10 OpenAI proposals were valid and none beat the MILP on its own linear model, so none was
 applied — proving the safety gate never accepts a worse plan ([multi-app-benchmark.md](docs/advisor/multi-app-benchmark.md);
@@ -302,8 +303,9 @@ processes share one RAM pool.
 | [`src/memgov/memgov_identify.c`](src/memgov/memgov_identify.c) | QNX 8.0 and host | Where the target runs (QEMU, bare metal or unknown) and why, from CPUID, the PCI server and the RAM |
 | [`src/libmemgov/libmemgov.h`](src/libmemgov/libmemgov.h) | QNX 8.0 | Client library: pressure warnings, own policy, admission requests, reclaim requests and acknowledgements |
 | [`src/agent/memgov_agent.c`](src/agent/memgov_agent.c) | QNX 8.0 (root) | memgov-agent: evidence, incidents, deterministic investigator, knowledge base, rule outcomes, protocol endpoint (`--link`) |
-| [`src/supervisor/memgov_supervisor.c`](src/supervisor/memgov_supervisor.c) | QNX or Windows (same C) | memgov-supervisor: fenced lease client, forecaster, planner, rule miner, verification pipeline, AI gate |
-| [`src/demo/`](src/demo/), [`src/workloads/`](src/workloads/) | QNX 8.0 | Workloads: `cluster`, `tile-service`, `nav-cache`, `mem-hog`, `ota-verify`, `memload` (7 RAM patterns), and the C++ cache service `memory_workload` used by the AI-advisor experiments ([docs/advisor/](docs/advisor/)) |
+| [`src/runtime/memgov_run.c`](src/runtime/memgov_run.c) | QNX 8.0 (root) | memgov-run: one command starts memgov under memgov-guard, memgov-agent and the local supervisor; keeps memgov's own policy running if a helper fails, and restores every limit on stop ([standalone runtime](docs/standalone.md)) |
+| [`src/supervisor/memgov_supervisor.c`](src/supervisor/memgov_supervisor.c) | QNX or Windows (same C) | memgov-supervisor: fenced lease client, forecaster, planner, C grid solver ([`memgov_solver.h`](src/supervisor/memgov_solver.h)), rule miner, verification pipeline, AI gate |
+| [`src/demo/`](src/demo/), [`src/workloads/`](src/workloads/) | QNX 8.0 | Workloads: `cluster`, `tile-service`, `nav-cache`, `mem-hog`, `ota-verify`, `memload` (7 RAM patterns), and the C cache service `memory_workload` used by the AI-advisor experiments ([docs/advisor/](docs/advisor/)) |
 | [`host/memgov-studio/`](host/memgov-studio/) | Windows (portable C++17) | memgov-studio: live UI, fallback ladder, HiGHS MILP solver, advisor slot (Adaptive ML, OpenAI), scenario battery, capacity analysis, bench, record/replay, `report`, `verify`, `sdv-report`, `verify-evidence`, PLMS export |
 | [`image/`](image/) | Windows, for QNX 8.0 | Recipe for the x86-64 UEFI boot image used on the laptop and in QEMU: boot customization of QNX's stock BSP (PCI module, storage, SSH, mDNS, accounts), build checks and verified USB flashing. [`image/qemu-aarch64/`](image/qemu-aarch64/) builds QNX 8.0 for Arm in QEMU with `mkqnximage` and runs memgov's checks on it |
 | [`scenarios/battery.json`](scenarios/battery.json) | — | 10 preloaded scenarios with workloads, timed faults and expectations |
@@ -451,11 +453,12 @@ ssh -t qnxuser@<target> "su root -c 'mkdir -p /data/home/root/.ssh && cat /tmp/r
 
 ```powershell
 scripts\demo.ps1                                         # everything, on a private QEMU guest (see Quick start)
-scripts\qemu-target.ps1 start                            # just a QEMU guest; prints how to reach it
+scripts\target.ps1 start                                 # just a QEMU guest; prints how to reach it
 scripts\deploy.ps1 -HostAddress <target>                 # build (qcc, MinGW + CMake) and install on the target
-scripts\test-memgov.ps1 -HostAddress <target>            # 65 integration checks over SSH
+scripts\deploy.ps1 -HostAddress <target> -Standalone     # only the C runtime (memgov-run); no host tools needed
+scripts\test-memgov.ps1 -HostAddress <target>            # 65 integration checks, then the memgov-run and advisor tests (C, on the target)
 scripts\run-battery.ps1 -HostAddress <target> -Open      # all 10 scenarios, checked; summary in sessions\<UTC>-battery\
-scripts\ram-sweep.ps1 -Capacities 1024,768,640,512       # minimum guest RAM per strategy (reboots the VirtualBox VM per size)
+tools\experiments\ram-sweep.ps1 -Capacities 1024,768,640,512   # minimum guest RAM per strategy (reboots the VirtualBox VM per size)
 scripts\build-host.ps1                                   # host programs, memgov-studio and every host test (MinGW-w64 + CMake)
 scripts\build-qnx.ps1 -Arch aarch64le                    # the target programs for 64-bit Arm -> .build\qnx-aarch64le
 image\build-image.ps1 -Build -Validate -Virtual          # the QNX boot image from the BSP, checked, then booted in QEMU (image/README.md)
@@ -464,8 +467,21 @@ image\qemu-aarch64\build.ps1; image\qemu-aarch64\run.ps1 start; image\qemu-aarch
 
 `deploy.ps1` and `test-memgov.ps1` take `-Arch aarch64le` for an Arm target.
 
+The integration checks run in the QNX executable `memgov_integration_test`, not in PowerShell.
+The command above builds the test and its workloads on the development PC, copies them over SSH,
+and streams the result. QNX must already be running; rebuilding its OS image is unnecessary.
+Stop the existing memgov runtime first and use a test target with a `qnxuser` account and `sshd`.
+The test creates its own workloads, checks their memory limits, and stops them afterward.
+Logs remain in `integration-<pid>/`; a nonzero exit status means failure or incomplete setup.
+After the initial copy, rerun directly on the QNX laptop as root (no PC connection required):
+
+```sh
+cd /data/home/root/memgov
+./memgov_integration_test
+```
+
 The target comes from `-HostAddress`, `$env:MEMGOV_TARGET` or `Host` in `qnx.local.json`. A QEMU guest
-started by `qemu-target.ps1` gets its own ssh config (port, pinned host key, identity), which the
+started by `target.ps1` gets its own ssh config (port, pinned host key, identity), which the
 scripts pick up through `$env:MEMGOV_SSH_CONFIG`. A physical target booted from the USB image announces
 itself as `qnx-amd.local`:
 
@@ -474,7 +490,7 @@ ssh-keygen -R qnx-amd.local      # once after each reflash (new host key), then 
 ssh -o StrictHostKeyChecking=accept-new root@qnx-amd.local true
 scripts\deploy.ps1 -HostAddress qnx-amd.local
 scripts\test-memgov.ps1 -HostAddress qnx-amd.local -NoBuild
-scripts\run-battery.ps1 -HostAddress qnx-amd.local -NoBuild -NoDeploy
+scripts\run-battery.ps1 -HostAddress qnx-amd.local -NoDeploy  # builds PC Studio, reuses the deployed QNX programs
 ```
 
 Battery sizes are written for 1 GiB (`ram_scaling` in [scenarios/battery.json](scenarios/battery.json)).
@@ -485,6 +501,8 @@ keep fixed sizes, so on a large machine `ram-contract` passes trivially and the 
 needs the VM sweep.
 
 **Step by step**
+
+For local C control without Studio, see the [standalone QNX guide](docs/standalone.md).
 
 ```powershell
 scripts\build-qnx.ps1                                     # memgov, memgov-guard, memgovctl, workloads, target tests -> .build\qnx
@@ -523,19 +541,26 @@ and writes `paired.json` with per-round percentages and the median, minimum and 
 difference. The primary cockpit metric is the share of attempted frames delivered on time,
 `100 × (attempts − allocation failures − late frames) / attempts`.
 
-**OpenAI advisor** (optional; `OPENAI_API_KEY` in the host environment, never sent to the target).
-`memgov-studio advisor-openai` speaks the advisor protocol on stdin/stdout, so the live studio runs it
-behind **Ask AI once**:
+**Model advisor** (optional; any OpenAI-compatible API, the key in the host environment, never sent to
+the target). `memgov-studio advisor-api` speaks the advisor protocol on stdin/stdout, so the live studio
+runs it behind **Ask AI once**:
 
 ```powershell
 $studio = (Resolve-Path .build\studio\memgov-studio.exe).Path
-$ai = ConvertTo-Json -Compress @($studio, 'advisor-openai', '--out', 'sessions\ai')
+# OpenAI (Responses API, OPENAI_API_KEY, default model gpt-6.1-terra)
+$ai = ConvertTo-Json -Compress @($studio, 'advisor-api', '--out', 'sessions\ai')
+# or any Chat Completions endpoint, e.g. Gemini (GEMINI_API_KEY) or a local Ollama (no key):
+#   @($studio, 'advisor-api', '--api', 'chat', '--base-url', 'https://generativelanguage.googleapis.com/v1beta/openai', '--model', '<model>', '--key-env', 'GEMINI_API_KEY')
+#   @($studio, 'advisor-api', '--api', 'chat', '--base-url', 'http://127.0.0.1:11434/v1', '--model', '<model>', '--key-env', '')
 .build\studio\memgov-studio.exe live --host <target> --advisor-command $ai --advisor-deadline-ms 30000 --open
 ```
 
-Each request is checked against the strict contract ([advisor-contract.md](docs/advisor/advisor-contract.md)),
-valid for 60 s, sent once to the Responses API with a strict JSON schema, and the answer is checked
-again before the studio compares it with the solver; `--out` records the request, the candidate and the
+`--base-url` is https, or plain http only to this machine; any endpoint other than OpenAI's needs
+`--model`. The target-side supervisor has the same choice (`ai.provider=api`, `ai.api`, `ai.base_url`,
+`ai.key_env`, `ai.model` in [memgov-supervisor.conf](config/memgov-supervisor.conf)). Each request is
+checked against the strict contract ([advisor-contract.md](docs/advisor/advisor-contract.md)), valid for
+60 s, sent once with a strict JSON schema, and the answer is checked again (whatever the provider) before
+the studio compares it with the solver; `--out` records the request, the candidate and the
 validation of every attempt (the key is redacted). The earlier OpenAI campaigns, run with a Python harness that has since been retired, are in
 [docs/advisor/](docs/advisor/); their archives replay with `memgov-studio verify-evidence <zip>`.
 
@@ -544,12 +569,12 @@ validation of every attempt (the key is redacted). The earlier OpenAI campaigns,
 | Command | What it checks | Last result |
 |---|---|---|
 | `gcc -std=gnu11 tests\memgov_policy_test.c -o t.exe; .\t.exe` (and `.build\qnx\memgov_policy_test` on the target) | Policy engine: config, classes, levels, leak vs spike vs jump, freezes, backoff, termination, every guard, lease and fallback, budgets and grants, verified credit and headroom, the journal (torn slots, old format, restore rule) | `MEMGOV_POLICY_TEST_PASS` |
-| `scripts\build-host.ps1` (and the rule and agent tests on the target) | Rule language (grammar, evaluation, shadow vs active, activation guard, demotion, ruleset CRC); agent (strict JSON, knowledge-base CRC, investigator); target identification on probes recorded on the laptop and in QEMU; the supervisor's 4 AI modes end to end (a mock agent link, replayed answers: which incidents are worth a consultation); the C++ cache, pool and telemetry | `MEMGOV_RULES_TEST_PASS`, `MEMGOV_AGENT_TEST_PASS`, `MEMGOV_PLATFORM_TEST_PASS`, `MEMGOV_AI_MODES_TEST_PASS`, 3 C++ suites |
-| `.build\studio\studio_test.exe` (run by `build-host.ps1`) | Simulation and grid, MILP (never worse than the grid, dominance-checked against warm start, keeps a budget on a pinned leak, never caps critical or memgov-capped processes, objective vs simulation, 40 processes in time), Adaptive ML Hedge forecaster + system drawdown, ladder, deadlines and the hung-thread limit, advisor validation and the manual advisor, scenario expectations, paired scheduling, footprint parsing, elastic services and the reclaim ledger, capacity analysis, reaction latency, forecast error, archived-session verification, bench, recorder exactness; the OpenAI request contract and SHA-256; `sdv-report` against an archived run; `verify-evidence` on an archived OpenAI campaign and its Python-exact arithmetic | 71 passed, 0 failed |
-| `scripts\test-memgov.ps1 -HostAddress <target>` | On QNX over SSH: start, leak freeze of another user's process, each guard, host disconnect, limits restored, lease expiry, release and expired-lease takeover, crash recovery, memgov-guard on hang and kill, `io_unblock`, `resume-memgov`, budgets and `DCMD_MEMGOV_POLICY`, original limits kept and restored (clean stop, crash, guard), PID reuse, torn journal, admission with verified reclaim, learned-rule & agent target tests, `/dev/shmem` orphan detection (`DCMD_PROC_MAPINFO`), `memgov-identify`, `_NTO_CHF_FIXED_PRIORITY` and `procmgr_ability()` lockdown, memgov as uid 1000 governing a root process, static tiers kept when memgov-guard gives up | 65 passed, 0 failed (bare-metal laptop, 2026-12-12); 48/48 with the earlier suite (VM, QEMU, Arm64 QEMU) |
+| `scripts\build-host.ps1` (and the rule and agent tests on the target) | Rule language (grammar, evaluation, shadow vs active, activation guard, demotion, ruleset CRC); agent (strict JSON, knowledge-base CRC, investigator); target identification on probes recorded on the laptop and in QEMU; the supervisor's 4 AI modes end to end (a mock agent link, replayed answers: which incidents are worth a consultation); the C grid solver (golden cases from the studio optimizer); the C cache, pool and telemetry | `MEMGOV_RULES_TEST_PASS`, `MEMGOV_AGENT_TEST_PASS`, `MEMGOV_PLATFORM_TEST_PASS`, `MEMGOV_AI_MODES_TEST_PASS`, `SOLVER_PASS`, 3 C workload suites |
+| `.build\studio\studio_test.exe` (run by `build-host.ps1`) | Simulation and grid, MILP (never worse than the grid, dominance-checked against warm start, keeps a budget on a pinned leak, never caps critical or memgov-capped processes, objective vs simulation, 40 processes in time), Adaptive ML Hedge forecaster + system drawdown, ladder, deadlines and the hung-thread limit, advisor validation and the manual advisor, scenario expectations, paired scheduling, footprint parsing, elastic services and the reclaim ledger, capacity analysis, reaction latency, forecast error, archived-session verification, bench, recorder exactness; the OpenAI request contract and SHA-256; `sdv-report` against an archived run; `verify-evidence` on an archived OpenAI campaign and its Python-exact arithmetic | 72 passed, 0 failed |
+| `scripts\test-memgov.ps1 -HostAddress <target>` | Builds and copies the C tests, then runs them on QNX as root. `memgov_integration_test`: start, leak freeze of another user's process, each guard, host disconnect, limits restored, lease expiry, release and expired-lease takeover, crash recovery, memgov-guard on hang and kill, `io_unblock`, `resume-memgov`, budgets and `DCMD_MEMGOV_POLICY`, original limits kept and restored (clean stop, crash, guard), PID reuse, torn journal, admission with verified reclaim, learned-rule & agent target tests, `/dev/shmem` orphan detection (`DCMD_PROC_MAPINFO`), `memgov-identify`, `_NTO_CHF_FIXED_PRIORITY` and `procmgr_ability()` lockdown, memgov as uid 1000 governing a root process, static tiers kept when memgov-guard gives up. `memgov-run-test`: the standalone runtime (start, duplicate and foreign owners, crashes of each helper, limits restored, advisor providers, the C solver and fenced `SET_CAP`). `memgov-advisor-test`: answer contract, provider timeouts and cleanup, endpoint and key checks, mocked Responses and Chat Completions exchanges | 65 passed, 0 failed; `memgov-run-test` 99 checks; `memgov-advisor-test` 53 checks (private QEMU x86-64 guest, 2026-12-13) |
 | `scripts\run-battery.ps1` | 10 scenarios end to end | table above |
-| `scripts\ram-sweep.ps1` | `ram-contract` at several guest RAM sizes, then `memgov-studio capacity` | capacity table above |
-| `scripts\run-learning.ps1 -Mode <m>` | A learning experiment on the target (plain, rules, A–F); report from `memgov-learn-report` | [docs/experiments.md](docs/experiments.md) |
+| `tools\experiments\ram-sweep.ps1` | `ram-contract` at several guest RAM sizes, then `memgov-studio capacity` | capacity table above |
+| `tools\experiments\run-learning.ps1 -Mode <m>` | A learning experiment on the target (plain, rules, A–F); report from `memgov-learn-report` | [docs/experiments.md](docs/experiments.md) |
 | `scripts\run-sdv.ps1 -Policy <p>` | The delivery-van drive on the target (static, uncoordinated, memgov, learn, rules); report from `memgov-studio sdv-report` | [docs/sdv-experiment.md](docs/sdv-experiment.md) |
 
 What each one measures, how it could pass wrongly, and the guard against it:
@@ -593,6 +618,32 @@ What each one measures, how it could pass wrongly, and the guard against it:
   recovery probe and `fallback-drill` widens `solver-hang` to 10 s.
 - **PLMS export is untested.** `plms` is not in our images, so the generated lines were not loaded by PLMS.
 
+## Common development entry points
+
+```powershell
+# A private image VM, or an already booted QNX machine
+scripts\target.ps1 start -Name demo
+scripts\target.ps1 connect -HostAddress qnx-amd.local
+scripts\target.ps1 studio -HostAddress qnx-amd.local -Observe
+```
+
+For a real target, SSH credentials and host keys must already be configured. Use
+`-SshConfig <file>` for a target-specific SSH configuration; subsequent deploy/test
+commands can reuse `MEMGOV_TARGET` and `MEMGOV_SSH_CONFIG` in the same PowerShell session.
+`-Port` and `-IdentityFile` apply to the current target command; put them in that SSH
+configuration when subsequent commands must reuse them. `studio` starts the built
+studio (`scripts\build-host.ps1`) in live mode; image targets also support `status`,
+`connect`, `shell`, `studio` and `stop -Name <name>`.
+
+The disk image launcher and the manual lab retain their different storage and SSH
+setup. Diskless advisor/test guests and the manual lab share `host/qnx_ifs.py` for
+IFS creation. Benchmark campaigns share one lifecycle, with separate small adapters
+for single-app and multi-app telemetry. Opening a benchmark recording makes no API
+request and does not control the target. Use `target.ps1` for target lifecycle and
+`advisor/benchmark-advisor.ps1 -Apps single|multi` for benchmark campaigns. Research tools and experiment evidence
+remain available; this cleanup does not change the implementation languages or
+make the host advisor run natively on QNX.
+
 ## Repository layout
 
 ```
@@ -600,16 +651,19 @@ src/memgov/        memgov (resource manager), memgov-guard, memgovctl, memgov-id
 src/libmemgov/     client library (header-only C)
 src/agent/         memgov-agent (evidence, incidents, knowledge base, protocol endpoint) and its investigator
 src/supervisor/    memgov-supervisor (portable C11: QNX and Windows)
+src/runtime/       memgov-run (QNX C launcher for the standalone stack)
 src/common/        bounded JSON, atomic CRC files, platform classification
 src/tools/         memgov-learn-report
 src/demo/          scenario workloads: cluster, tile-service, nav-cache, mem-hog, memload, ota-verify
-src/workloads/     C++ cache service (memory_workload) for the AI-advisor experiments
-src/probes/        qnx_primitives_probe.c: the research probe behind docs/research.md
+src/workloads/     C cache service (memory_workload) for the AI-advisor experiments
+tools/research/    QNX primitive and memory-facts probes behind docs/research.md (not installed with memgov)
+tools/experiments/ RAM sweeps and learning experiments (opt-in developer tools)
 host/memgov-studio memgov-studio, C++17 (src/, tests/studio_test.cpp, web UI in web/index.html; CMake)
-config/            memgov policies (cockpit, battery, minimum-RAM static/elastic, learning, advisor labs, test fixtures)
+config/            memgov policies (cockpit, battery, minimum-RAM static/elastic, learning, advisor labs, standalone, test fixtures)
 scenarios/         battery.json: the preloaded scenarios
-scripts/           build, deploy, demo, QEMU target, battery, RAM sweep, integration tests, learning runs
-tests/             C unit tests (host and target), the supervisor's AI-modes test, C++ workload tests, fixtures
+scripts/           build, deploy, demo, QEMU target, battery, integration tests, delivery-van runs
+tests/             C unit tests (host and target), the supervisor's AI-modes test, C workload tests, the target's integration,
+                   runtime and advisor tests, fixtures
 image/             recipe for the QNX 8.0 boot image (BSP customization, build checks, QEMU test and launcher, USB flashing);
                    qemu-aarch64/ QNX 8.0 for Arm in QEMU (mkqnximage) and memgov's checks on it
 docs/              design, research, results, test audit, demo and submission notes; advisor/ the earlier

@@ -1,5 +1,5 @@
 # Boots artifacts\disk.img in QEMU and checks the image as a target (build-image.ps1 -Virtual). The guest
-# runs on a private copy of the image (scripts\qemu-target.ps1, attached as a SATA disk so /persist mounts),
+# runs on a private copy of the image (scripts\target.ps1, attached as a SATA disk so /persist mounts),
 # so artifacts\disk.img is never modified; its SSH host key is accepted only if it matches the console.
 # Checks: the console's QNX banner; qnxuser and root key logins; a program copied with scp and run;
 # root's home on /persist (/dev/hd0t179); awk and pidin; the packed smoke test; validate_target.sh
@@ -8,7 +8,7 @@
 param([int]$TestMemoryMiB = 2048, [string]$TestIdentityFile = '', [switch]$Keep)
 $ErrorActionPreference = 'Stop'
 $image = Split-Path $PSScriptRoot -Parent
-. (Join-Path (Split-Path $image -Parent) 'scripts\qemu-target.ps1') -MemoryMiB $TestMemoryMiB -IdentityFile $TestIdentityFile -ImageRepo $image
+. (Join-Path (Split-Path $image -Parent) 'scripts\target.ps1') -MemoryMiB $TestMemoryMiB -IdentityFile $TestIdentityFile -ImageRepo $image
 
 $results = [ordered]@{}
 function Check([string]$name, [bool]$ok, [string]$detail) {
@@ -43,7 +43,7 @@ try {
     $failed = ($r.out -split "`n" | Where-Object { $_ -match 'FAILED \(|reports unavailable' }) -join '; '
     Check 'validate_target.sh' ($r.out -match 'VALIDATION_STATUS=0') $failed
 } finally {
-    if ($Keep) { Write-Host "guest left running: scripts\qemu-target.ps1 stop -Name $($t.name) -RemoveDisk" } else { Stop-QemuTarget $t -RemoveDisk }
+    if ($Keep) { Write-Host "guest left running: scripts\target.ps1 stop -Name $($t.name) -RemoveDisk" } else { Stop-QemuTarget $t -RemoveDisk }
 }
 $bad = @($results.Keys | Where-Object { !$results[$_] })
 Write-Host $(if ($bad) { "RESULT FAILED: $($bad -join ', ') (console: $($t.serial_log))" } else { "RESULT OK: $($results.Count) checks" })
