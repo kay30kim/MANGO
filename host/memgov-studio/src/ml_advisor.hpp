@@ -82,8 +82,6 @@ public:
     // combined unmodeled drawdown.
     void step(const Observation &obs, const std::vector<Model> &ms, const Settings &cfg, Trajectories &combined, std::vector<double> &combined_drop);
     std::pair<const char *, double> dominant_expert() const;
-    // A valid plan scored against the adaptive ensemble; returns (plan, current, best, explanation).
-    std::tuple<Plan, SimResult, SimResult, std::string> propose(const Observation &obs, const std::vector<Model> &ms, const Settings &cfg);
 
 private:
     struct PendingEval {
@@ -100,8 +98,6 @@ private:
     void renormalize();
 };
 
-// `memgov-studio advisor-ml`: the NDJSON advisor protocol on stdin/stdout.
-int run_ml();
 // Causal 30 s min_free forecast benchmark of one recorded session directory.
 Result<Value> eval_session(const std::string &dir);
 // `memgov-studio forecast-bench`; false if a session failed or nothing was evaluated.

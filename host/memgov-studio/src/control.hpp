@@ -1,7 +1,6 @@
 // The fallback ladder: who is in control of memgov's policies right now.
 //
-//   1. AI advisor    an advisor program proposes plans; the solver checks them
-//   2. Solver        the MILP solver (solver.cpp) plans alone
+//   1. Solver        the MILP solver (solver.cpp) plans alone
 //   3. memgov rules  no host control: the studio releases its lease, memgov undoes the controller's
 //                    tiers and caps and its own rules decide (also what happens when the studio
 //                    hangs or the link drops: the lease simply expires)
@@ -28,12 +27,12 @@
 
 namespace mg {
 
-enum class Level { Advisor = 0, Solver = 1, Rules = 2, Plain = 3 };
+enum class Level { Solver = 1, Rules = 2, Plain = 3 };
 const char *level_name(Level l);
 const char *level_label(Level l);
 
 struct Ladder {
-    Level top = Level::Solver;  // the highest level configured (Advisor only with an advisor)
+    Level top = Level::Solver;  // highest level: deterministic solver
     Level active = Level::Solver;
     double retry_s = 10.0;
     double wait_s = 10.0;

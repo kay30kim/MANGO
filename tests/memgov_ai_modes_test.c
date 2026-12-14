@@ -3,19 +3,18 @@
  * unrestricted): which closed incidents are worth one external consultation. No API key, network or VM:
  * the supervisor answers from tests/fixtures/ai-replay.ndjson (ai.provider=replay), and its agent link
  * is this same program started with --agent, a deterministic mock memgov-agent that closes two incidents:
- *   1  LOW, explained by the deterministic layer (known cause, confidence 85, seen 4 times)
+ *   1  LOW, recovered and diagnosed by the deterministic layer; novelty is not sufficient
  *   2  CRITICAL with a denied grant, novel
  * Expected gates (the ai_gate events in the supervisor log):
  *   disabled           1 no (mode_disabled)               2 no (mode_disabled)
- *   failure_triggered  1 no (no_failure_trigger)          2 yes (failure_triggered)
- *   event_driven       1 no (explained_deterministically) 2 yes (novel)
- *   unrestricted       1 yes (unrestricted)               2 yes
+ *   all enabled modes  1 no (resolved_or_no_failure)     2 yes (unresolved_failure)
  *
  *   gcc -std=gnu11 -Wall -Wextra -Werror tests/memgov_ai_modes_test.c -o t
  *   ./t .build/host/memgov-supervisor tests/fixtures/ai-replay.ndjson <work dir>
  * Prints MEMGOV_AI_MODES_TEST_PASS when every check passes.
  */
 #include "../src/common/mg_json.h"
+#include "../src/common/mg_util.h"
 #ifdef _WIN32
 #include <windows.h>
 #define SLEEP_MS(ms) Sleep(ms)
@@ -118,6 +117,13 @@ static int run_mode(const char *self, const char *supervisor, const char *replay
         n++;
     }
     fclose(f);
+    if (strcmp(mode, "disabled")) {
+        char path[768]; static char data[640 * 1024];
+        snprintf(path, sizeof path, "%s/sup-ai.kb", kb);
+        long length = mgu_kb_read(path, data, sizeof data);
+        CHECK(length > 0 && strstr(data, "Inspect the recorded growth profile before changing the cache policy."),
+              "%s: strategic improvement is persisted in the checked knowledge file", mode);
+    }
     return n;
 }
 

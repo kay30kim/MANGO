@@ -27,7 +27,7 @@ static Value strings(const std::vector<std::string> &v) {
 }
 static Value opt_str(const std::optional<std::string> &s) { return s ? Value(*s) : Value(); }
 
-// API keys never reach ssh: OPENAI_API_KEY and the variable an --advisor-command names with --key-env.
+// Do not forward a provider key through Studio SSH.
 static std::vector<std::string> secret_env = {"OPENAI_API_KEY"};
 
 // ---------------------------------------------------------------- arguments
@@ -72,7 +72,7 @@ Args parse_args_from(const std::vector<std::string> &raw) {
     auto tp = sys::getenv_str("MEMGOV_TARGET_PROFILE");
     if (tp && !tp->empty()) a.target_profile = tp;
     a.raw = raw;
-    static const char *own_args[] = {"report", "verify", "capacity", "advisor-mock", "advisor-ml", "advisor-api", "advisor-openai", "forecast-bench", "sdv-report", "verify-evidence"};
+    static const char *own_args[] = {"report", "verify", "capacity", "forecast-bench", "sdv-report", "verify-evidence"};
     for (auto c : own_args)
         if (a.cmd == c) return a;  // these take several paths and flags; they read `raw`
     bool explicit_optimizer = false;
@@ -105,25 +105,6 @@ Args parse_args_from(const std::vector<std::string> &raw) {
         else if (k == "--speed") a.speed = parse_or_usage<double>(val());
         else if (k == "--every") a.every_s = parse_or_usage<double>(val());
         else if (k == "--session") a.session = val();
-        else if (k == "--advisor") {
-            std::string v = val();
-            if (v != "off") a.advisor = v;
-            else a.advisor.reset();
-        } else if (k == "--advisor-command") {
-            auto v = Value::parse(val());
-            if (!v || !v->is_array()) usage();
-            std::vector<std::string> command;
-            for (auto &x : v->items()) {
-                if (!x.as_str()) usage();
-                command.push_back(*x.as_str());
-            }
-            if (command.empty() || command[0].empty()) usage();
-            for (auto &s : command)
-                if (s.find('\0') != std::string::npos) usage();
-            for (size_t i = 0; i + 1 < command.size(); i++)
-                if (command[i] == "--key-env" && !command[i + 1].empty()) secret_env.push_back(command[i + 1]);
-            a.advisor_command = command;
-        } else if (k == "--advisor-deadline-ms") a.advisor_deadline_ms = parse_or_usage<uint64_t>(val());
         else if (k == "--solver-deadline-ms") a.solver_deadline_ms = parse_or_usage<uint64_t>(val());
         else if (k == "--retry-s") a.retry_s = parse_or_usage<double>(val());
         else if (k == "--battery") a.battery = val();
@@ -148,13 +129,6 @@ Args parse_args_from(const std::vector<std::string> &raw) {
         else usage();
     }
     if (a.cmd == "replay") a.optimizer = explicit_optimizer;
-    // External programs are always user-triggered. Built-in advisors ("ml", "mock") run on the
-    // ladder. Legacy command strings are accepted for compatibility; JSON argv preserves spaces.
-    if (a.advisor && *a.advisor != "mock" && *a.advisor != "ml") {
-        if (!a.advisor_command) a.advisor_command = split_ws(*a.advisor);
-        a.advisor.reset();
-    }
-    if (a.advisor_command && std::find(raw.begin(), raw.end(), "--advisor-deadline-ms") == raw.end()) a.advisor_deadline_ms = 30000;
     return a;
 }
 
@@ -208,16 +182,10 @@ bool Shared::studio_hung() {
 }
 
 Value Shared::control_json() {
-    Value ladder, advisor, advisor_spec, last;
-    bool advisor_hang = false;
+    Value ladder, last;
     {
         std::lock_guard<std::mutex> g(ctl_m);
         ladder = ctl.ladder.to_json(elapsed_s(ctl.started));
-        if (ctl.advisor) {
-            advisor = ctl.advisor->label;
-            advisor_spec = ctl.advisor->spec;
-            advisor_hang = ctl.advisor->hang;
-        }
         last = ctl.last;
     }
     Value hang;
@@ -228,13 +196,7 @@ Value Shared::control_json() {
             if (s > 0.0) hang = Value(std::round(s * 10.0) / 10.0);
         }
     }
-    Value external;
-    {
-        std::lock_guard<std::mutex> g(manual_m);
-        external = manual.to_json(args->advisor_command.has_value());
-    }
-    return obj({{"ladder", ladder}, {"advisor", advisor}, {"advisor_spec", advisor_spec}, {"advisor_hang", advisor_hang},
-                {"external_advisor", external},
+    return obj({{"ladder", ladder},
                 {"faults", obj({{"solver_hang", faults.solver_hang.load()}, {"solver_error", faults.solver_error.load()}, {"studio_hang_s", hang}})},
                 {"planning", optimizer_on.load()}, {"dry_run", dry_run.load()}, {"scenario_running", scenario_running.load()},
                 {"solver_engine", SOLVER_ENGINE}, {"last", last}});
@@ -332,7 +294,7 @@ Result<std::string> ssh_run(const Args &a, const std::string &user, const std::s
 
 Settings settings(const Args &a, const Observation &obs) { return Settings{30, obs.reserve(a.reserve_mib * MIB)}; }
 
-const char *lease_holder(const Args &a) { return a.advisor_command ? "ai-live" : "studio"; }
+const char *lease_holder(const Args &) { return "studio"; }
 
 // ---------------------------------------------------------------- the link to memgov
 
@@ -455,6 +417,7 @@ static Result<Outcome> run_solver(const std::shared_ptr<Shared> &shared, const O
         uint64_t grid_us = (uint64_t)duration_cast<microseconds>(Clock::now() - t).count();
         auto out = solve(obs, s, SolverConfig{}, &grid.best);
         if (!out) return out;
+        if (auto safety = validate(obs, out.value().models, out.value().best); !safety) return Result<Outcome>::err(safety.error());
         out.value().stats["grid"] = obj({{"best", grid.best.to_json()}, {"predicted", grid.best_result.to_json()},
                                          {"candidates", (unsigned long long)grid.candidates}, {"elapsed_us", (unsigned long long)grid_us}});
         return out;
@@ -464,6 +427,29 @@ static Result<Outcome> run_solver(const std::shared_ptr<Shared> &shared, const O
 static void control_event(Shared &shared, const char *event, Level from, Level to, const std::string &reason) {
     shared.host_record(obj({{"type", "control"}, {"t_ns", (unsigned long long)shared.t_ns()}, {"event", event}, {"from", level_name(from)},
                             {"to", level_name(to)}, {"level", level_name(to)}, {"label", level_label(to)}, {"reason", reason}}));
+}
+
+bool same_policy_basis(const Value &before, const Value &after, const std::vector<Proposal> &props) {
+    auto a = before["governor_start_ns"].u64_or(0), b = after["governor_start_ns"].u64_or(0);
+    auto ta = before["t_ns"].u64_or(0), tb = after["t_ns"].u64_or(0);
+    if (!a || a != b || !ta || tb < ta || tb - ta >= 2000000000ull) return false;
+    if (before["tiers"] != after["tiers"] || after["level"] == "critical") return false;
+    auto find_proc = [](const Value &sample, int64_t pid) -> const Value * {
+        auto ps = sample["procs"].as_array();
+        if (ps) for (auto &p : *ps) if (p["pid"].as_i64() == std::optional<int64_t>(pid)) return &p;
+        return nullptr;
+    };
+    for (auto &proposal : props) {
+        if (!starts_with(proposal.target, "pid:")) continue;
+        auto pid = parse_i64(proposal.target.substr(4));
+        if (!pid) return false;
+        auto p = find_proc(before, *pid), q = find_proc(after, *pid);
+        if (!p || !q || !(*p)["start_ns"].u64_or(0)) return false;
+        for (auto field : {"start_ns", "class", "protected", "cap", "cap_reason"})
+            if ((*p)[field] != (*q)[field]) return false;
+        if ((*q)["protected"] != 0 || ((*q)["class"] != "normal" && (*q)["class"] != "background")) return false;
+    }
+    return true;
 }
 
 std::optional<Value> cycle(const std::shared_ptr<Shared> &shared, Guards &guards, Clock::time_point started) {
@@ -566,6 +552,24 @@ std::optional<Value> cycle(const std::shared_ptr<Shared> &shared, Guards &guards
     std::lock_guard<std::mutex> action(shared->planning_action);
     if (live && !shared->optimizer_on) return std::nullopt;
     std::vector<Proposal> props = proposals(obs, out);
+    if (live && !dry && !props.empty()) {
+        // Never act on an old governor or a reused PID, and do not race local ownership changes.
+        std::optional<Value> recent;
+        bool fresh;
+        {
+            std::lock_guard<std::mutex> g(shared->latest_m);
+            fresh = shared->latest_sample_at && Clock::now() - *shared->latest_sample_at < seconds(2);
+        }
+        {
+            std::lock_guard<std::mutex> g(shared->store_m);
+            if (!shared->store.samples.empty()) recent = shared->store.samples.back();
+        }
+        if (!fresh || !recent || !same_policy_basis(samples.back(), *recent, props)) {
+            shared->host_record(obj({{"type", "control"}, {"event", "stale_plan"}, {"t_ns", (unsigned long long)obs.t_ns},
+                                      {"reason", "policy basis changed or telemetry stale"}}));
+            return std::nullopt;
+        }
+    }
     auto verdicts = guards.check(obs, props, now_s);
     Array listed;
     for (size_t i = 0; i < props.size() && i < verdicts.size(); i++) {
@@ -732,7 +736,7 @@ static std::pair<std::shared_ptr<Shared>, std::string> start_live(std::shared_pt
                           {"created_utc", utc_stamp(sys::now_unix())}, {"args", strings(a->raw)}, {"git_commit", opt_str(git_commit())},
                           {"target_profile", opt_str(a->target_profile)},
                           {"planning", obj({{"enabled", a->optimizer}, {"interval_s", a->interval_s}, {"horizon_s", 30}, {"reserve_mib", a->reserve_mib},
-                                            {"dry_run", a->dry_run}, {"advisor", opt_str(a->advisor)}, {"solver", SOLVER_ENGINE}})}});
+                                            {"dry_run", a->dry_run}, {"solver", SOLVER_ENGINE}})}});
         std::string error;
         auto r = Recorder::create(sys::fs::u8path(a->sessions), *a->record, meta, &error);
         if (!r) {

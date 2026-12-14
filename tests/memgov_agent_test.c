@@ -11,6 +11,7 @@
 #include "../src/common/mg_json.h"
 #include "../src/common/mg_util.h"
 #include "../src/agent/memgov_invest.h"
+#include "../src/agent/memgov_failure_log.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -213,7 +214,24 @@ static void test_vmstat(void) {
     CHECK(mgi_vmstat_value("", "rss", 4096) == -1);
 }
 
+static void test_failure_log(void) {
+    mgf_log log = {0};
+    mj_doc d; mj_tok tok[64];
+    const char *event = "{\"type\":\"event\",\"kind\":\"grant_denied\",\"pid\":12,\"want\":123,\"credited\":5,\"message\":\"private data\"}";
+    CHECK(mj_parse(&d, event, strlen(event), tok, 64) > 0);
+    for (int i = 0; i < 12; ++i) CHECK(mgf_capture(&log, &d, (uint64_t)i));
+    CHECK(log.count == MGF_EVENTS);
+    char text[2048]; mw_buf w;
+    mw_init(&w, text, sizeof text);
+    mgf_json(&log, &w);
+    CHECK(!w.overflow && strstr(text, "grant_denied") && !strstr(text, "private data"));
+    CHECK(strstr(text, "\"t_ns\":4") && !strstr(text, "\"t_ns\":0,"));
+    const char *ignore = "{\"type\":\"event\",\"kind\":\"report\",\"message\":\"secret\"}";
+    CHECK(mj_parse(&d, ignore, strlen(ignore), tok, 64) > 0);
+    CHECK(!mgf_capture(&log, &d, 100));
+}
 int main(void) {
+    test_failure_log();
     test_json();
     test_vmstat();
     test_util();

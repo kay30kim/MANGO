@@ -116,7 +116,9 @@ Install curl and its TLS dependencies through your QNX image setup; the bundle
 contains the C programs. Keep the key in the environment, not a config or command
 argument. Curl receives it over stdin and verifies TLS.
 
-Only an unresolved or failed incident (e.g. timeout, denied grant, termination or a severe unexplained failure) triggers consultation within cooldown/hourly limits. Novelty alone is insufficient. AI runs separately; errors and timeouts leave local control running. The persisted diagnosis history is reloaded across restarts and matching hypotheses are included as untrusted context.
+Only an unresolved or failed incident (e.g. timeout, denied grant, termination, contiguous allocation failure or a severe unexplained failure) triggers consultation within cooldown/hourly limits. Novelty alone is insufficient. AI runs separately; errors and timeouts leave local control running. The persisted diagnosis history is reloaded across restarts and matching hypotheses are included as untrusted context.
+
+The incident includes a bounded typed failure log. Up to three engineering improvements per answer are persisted as advisory text only; they cannot execute commands or set policies.
 
 Answers are validated before use. Proposed rules pass grammar, target-safety
 and incident replay checks, then shadow observation before promotion. The C

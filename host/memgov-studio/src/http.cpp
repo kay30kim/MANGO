@@ -3,9 +3,9 @@
 //   GET  /api/records?after=N    {"next":M,"status":{...},"records":[...raw NDJSON records...]}
 //   POST /api/command            body: "set-tier ..." or "set-proc ..." (sent with source=manual)
 //   POST /api/optimizer          body: "on" or "off" (planning on the host)
-//   POST /api/fault              body: advisor-hang | solver-hang | solver-error | studio-hang <s> |
+//   POST /api/fault              body: solver-hang | solver-error | studio-hang <s> |
 //                                      memgov-hang | memgov-kill | clear
-//   POST /api/advisor            JSON {"action": "once" (external AI) | "ml" | "mock" | "off"}
+//   POST /api/advisor            retired (410 Gone)
 //   GET  /api/scenarios          the preloaded scenario battery
 //   POST /api/scenario           body: "<name> [managed|baseline]" runs it on the target (live mode)
 //   GET  /api/bench              the planners on the preloaded synthetic cases
@@ -62,15 +62,6 @@ bool same_origin(const std::string &head) {
     if (!local) return false;  // reject DNS rebinding to the local listener
     if (host && origin) return ieq(*origin, "http://" + *host);
     return host.has_value();  // local CLI clients do not send Origin
-}
-
-Result<std::string> advisor_action(const std::string &head, const std::string &body) {
-    using R = Result<std::string>;
-    auto ct = header(head, "content-type");
-    if (!ct || !ieq(trim(split(*ct, ';')[0]), "application/json")) return R::err("expected application/json");
-    auto v = Value::parse(body);
-    if (!v || !(*v)["action"].as_str()) return R::err("expected JSON action");
-    return *(*v)["action"].as_str();
 }
 
 static void respond(sys::Socket &s, const char *code, const char *ctype, const std::string &body) {

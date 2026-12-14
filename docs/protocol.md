@@ -139,7 +139,7 @@ Agent to controller:
 | `ack` | `re`, `ok`, `code` (errno), `message`, plus request-specific fields: `outcome`, `epoch`, `holds` for leases, `applied` for commands, `installed`, `set_version`, `persisted` for rules, `probe` and `data` for probes |
 | `tel` | `rec`: one memgov record (sample, decision, event, lease event) as memgov published it |
 | `hb` | every 1 s: memgov up, level, free, total, lease holder and time left, `you_hold`, `epoch`, `queue`, `tel_dropped`, `incident_open` |
-| `incident` | `phase: open` (trigger, bounded evidence at the trigger) and `phase: close` (the full record with the investigator's finding, recurrence and novelty) |
+| `incident` | `phase: open` (trigger, bounded evidence at the trigger) and `phase: close` (the full record with investigator finding, recurrence, novelty, recovered status, contiguous failures and up to eight typed failure-log events) |
 | `rule_outcome` | a learned rule's firing judged 30 s later: `incident_followed` (with lead time), `no_incident`, `during_incident` |
 | `agent` | `memgov_up` / `memgov_down` |
 | `error` | `re`, `code` (bad_json, version, no_seq, stale_seq, no_hello, unknown_type, busy), `message` |

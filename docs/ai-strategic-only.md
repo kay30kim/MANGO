@@ -1,16 +1,24 @@
-# Strategic AI only
+# Strategic AI only — final refactor
 
-Baseline: 1d1a3fc (published). The runtime owner of numeric host plans is Studio's deterministic MILP, with grid warm start and existing local enforcement. The strategic QNX supervisor alone consults optional model providers, for unresolved failure diagnostics and candidate predictive rules. The agent now reports whether an incident closed after sustained recovery or reached the time limit. Known handled incidents do not trigger consultation merely because they are novel. Denied grants and terminations are service failures. Historical AI modes remain configuration aliases behind the common escalation gate.
+## Runtime architecture
 
-The bounded sup-ai.kb history is reloaded on start; up to three matching successful prior hypotheses are supplied as explicitly untrusted context. Proposals still pass the existing typed grammar, replay, shadow and promotion pipeline. No model is given direct control commands.
+Studio is a deterministic MILP controller (HiGHS, grid warm start) and telemetry/replay tool. The QNX supervisor runs the local deterministic solver and rule miner, and alone may consult an optional strategic model provider. The QNX Resource Manager remains the final policy authority. The tactical adapter source files, CLI paths, dashboard controls, planner rung and runtime state are removed; historical recordings and their SHA-256 verifier remain supported. Previous source and retired adapter tests remain reproducible from Git at 3ebce1b. The adaptive ML ensemble remains only in the offline forecast benchmark, not a controller or input to live MILP.
 
-Studio rejects retired tactical CLI options and commands, the advisor HTTP endpoint is retired, and the live controller never invokes advisor workers. The offline forecast benchmark and historical evidence remain. The hardened QNX batch API remains available to the deterministic Studio lease holder; the obsolete ai-live lease is rejected.
+The solver now validates its output against bounds, managed-process eligibility and caps before proposing a policy. Studio also checks the latest sample, governor generation, process start time and policy ownership before sending changes. This is a host-side stale-state check, not atomic end-to-end fencing for the legacy Studio stream. QNX's existing enforcement and lease fallback remain authoritative. The former AI-specific health-trial gate was not applied to every solver cycle: it required synthetic application reports that general QNX workloads may not provide. General per-application service-health rollback and a fully fenced Studio transport are future hardening work.
 
-Legacy adapter implementation and its internal contract tests are retained for historical evidence compatibility in this increment; they are not entry points for live operation. Full physical source removal and integration of reusable health-trial safeguards into deterministic planning require separate validation. The original 245 target checks are evidence of the baseline, not of this change.
+## Strategic escalation and memory
 
-## Validation on Yoga
+The model is consulted only behind the unresolved/failure gate: timeout, denied grant, termination, contiguous allocation failure or severe unexplained incident. Novelty alone is insufficient. A denied grant is treated conservatively as evidence of an unsatisfied memory request, not proof of a missed application deadline. All enabled legacy AI modes share the same gate. Cooldown, hourly quota and provider-disabled mode still apply.
 
-- Host C suites: all ten passed; the updated AI modes test passed and the updated strategic advisor suite passed 48 checks, including persistence/reload and checksum rejection.
-- Studio: 73 cases passed, zero failures (direct run and corrected PowerShell stderr/exit-status handling).
-- QNX x86_64 and aarch64le: the governor, agent, supervisor, integration test and advisor test cross-built successfully with warnings treated as errors.
-- No new hardware deployment, full scenario battery, real provider request or full bare-metal regression was performed. The published baseline remains 1d1a3fc. The strategic model sees the structured memory-incident record and bounded probes, not arbitrary OS/application log files. Recommendations are carried in the diagnostic hypothesis and verified rule proposals, not a separate improvement schema. The historical adapter code and tests remain in the source tree; live Studio entry points and execution are removed. The historical ML forecaster remains available for offline benchmark only.
+Each incident includes up to eight typed governor log events (denied grants, contiguous allocation failures, termination, reclaim acknowledgment and rejected control decisions during the incident). It carries only allowlisted event kinds and bounded numeric/errno data, not arbitrary application messages, file paths, shell commands or environment secrets. Probes remain bounded and typed. This is memory-domain log analysis, not a general-purpose QNX system/application log collector.
+
+The supervisor persists up to 64 consultation records in sup-ai.kb, with atomic replacement and CRC-32 integrity checks. At startup it reloads them; up to three successful matching historical hypotheses are included in subsequent requests explicitly as untrusted context. Model answers contain a diagnosis, confidence, typed probes, candidate rules, and up to three improvements (200 characters each) that are recorded only, never executed. Older replay responses without improvements are compatible. Proposed rules still undergo grammar/safety checks, historical replay and shadow observation before activation. A model cannot set caps/tiers directly or run commands.
+
+## Validation on Yoga and qnx-amd
+
+- First refactor 3ebce1b: full physical QNX regression passed 248 checks (83 integration, 105 standalone, 60 advisor).
+- Final refactor: physical QNX regression passed 251 checks (83 integration, 105 standalone, 63 strategic advisor). Target x86_64 and ARM64 cross-builds of modified C programs passed with -Werror; ARM64 runtime was not exercised.
+- Ten host C suites passed, including the agent log-ring regression, escalation modes and 51 strategic advisor checks. Studio built and all 58 remaining tests passed. Adapter-specific tests retired with the adapter implementation; deterministic policy validation, fallback, stale identity, HTTP origin and archived evidence verification remain covered.
+- QNX real-provider smoke blocked: curl was not available in PATH and OPENAI_API_KEY was not exported in the SSH environment. No credentials were printed and no paid request was made. Native provider and HTTP protocol tests used mock fixtures, not real model output.
+
+The last published stable commit before this work was 1d1a3fc. Existing user documentation edits were preserved and excluded from the refactor commits.

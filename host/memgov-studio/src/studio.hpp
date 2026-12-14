@@ -2,7 +2,7 @@
 //
 // Live mode keeps one SSH session open running `memgovctl stream --commands`: telemetry arrives as
 // NDJSON on its stdout, policy commands and the control-lease heartbeat go to its stdin. Planning
-// runs on the host on a fallback ladder (control.hpp): AI advisor -> MILP solver -> memgov's own
+// runs on the host on a fallback ladder (control.hpp): MILP solver -> memgov's own
 // rules -> plain QNX (memgov-guard on the target). Nothing a planner proposes is applied without
 // the host guards and memgov's own guards.
 #pragma once
@@ -13,9 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "advisor.hpp"
 #include "control.hpp"
-#include "manual_advisor.hpp"
 #include "optimizer.hpp"
 #include "session.hpp"
 #include "sys.hpp"
@@ -42,9 +40,7 @@ struct Args {
     bool open = false;
     double speed = 1.0, every_s = 5.0;
     std::optional<std::string> session;
-    std::optional<std::string> advisor;
-    std::optional<std::vector<std::string>> advisor_command;
-    uint64_t advisor_deadline_ms = 2000, solver_deadline_ms = 1500;
+    uint64_t solver_deadline_ms = 1500;
     double retry_s = 10.0;
     std::optional<std::string> battery;
     std::vector<std::string> only;
@@ -67,7 +63,6 @@ struct Faults {
 
 struct Controller {
     Ladder ladder;
-    std::unique_ptr<Advisor> advisor;
     sys::Clock::time_point last_progress, started;
     Value last = Value::object();  // the last cycle's planner timings, for the UI
 };
@@ -88,8 +83,6 @@ struct Shared : std::enable_shared_from_this<Shared> {
     std::shared_ptr<const Args> args;
     std::optional<std::string> host;
     Value battery;
-    std::mutex manual_m;
-    ManualAdvisor manual;
     std::mutex planning_action;
     std::mutex latest_m;
     std::optional<sys::Clock::time_point> latest_sample_at;
@@ -116,11 +109,12 @@ std::vector<std::string> ssh_command(const Args &a, const std::string &user, con
 Result<std::string> ssh_run(const Args &a, const std::string &user, const std::string &host, const std::string &remote, double timeout_s);
 Settings settings(const Args &a, const Observation &obs);
 const char *lease_holder(const Args &a);
-// Turns the advisor slot on ("ml", "mock") or back to what the command line asked for (nullopt).
+// Reset the deterministic fallback ladder.
 void reset_ladder(Shared &shared);
-// Fault injection: advisor-hang, solver-hang, solver-error, studio-hang [s], memgov-hang,
+// Fault injection: solver-hang, solver-error, studio-hang [s], memgov-hang,
 // memgov-kill, clear.
 Result<std::string> apply_fault(Shared &shared, const std::string &spec);
+bool same_policy_basis(const Value &before, const Value &after, const std::vector<Proposal> &props);
 // One planning cycle on the ladder: the optimizer record, if a planner produced a plan.
 std::optional<Value> cycle(const std::shared_ptr<Shared> &shared, Guards &guards, sys::Clock::time_point started);
 

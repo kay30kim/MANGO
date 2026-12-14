@@ -51,6 +51,7 @@
 #include "../common/mg_json.h"
 #include "../common/mg_util.h"
 #include "memgov_invest.h"
+#include "memgov_failure_log.h"
 
 #define AGENT_VERSION   "memgov-agent 1"
 #define PROTO_VERSION   1
@@ -656,6 +657,7 @@ typedef struct {
     uint64_t free_before, free_min;
     uint64_t time_low_ns, time_crit_ns, last_sample_t;
     int decisions, caps, terms, denied, contig;
+    mgf_log failure_log;
     int priv_n, before_n;
     aproc at_min[HIST_PROCS];       /* every process as it was at the worst point (it may exit before the close) */
     struct { int pid; uint64_t priv; } before[HIST_PROCS];   /* 10 s before the incident opened */
@@ -813,7 +815,9 @@ static void incident_close(uint64_t t, int recovered) {
        (unsigned long long)((t - inc.t_open) / 1000000ull), mg_level_names[inc.peak_level], (unsigned long long)(inc.time_low_ns / 1000000ull),
        (unsigned long long)(inc.time_crit_ns / 1000000ull), (unsigned long long)inc.free_before, (unsigned long long)inc.free_min, (unsigned long long)last_total,
        inc.decisions, inc.caps, inc.terms, inc.denied, inc.evidence_ms, inc.investigate_ms, inc.rules_before);
-    mw(&w, "\"recovered\":%s,", recovered ? "true" : "false");
+    mw(&w, "\"recovered\":%s,\"contig_failures\":%d,\"failure_log\":", recovered ? "true" : "false", inc.contig);
+    mgf_json(&inc.failure_log, &w);
+    mw(&w, ",");
     mw(&w, "\"finding\":{\"cause\":\"%s\",\"confidence\":%d,\"fingerprint\":", mgi_cause_names[f.cause], f.confidence);
     mw_str(&w, f.fingerprint);
     mw(&w, ",\"recurrence\":%d,\"novel\":%s,\"summary\":", seen_before + 1, novel ? "true" : "false");
@@ -848,7 +852,8 @@ static void incident_close(uint64_t t, int recovered) {
         mw_init(&w, rec, sizeof rec);
         mw(&w, "{\"id\":%llu,\"trigger\":\"%s\",\"finding\":{\"cause\":\"%s\",\"fingerprint\":", (unsigned long long)inc.id, trigger_kind(inc.trigger), mgi_cause_names[f.cause]);
         mw_str(&w, f.fingerprint);
-        mw(&w, ",\"recurrence\":%d,\"novel\":%s},\"truncated\":true}", seen_before + 1, novel ? "true" : "false");
+        mw(&w, ",\"recurrence\":%d,\"novel\":%s},\"truncated\":true,\"recovered\":%s,\"grants_denied\":%d,\"terminations\":%d,\"contig_failures\":%d}",
+            seen_before + 1, novel ? "true" : "false", recovered ? "true" : "false", inc.denied, inc.terms, inc.contig);
     }
     kb_add_incident(rec);
     kb_dirty = 1;
@@ -990,13 +995,15 @@ static void on_record(const char *line, size_t len) {
             incident_open(MGI_T_TERMINATE, t);
             inc.terms++;
         }
+        if (inc.open) mgf_capture(&inc.failure_log, &d, t);
         return;
     }
     if (strcmp(type, "event") != 0) return;
     mj_str(&d, mj_get(&d, 0, "kind"), kind, sizeof kind);
     if (!strcmp(kind, "grant_denied")) { incident_open(MGI_T_GRANT_DENIED, t); inc.denied++; }
     else if (!strcmp(kind, "contig_alloc_fail")) { incident_open(MGI_T_CONTIG, t); inc.contig++; }
-    else if (!strcmp(kind, "rule_fired") || !strcmp(kind, "rule_would_fire")) {
+    if (inc.open) mgf_capture(&inc.failure_log, &d, t);
+    if (!strcmp(kind, "rule_fired") || !strcmp(kind, "rule_would_fire")) {
         char id[24];
         mj_str(&d, mj_get(&d, 0, "rule"), id, sizeof id);
         uint32_t ver = (uint32_t)mj_int(&d, mj_get(&d, 0, "version"), 0);

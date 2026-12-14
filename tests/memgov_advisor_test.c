@@ -306,6 +306,12 @@ int main(int argc, char **argv) {
     mkdir(cfg.kb_dir, 0700);
 #endif
     contract_checks();
+    check(valid("{\"hypothesis\":\"x\",\"cause\":\"unexplained\",\"confidence\":70,\"probes\":[],\"rules\":[],\"improvements\":[\"inspect heap evidence\"]}"),
+          "strategic improvements are accepted as bounded advice");
+    check(!valid("{\"hypothesis\":\"x\",\"cause\":\"unexplained\",\"confidence\":70,\"probes\":[],\"rules\":[],\"improvements\":[1]}"),
+          "invalid strategic improvement is rejected");
+    check(!valid("{\"hypothesis\":\"x\",\"cause\":\"unexplained\",\"confidence\":70,\"probes\":[],\"rules\":[],\"improvements\":[\"a\",\"b\",\"c\",\"d\"]}"),
+          "strategic improvements cannot exceed the bounded count");
     strategic_memory_checks();
     solver_ack_checks();
     endpoint_checks();

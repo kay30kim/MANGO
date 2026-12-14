@@ -322,7 +322,7 @@ public:
         std::set<std::string> files = names;
         files.erase("SHA256SUMS");
         require(listed == files, "Manifest must cover every file except SHA256SUMS");
-        for (auto &[name, digest] : order) require(openai::sha256_hex(read(name)) == digest, "SHA-256 mismatch: " + name);
+        for (auto &[name, digest] : order) require(sha256_hex(read(name)) == digest, "SHA-256 mismatch: " + name);
         return "verified " + std::to_string(order.size()) + " files";
     }
 
