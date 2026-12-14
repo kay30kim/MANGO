@@ -34,6 +34,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/dispatch.h>
 #include <sys/neutrino.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -89,7 +90,11 @@ static void write_status(const char *state) {
  * keep_tiers: memgov will not be restarted, so its RLIMIT_FREEMEM tiers stay in force as the static
  * kernel protection (layer 1); only the per-process caps (RLIMIT_DATA, RLIMIT_AS) are taken away. */
 static int clear_stale_limits(int keep_tiers) {
+    if (!*state_path) return 0;
+    name_attach_t *lock = name_attach(NULL, "memgov-owner", 0);
+    if (!lock) { perror("memgov-guard: cannot claim recovery ownership"); return 0; }
     mg_recovery r = mg_recover_journal(state_path, keep_tiers);
+    name_detach(lock, 0);
     if (r.found || r.damaged || r.unreadable)
         fprintf(stdout, "memgov-guard: journal: %d limits, %d restored, %d process gone, %d changed since, %d failed, %d damaged slots, %d tiers kept%s\n",
                 r.found, r.restored, r.gone, r.changed, r.failed, r.damaged, r.kept, r.unreadable ? ", unreadable: nothing touched" : "");
@@ -206,8 +211,8 @@ int main(int argc, char **argv) {
     signal(SIGHUP, SIG_IGN);
     signal(SIGPIPE, SIG_IGN);
 
-    int stale = clear_stale_limits(0);          /* a memgov from before the guard may have died too */
-    if (stale) { last_cleared = stale; snprintf(last_reason, sizeof last_reason, "stale limits from an earlier memgov"); }
+    /* The child recovers after acquiring exclusive ownership. A second guard
+     * must never undo limits belonging to a still-running resource manager. */
     child = spawn_memgov(mg_argv, NULL);
     if (child == -1 || !wait_ready(5000)) {
         if (child != -1) { kill(child, SIGKILL); waitpid(child, NULL, 0); child = -1; }
@@ -215,7 +220,14 @@ int main(int argc, char **argv) {
         return 1;
     }
     pthread_t tid;
-    if (pthread_create(&tid, NULL, probe_thread, NULL) != 0) { perror("memgov-guard: thread"); return 1; }
+    int error = pthread_create(&tid, NULL, probe_thread, NULL);
+    if (error) {
+        fprintf(stderr, "memgov-guard: thread: %s\n", strerror(error));
+        kill(child, SIGKILL);
+        while (waitpid(child, NULL, 0) == -1 && errno == EINTR) {}
+        clear_stale_limits(0);
+        return 1;
+    }
     atomic_store(&probe_seq_changed_ns, now_ns());
     atomic_store(&probe_enabled, 1);
     write_status("watching");

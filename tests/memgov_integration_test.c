@@ -351,10 +351,25 @@ static void ownership_checks(void) {
     Limits a = limits(p), b = limits(q), now;
     check(a.valid && b.valid && a.data == 419430400 && b.data == 33554432 && a.start > 0,
           "test processes start with their own soft data limits (400 MiB, 32 MiB) and a readable start time");
+    pid_t broken = launch(0, "bad-journal.log", "exec ./memgov -c memgov-test-limits.conf -s '%s/missing/state'", work);
+    int code = wait_child(broken, 5000);
+    now = limits(p);
+    if (code < 0) stop(broken, SIGTERM);
+    check(code == 1 && strstr(read_log("bad-journal.log"), "stopping enforcement"),
+          "cannot start enforcement with an unwritable configured journal");
+    check(now.valid && now.data == a.data && now.freemem == a.freemem,
+          "failed journal leaves original data and freemem limits in force");
     start_governor("memgov-test-limits.conf", 0);
     /* memgov sets RLIMIT_DATA to the budget minus what PRIVATE_MEM counts but RLIMIT_DATA does not (data_gap) */
     Limits capped = limits(p);
     check(capped.valid && capped.data <= 67108864 && capped.data > 58720256, "the 64 MiB budget caps the process that had 400 MiB (minus the .bss/stack gap)");
+    pid_t rival = launch(0, "rival.log", "exec ./memgov-guard -s '%s' -o '%s/rival.status' -- ./memgov -c memgov-cockpit.conf -s '%s'", state, work, state);
+    code = wait_child(rival, 6500);
+    if (code < 0) stop(rival, SIGTERM);
+    now = limits(p);
+    check(code == 1 && strstr(read_log("rival.log"), "cannot claim memgov-owner") &&
+          now.valid && now.data == capped.data && now.freemem == capped.freemem && !access(state, F_OK),
+          "a competing guard cannot recover a live owner's journal or remove its limits");
     now = limits(q); check(now.valid && now.data == 33554432, "a stricter limit the process already had (32 MiB) is kept, not loosened to the budget");
     stop_governor(SIGTERM);
     now = limits(p); check(now.valid && now.data == 419430400 && now.freemem == a.freemem, "a clean stop puts back the original 400 MiB (not unlimited) and the original tier");
@@ -380,6 +395,8 @@ static void ownership_checks(void) {
     stale_event(&r); stop_governor(SIGTERM); now = limits(p);
     check(boolean(&r, "unreadable") == 1 && number(&r, "cleared") == 0 && now.valid && now.data == 104857600,
           "a torn journal is reported unreadable and nothing is touched");
+    check(!access(state, F_OK) && strstr(read_log("memgov.log"), "observation only"),
+          "unreadable journal survives shutdown for inspection");
     stop(p, SIGTERM); stop(q, SIGTERM); unlink(state); nap(1000);
 }
 
@@ -523,7 +540,7 @@ static void target_checks(void) {
     }
     check(orphan, "memgov-agent detects an unmapped /dev/shmem orphan via DCMD_PROC_MAPINFO");
     stream(); record(&r, output, "kind", "start", NULL, 0);
-    check(boolean(&r, "fixed_priority") == 1, "memgov dispatch channel uses _NTO_CHF_FIXED_PRIORITY (no priority inversion)");
+    check(boolean(&r, "fixed_priority") == 1, "memgov reports a fixed-priority dispatch channel");
     check(boolean(&r, "abilities_locked") == 1, "memgov locks unused root abilities via QNX procmgr_ability()");
     stop_governor(SIGTERM); nap(1000);
 }
@@ -583,5 +600,5 @@ int main(int argc, char **argv) {
     target_checks(); privilege_checks();
     cleanup();
     printf("\n%u passed, %u failed\n", passed, failed);
-    return failed || passed != 75 ? 1 : 0;
+    return failed || passed != 79 ? 1 : 0;
 }
