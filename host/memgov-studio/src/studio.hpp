@@ -117,7 +117,6 @@ Result<std::string> ssh_run(const Args &a, const std::string &user, const std::s
 Settings settings(const Args &a, const Observation &obs);
 const char *lease_holder(const Args &a);
 // Turns the advisor slot on ("ml", "mock") or back to what the command line asked for (nullopt).
-void set_advisor(Shared &shared, const std::optional<std::string> &spec, bool reset);
 void reset_ladder(Shared &shared);
 // Fault injection: advisor-hang, solver-hang, solver-error, studio-hang [s], memgov-hang,
 // memgov-kill, clear.

@@ -47,6 +47,28 @@ static void solver_ack_checks(void) {
     check(!solver_changed_ms, "explicit solver refusal permits fresh recomputation");
 }
 
+static void strategic_memory_checks(void) {
+    char path[300];
+    kb_path(path, sizeof path, "sup-ai.kb");
+    // Scratch KB only. Simulate a process restart by clearing the in-memory ring.
+    const char *entry = "{\"ok\":true,\"fingerprint\":\"test-failure\",\"hypothesis\":\"unverified fixture\"}";
+    ailog_add(entry);
+    for (int k = 0; k < 64; ++k) { free(ailog[k]); ailog[k] = NULL; }
+    nailog = ailog_head = 0;
+    ailog_load();
+    check(nailog == 1 && !strcmp(ailog[0], entry), "strategic diagnosis persists and reloads after restart");
+    for (int k = 0; k < 64; ++k) { free(ailog[k]); ailog[k] = NULL; }
+    nailog = ailog_head = 0;
+    // An invalid checksum cannot seed strategic memory.
+    FILE *f = fopen(path, "wb");
+    check(f != NULL, "open scratch memory file for corruption test");
+    fputs("memgov-supervisor ai 1\n{}\ncrc32 00000000\n", f);
+    fclose(f);
+    ailog_load();
+    check(nailog == 0, "corrupt strategic memory is ignored");
+    remove(path);
+}
+
 static int valid(const char *json) {
     mj_tok t[1024];
     mj_doc d;
@@ -284,6 +306,7 @@ int main(int argc, char **argv) {
     mkdir(cfg.kb_dir, 0700);
 #endif
     contract_checks();
+    strategic_memory_checks();
     solver_ack_checks();
     endpoint_checks();
 #ifndef _WIN32

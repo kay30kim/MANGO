@@ -116,13 +116,11 @@ Install curl and its TLS dependencies through your QNX image setup; the bundle
 contains the C programs. Keep the key in the environment, not a config or command
 argument. Curl receives it over stdin and verifies TLS.
 
-An investigated memory incident triggers consultation within cooldown/hourly
-limits. AI runs separately; errors and timeouts leave local control running.
+Only an unresolved or failed incident (e.g. timeout, denied grant, termination or a severe unexplained failure) triggers consultation within cooldown/hourly limits. Novelty alone is insufficient. AI runs separately; errors and timeouts leave local control running. The persisted diagnosis history is reloaded across restarts and matching hypotheses are included as untrusted context.
 
 Answers are validated before use. Proposed rules pass grammar, target-safety
-and incident replay checks, then shadow observation before promotion. This C
-rule advisor is separate from the studio's tier/cap advisor (`memgov-studio advisor-api`);
-porting that advisor contract is not part of the local solver.
+and incident replay checks, then shadow observation before promotion. The C
+rule advisor is strategic only; Studio's tactical tier/cap advisor is retired. See [Strategic AI only](ai-strategic-only.md).
 
 Events: `runtime/memgov-supervisor.log`; answers/errors:
 `runtime/supervisor-kb/sup-ai.kb`.

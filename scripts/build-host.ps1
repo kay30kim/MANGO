@@ -66,9 +66,15 @@ if (-not $NoTest) {
             New-Item -ItemType Directory -Force $work | Out-Null
             $testArgs = @((Join-Path $Out 'memgov-supervisor.exe'), (Join-Path $Root 'tests\fixtures\ai-replay.ndjson'), $work)
         }
-        $result = & $exe @testArgs 2>&1 | Select-Object -Last 1
+        # Native stderr is diagnostic output; only the executable's exit code decides success.
+        $previousPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $result = & $exe @testArgs 2>&1 | Select-Object -Last 1
+            $testExitCode = $LASTEXITCODE
+        } finally { $ErrorActionPreference = $previousPreference }
         Write-Host "$([IO.Path]::GetFileNameWithoutExtension($exe)) : $result"
-        if ($LASTEXITCODE -ne 0) { throw "$exe failed" }
+        if ($testExitCode -ne 0) { throw "$exe failed" }
     }
 }
 Write-Output "Built into $Out and $StudioOut"

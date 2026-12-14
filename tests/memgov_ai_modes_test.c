@@ -53,13 +53,13 @@ static int agent(void) {
             send_line(out);
             send_line("{\"v\":1,\"type\":\"incident\",\"phase\":\"close\",\"incident\":{\"id\":1,\"wall\":\"2026-12-12T12:00:00Z\",\"trigger\":\"low\","
                  "\"peak_level\":\"low\",\"duration_ms\":25,\"free_before\":600000000,\"free_min\":220000000,\"total\":4294967296,\"decisions\":1,"
-                 "\"caps\":0,\"terminations\":0,\"grants_denied\":0,\"finding\":{\"cause\":\"demand_burst\",\"confidence\":85,"
-                 "\"fingerprint\":\"demand_burst:nav-maps:low\",\"recurrence\":4,\"novel\":false,\"summary\":\"explained\"},"
+                 "\"caps\":0,\"terminations\":0,\"grants_denied\":0,\"recovered\":true,\"finding\":{\"cause\":\"demand_burst\",\"confidence\":85,"
+                 "\"fingerprint\":\"demand_burst:nav-maps:low\",\"recurrence\":4,\"novel\":true,\"summary\":\"explained\"},"
                  "\"processes\":[{\"name\":\"map-updater\",\"at_min\":500000000,\"growth\":400000000,\"age_ms\":1500}]}}");
             SLEEP_MS(150);
             send_line("{\"v\":1,\"type\":\"incident\",\"phase\":\"close\",\"incident\":{\"id\":2,\"wall\":\"2026-12-12T12:00:05Z\",\"trigger\":\"critical\","
                  "\"peak_level\":\"critical\",\"duration_ms\":50,\"free_before\":600000000,\"free_min\":80000000,\"total\":4294967296,\"decisions\":2,"
-                 "\"caps\":1,\"terminations\":0,\"grants_denied\":1,\"finding\":{\"cause\":\"demand_burst\",\"confidence\":75,"
+                 "\"caps\":1,\"terminations\":0,\"grants_denied\":1,\"recovered\":false,\"finding\":{\"cause\":\"demand_burst\",\"confidence\":75,"
                  "\"fingerprint\":\"demand_burst:fleet-sync:critical\",\"recurrence\":1,\"novel\":true,\"summary\":\"critical burst\"},"
                  "\"processes\":[{\"name\":\"map-updater\",\"at_min\":900000000,\"growth\":700000000,\"age_ms\":1800}]}}");
         } else if (mj_eq(&d, type, "lease")) {
@@ -137,9 +137,9 @@ int main(int argc, char **argv) {
 #endif
     static const struct { const char *mode, *r1, *r2; int c1, c2; } cases[] = {
         { "disabled", "mode_disabled", "mode_disabled", 0, 0 },
-        { "failure_triggered", "no_failure_trigger", "failure_triggered", 0, 1 },
-        { "event_driven", "explained_deterministically", "novel", 0, 1 },
-        { "unrestricted", "unrestricted", NULL, 1, 1 },
+        { "failure_triggered", "resolved_or_no_failure", "unresolved_failure", 0, 1 },
+        { "event_driven", "resolved_or_no_failure", "unresolved_failure", 0, 1 },
+        { "unrestricted", "resolved_or_no_failure", "unresolved_failure", 0, 1 },
     };
     for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
         gate g[8];

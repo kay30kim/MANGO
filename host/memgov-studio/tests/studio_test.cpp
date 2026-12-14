@@ -690,14 +690,17 @@ static Value mk_sample() {
 static std::shared_ptr<Shared> mk_shared() {
     auto a = std::make_shared<const Args>(parse_args_from({"studio", "live", "--advisor-command", R"(["unused-external-command"])"}));
     auto s = new_shared(StoreStatus{}, a, Value::object());
+    manual::observe(*s, mk_sample()); // archived advisor harness only
     s->ingest(mk_sample().dump());
     return s;
 }
 static void healthy(Shared &s) {
-    for (int requests = 1; requests <= 5; requests++)
-        s.ingest(obj({{"type", "event"}, {"kind", "report"}, {"pid", 7},
-                      {"items", obj({{"health", 1}, {"requests", requests}, {"failures", 0}, {"p99_us", 100}, {"rps_milli", 10000}})}})
-                     .dump());
+    for (int requests = 1; requests <= 5; requests++) {
+        auto rec = obj({{"type", "event"}, {"kind", "report"}, {"pid", 7},
+                        {"items", obj({{"health", 1}, {"requests", requests}, {"failures", 0}, {"p99_us", 100}, {"rps_milli", 10000}})}});
+        manual::observe(s, rec); // archived advisor harness only
+        s.ingest(rec.dump());
+    }
 }
 static void pending(Shared &s) {
     std::lock_guard<std::mutex> g(s.manual_m);
@@ -738,6 +741,7 @@ TEST(pid_reuse_and_stale_health_block_a_new_request) {
     CHECK(!manual::request(*s));
     Value next = mk_sample();
     next["procs"].as_array_mut()->at(0)["start_ns"] = Value(11);
+    manual::observe(*s, next);
     s->ingest(next.dump());
     CHECK(s->manual.health.empty());
     CHECK(!manual::request(*s));
@@ -853,6 +857,20 @@ TEST(ssh_keeps_port_identity_and_pinned_host_file_as_arguments) {
     CHECK(pair("-p", "2232"));
     CHECK(has("UserKnownHostsFile=\"C:/manual keys/known_hosts\""));
     CHECK(has("StrictHostKeyChecking=yes") && !has("StrictHostKeyChecking=no"));
+}
+
+TEST(tactical_advisor_commands_are_retired_before_any_connection) {
+    CHECK(run_studio({"studio", "advisor-api"}) == 2);
+    CHECK(run_studio({"studio", "advisor-openai"}) == 2);
+    CHECK(run_studio({"studio", "advisor-ml"}) == 2);
+    CHECK(run_studio({"studio", "advisor-mock"}) == 2);
+    CHECK(run_studio({"studio", "live", "--host", "invalid", "--advisor", "ml"}) == 2);
+    CHECK(run_studio({"studio", "live", "--advisor-command", "[]"} ) == 2);
+    auto a = std::make_shared<const Args>(parse_args_from({"studio", "live"}));
+    auto s = new_shared(StoreStatus{}, a, Value::object());
+    CHECK(s->ctl.ladder.active == Level::Solver);
+    CHECK(!apply_fault(*s, "advisor-hang"));
+    CHECK(!s->ctl.advisor);
 }
 
 TEST(external_command_preserves_spaces_and_stays_off_the_probe_ladder) {

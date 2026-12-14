@@ -99,7 +99,7 @@ $install = 'set -e; cd memgov-demo; chmod 755 cluster nav-cache memload mem-hog 
 $listing = Invoke-Vm $HostAddress 'qnxuser' $install
 if ($LASTEXITCODE -ne 0) { throw "Installing workloads failed: $listing" }
 Write-Host ("installed workloads: " + (($listing -split "`n") -join ' '))
-# The manual lab behind "Ask AI once" (docs/manual-demo.md): cache applications that report their health
+# The manual cache lab (docs/manual-demo.md): cache applications that report their health
 if (Test-Path (Join-Path $qnx 'memory_workload')) {
     Invoke-Vm $HostAddress 'qnxuser' 'mkdir -p memgov-lab' | Out-Null
     Copy-ToVm $HostAddress 'qnxuser' @((Join-Path $qnx 'memory_workload'), (Join-Path $qnx 'memload'), (Join-Path $Root 'scripts\target\manual-lab.sh')) 'memgov-lab/'

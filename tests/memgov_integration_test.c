@@ -535,7 +535,7 @@ static int submit_tiers(int fd, const memgov_status_t *s, uint32_t normal, uint3
 static void batch_checks(void) {
     int fd = open(MEMGOV_PATH, O_RDONLY);
     if (fd < 0) die("open memgov for live-plan checks");
-    memgov_lease_msg_t lease = {.in = {.ms = 5000, .holder = "ai-live", .mode = "test"}};
+    memgov_lease_msg_t lease = {.in = {.ms = 5000, .holder = "studio", .mode = "test"}};
     memgov_status_t before, after;
     if (devctl(fd, DCMD_MEMGOV_LEASE, &lease, sizeof lease, NULL) || lease.out.result ||
         devctl(fd, DCMD_MEMGOV_STATUS, &before, sizeof before, NULL)) die("acquire live-plan lease");
@@ -547,7 +547,7 @@ static void batch_checks(void) {
           submit_tiers(fd, &after, 930, 730) == EAGAIN,
           "a two-tier batch consumes one decision and the third batch is rate limited");
     memset(&lease, 0, sizeof lease);
-    strcpy(lease.in.holder, "ai-live");
+    strcpy(lease.in.holder, "studio");
     check(!devctl(fd, DCMD_MEMGOV_LEASE, &lease, sizeof lease, NULL) && !lease.out.result &&
           !devctl(fd, DCMD_MEMGOV_STATUS, &after, sizeof after, NULL) && !after.lease_active &&
           !memcmp(before.tier, after.tier, sizeof before.tier), "live-plan release restores both configured tiers");

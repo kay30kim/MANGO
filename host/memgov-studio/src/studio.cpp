@@ -33,12 +33,11 @@ static std::vector<std::string> secret_env = {"OPENAI_API_KEY"};
 // ---------------------------------------------------------------- arguments
 
 [[noreturn]] void usage() {
-    std::cerr << "SSH options: --identity <path> --known-hosts <path>\nExternal AI (paused until Ask AI once): --advisor-command <JSON argv array> "
-                 "--advisor-deadline-ms 30000\n";
+    std::cerr << "SSH options: --identity <path> --known-hosts <path>\n";
     std::cerr << "usage:\n"
                  "  memgov-studio live --host <ip> [--user root] [--port 22] [--target-profile qemu|bare-metal] [--ctl <path>] [--record <name>] [--sessions <dir>]\n"
-                 "                     [--no-optimizer] [--dry-run] [--interval <s>] [--reserve-mib <n>] [--advisor ml|mock|<cmd>]\n"
-                 "                     [--advisor-deadline-ms <n>] [--solver-deadline-ms <n>] [--retry-s <s>] [--http <addr>] [--duration <s>] [--open]\n"
+                 "                     [--no-optimizer] [--dry-run] [--interval <s>] [--reserve-mib <n>]\n"
+                 "                     [--solver-deadline-ms <n>] [--retry-s <s>] [--http <addr>] [--duration <s>] [--open]\n"
                  "  memgov-studio battery --host <ip> [--only a,b] [--modes managed,baseline] [--repeat 1..100] [--seconds <s>] [--battery <file>] [--open]\n"
                  "  memgov-studio replay <session> [--speed <x>] [--optimizer] [--http <addr>] [--open]\n"
                  "  memgov-studio optimize <session> [--every <s>]\n"
@@ -50,9 +49,7 @@ static std::vector<std::string> secret_env = {"OPENAI_API_KEY"};
                  "  memgov-studio verify <scenario-session>... [--json]\n"
                  "  memgov-studio verify-evidence <campaign.zip|dir>\n"
                  "  memgov-studio capacity <sweep-dir>... [--scenario ram-contract] [--reference static] [--target adaptive] [--json]\n"
-                 "  memgov-studio advisor-ml\n"
-                 "  memgov-studio advisor-mock\n"
-                 "  memgov-studio advisor-api [--api responses|chat] [--base-url <url>] [--model <name>] [--key-env <VAR>] [--timeout-s <s>] [--out <dir>]\n";
+                 ;
     std::exit(2);
 }
 
@@ -170,7 +167,6 @@ void Shared::ingest(const std::string &line) {
         std::lock_guard<std::mutex> g(latest_m);
         latest_sample_at = Clock::now();
     }
-    manual::observe(*this, *v);
     {
         std::lock_guard<std::mutex> g(store_m);
         store.push(line, *v);
@@ -246,9 +242,7 @@ Value Shared::control_json() {
 
 std::shared_ptr<Shared> new_shared(StoreStatus status, std::shared_ptr<const Args> a, Value battery) {
     auto s = std::make_shared<Shared>(std::move(status));
-    Level top = a->advisor ? Level::Advisor : Level::Solver;
-    if (a->advisor) s->ctl.advisor = std::make_unique<Advisor>(*a->advisor);
-    s->ctl.ladder = Ladder(top, a->retry_s);
+    s->ctl.ladder = Ladder(Level::Solver, a->retry_s);
     s->ctl.started = s->ctl.last_progress = Clock::now();
     s->optimizer_on = a->optimizer;
     s->dry_run = a->dry_run;
@@ -467,63 +461,6 @@ static Result<Outcome> run_solver(const std::shared_ptr<Shared> &shared, const O
     });
 }
 
-// The advisor (outside the controller lock: asking can take up to its deadline). The solver checks
-// the advisor's plan and overrules it when its own is clearly cheaper.
-static Result<Outcome> run_advisor(const std::shared_ptr<Shared> &shared, const Observation &obs) {
-    std::unique_ptr<Advisor> adv;
-    {
-        std::lock_guard<std::mutex> g(shared->ctl_m);
-        adv = std::move(shared->ctl.advisor);
-    }
-    if (!adv) return Result<Outcome>::err("no advisor configured");
-    Settings s = settings(*shared->args, obs);
-    std::vector<Model> ms = models(obs);
-    Value msg = observation_message(obs, ms, s);
-    auto t = Clock::now();
-    auto answer = adv->ask(msg, milliseconds(shared->args->advisor_deadline_ms));
-    double advisor_ms = duration<double, std::milli>(Clock::now() - t).count();
-    {
-        std::lock_guard<std::mutex> g(shared->ctl_m);
-        if (!shared->ctl.advisor) shared->ctl.advisor = std::move(adv);
-    }
-    if (!answer) return Result<Outcome>::err(answer.error());
-    auto [plan, explanation] = answer.value();
-    auto v = validate(obs, ms, plan);
-    if (!v) return Result<Outcome>::err(v.error());
-    Outcome out;
-    out.current = Plan::keep(obs.tier_normal, obs.tier_background);
-    out.best = plan;
-    out.current_result = simulate(obs, ms, out.current, s, out.current);
-    out.best_result = simulate(obs, ms, plan, s, out.current);
-    out.candidates = 1;
-    out.models = ms;
-    out.planner = "advisor";
-    out.stats = obj({{"explanation", explanation}, {"advisor_ms", std::round(advisor_ms * 10.0) / 10.0}});
-    auto check = run_solver(shared, obs);
-    if (check) {
-        Outcome &c = check.value();
-        bool is_ml = shared->args->advisor && *shared->args->advisor == "ml";
-        double margin = std::max(0.05 * out.best_result.cost, 10.0);
-        // The Adaptive ML advisor models unmodeled SHM and launch drawdowns that the linear model
-        // misses: the linear MILP overrules it only if its plan adds critical deficit or gives up
-        // reserve safety for a clearly lower cost.
-        bool ml_safe = out.best_result.deficit_mib_s[0] <= 1e-6 && out.best_result.min_free + 1e-6 >= c.best_result.min_free;
-        bool overruled = (is_ml && ml_safe) ? false : c.best_result.cost < out.best_result.cost - margin;
-        Value note = obj({{"solver_cost", std::round(c.best_result.cost * 10.0) / 10.0}, {"advisor_cost", std::round(out.best_result.cost * 10.0) / 10.0},
-                          {"overruled", overruled}, {"ml_protected", is_ml && ml_safe}});
-        if (overruled) {
-            c.planner = "milp (overruled the advisor)";
-            c.stats["advisor"] = obj({{"plan", out.best.to_json()}, {"explanation", explanation}, {"check", note}});
-            out = c;
-        } else {
-            out.stats["solver_check"] = note;
-            out.stats["milp"] = c.stats;
-        }
-    } else
-        out.stats["solver_check"] = obj({{"error", check.error()}});
-    return out;
-}
-
 static void control_event(Shared &shared, const char *event, Level from, Level to, const std::string &reason) {
     shared.host_record(obj({{"type", "control"}, {"t_ns", (unsigned long long)shared.t_ns()}, {"event", event}, {"from", level_name(from)},
                             {"to", level_name(to)}, {"level", level_name(to)}, {"label", level_label(to)}, {"reason", reason}}));
@@ -560,8 +497,7 @@ std::optional<Value> cycle(const std::shared_ptr<Shared> &shared, Guards &guards
             active = shared->ctl.ladder.active;
         }
         Result<Outcome> r = Result<Outcome>::err("");
-        if (active == Level::Advisor) r = run_advisor(shared, obs);
-        else if (active == Level::Solver) r = run_solver(shared, obs);
+        if (active == Level::Solver) r = run_solver(shared, obs);
         else break;
         if (r) outcome = std::move(r.value());
         else {
@@ -585,7 +521,7 @@ std::optional<Value> cycle(const std::shared_ptr<Shared> &shared, Guards &guards
         }
         if (probe) {
             Level up = *probe;
-            auto r = up == Level::Advisor ? run_advisor(shared, obs) : run_solver(shared, obs);
+            auto r = run_solver(shared, obs);
             if (r) {
                 std::pair<Level, Level> ft;
                 {
@@ -604,7 +540,6 @@ std::optional<Value> cycle(const std::shared_ptr<Shared> &shared, Guards &guards
             }
         }
     }
-    if (outcome) manual::cycle(*shared, obs, samples.back(), *outcome);
     Level level;
     uint64_t elapsed_us = (uint64_t)duration_cast<microseconds>(Clock::now() - t0).count();
     {
@@ -626,24 +561,19 @@ std::optional<Value> cycle(const std::shared_ptr<Shared> &shared, Guards &guards
         return std::nullopt;
     }
     const Outcome &out = *outcome;
-    bool external = out.planner == "advisor-external";
     // Serialize sends with Planning off, so its lease release follows all earlier planner
     // commands and no in-flight solve can install a new cap afterward.
     std::lock_guard<std::mutex> action(shared->planning_action);
     if (live && !shared->optimizer_on) return std::nullopt;
-    std::vector<Proposal> props = external ? std::vector<Proposal>{} : proposals(obs, out);
+    std::vector<Proposal> props = proposals(obs, out);
     auto verdicts = guards.check(obs, props, now_s);
     Array listed;
-    if (external)
-        listed.push_back(obj({{"target", "atomic live-plan"}, {"command", "live-plan"}, {"reason", "current identity and solver check"},
-                              {"verdict", manual::apply(*shared, obs, out, dry)}}));
     for (size_t i = 0; i < props.size() && i < verdicts.size(); i++) {
         const Proposal &p = props[i];
         std::string verdict;
         if (verdicts[i].send && dry) verdict = "dry-run: not sent";
         else if (verdicts[i].send) {
-            const char *source = out.planner == "advisor" ? "advisor" : "solver";
-            auto r = shared->send_command(p.command + " source=" + source + " reason=" + p.reason);
+            auto r = shared->send_command(p.command + " source=solver reason=" + p.reason);
             verdict = r ? "sent" : "not sent: " + r.error();
         } else verdict = "rejected by host guard: " + verdicts[i].reason;
         listed.push_back(obj({{"target", p.target}, {"command", p.command}, {"reason", p.reason}, {"verdict", verdict}}));
@@ -660,17 +590,6 @@ std::optional<Value> cycle(const std::shared_ptr<Shared> &shared, Guards &guards
     return rec;
 }
 
-void set_advisor(Shared &shared, const std::optional<std::string> &spec, bool reset) {
-    std::lock_guard<std::mutex> g(shared.ctl_m);
-    Controller &c = shared.ctl;
-    std::optional<std::string> s = spec ? spec : shared.args->advisor;
-    if (s) {
-        if (!c.advisor || c.advisor->spec != *s) c.advisor = std::make_unique<Advisor>(*s);
-    } else c.advisor.reset();
-    Level top = c.advisor ? Level::Advisor : Level::Solver;
-    if (reset || c.ladder.top != top) c.ladder = Ladder(top, shared.args->retry_s);
-}
-
 void reset_ladder(Shared &shared) {
     std::lock_guard<std::mutex> g(shared.ctl_m);
     shared.ctl.ladder = Ladder(shared.ctl.ladder.top, shared.args->retry_s);
@@ -681,13 +600,7 @@ Result<std::string> apply_fault(Shared &shared, const std::string &spec) {
     auto words = split_ws(spec);
     std::string kind = words.empty() ? "" : words[0];
     R r = R::err("");
-    if (kind == "advisor-hang") {
-        std::lock_guard<std::mutex> g(shared.ctl_m);
-        if (shared.ctl.advisor) {
-            shared.ctl.advisor->set_hang(true);
-            r = R(std::string("the advisor stops answering"));
-        } else r = R::err("no advisor configured (start with --advisor mock or turn it on)");
-    } else if (kind == "solver-hang") {
+    if (kind == "solver-hang") {
         shared.faults.solver_hang = true;
         r = R(std::string("the solver stops answering"));
     } else if (kind == "solver-error") {
@@ -712,10 +625,6 @@ Result<std::string> apply_fault(Shared &shared, const std::string &spec) {
         {
             std::lock_guard<std::mutex> g(shared.faults.m);
             shared.faults.studio_hang_until.reset();
-        }
-        {
-            std::lock_guard<std::mutex> g(shared.ctl_m);
-            if (shared.ctl.advisor) shared.ctl.advisor->set_hang(false);
         }
         r = R(std::string("faults cleared; levels come back at their next probe"));
     } else r = R::err("unknown fault \"" + spec + "\"");
@@ -761,7 +670,6 @@ static void spawn_controller(const std::shared_ptr<Shared> &shared) {
     std::thread([s = shared] {
         while (!s->stop) {
             sleep_s(1);
-            manual::monitor(*s);
             if (s->studio_hung() || s->dry_run || !s->optimizer_on) continue;
             bool holds, fresh;
             const char *mode;
@@ -1146,6 +1054,17 @@ static std::vector<std::string> paths_after_command(const Args &a) {
 }
 
 int run_studio(const std::vector<std::string> &raw) {
+    // Retired tactical advisor flags/commands must fail before a connection or process starts.
+    if (raw.size() > 1 && (raw[1] == "advisor-ml" || raw[1] == "advisor-mock" ||
+                           raw[1] == "advisor-api" || raw[1] == "advisor-openai")) {
+        std::cerr << "Tactical advisors retired; use the strategic supervisor for incident analysis.\n";
+        return 2;
+    }
+    for (size_t i = 2; i < raw.size(); ++i)
+        if (raw[i] == "--advisor" || raw[i] == "--advisor-command" || raw[i] == "--advisor-deadline-ms") {
+            std::cerr << "Tactical advisor options retired; Studio uses MILP.\n";
+            return 2;
+        }
     auto a = std::make_shared<const Args>(parse_args_from(raw));
     const std::string &cmd = a->cmd;
     bool as_json = std::find(a->raw.begin(), a->raw.end(), "--json") != a->raw.end();
@@ -1163,9 +1082,6 @@ int run_studio(const std::vector<std::string> &raw) {
         return 0;
     }
     if (cmd == "plms") return plms(*a);
-    if (cmd == "advisor-ml") return run_ml();
-    if (cmd == "advisor-mock") return run_mock();
-    if (cmd == "advisor-api" || cmd == "advisor-openai") return openai::command(a->raw);
     if (cmd == "forecast-bench") return forecast_bench(paths_after_command(*a), as_json) ? 0 : 1;
     if (cmd == "capacity") return capacity::command(a->raw);
     if (cmd == "sdv-report") return sdv::command(a->raw);

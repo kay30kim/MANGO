@@ -1619,7 +1619,7 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         char why[160] = "live plan accepted; verify enforcement telemetry";
         int err = 0;
         long long free_now = value_now(free_id);
-        if (!caller_allowed(ctp) || dry_run || !lease.active || lease.fenced || lease.expires_ns <= now || strcmp(lease.holder, "ai-live")) err = EPERM;
+        if (!caller_allowed(ctp) || dry_run || !lease.active || lease.fenced || lease.expires_ns <= now || strcmp(lease.holder, "studio")) err = EPERM;
         else if (!req.governor_start_ns || req.governor_start_ns != mg_read_start_ns(getpid()) ||
                  req.sample_ns > now || now - req.sample_ns > 2000 * MG_MS) err = ESTALE;
         else if (req.count > MEMGOV_LIVE_CAPS || req.normal < cfg.tier_min[MG_NORMAL] || req.normal > cfg.tier_max[MG_NORMAL] ||
@@ -1657,13 +1657,13 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         res->result = err;
         if (err) {
             snprintf(res->message, sizeof res->message, "live preflight rejected: %s (%s)", strerror(err), why);
-            decision_reject("ai-live", "live_plan", 0, res->message, err);
+            decision_reject("solver", "live_plan", 0, res->message, err);
         } else {
             cfg = next_cfg;
             st = next_st;
             for (uint32_t k = 0; k < req.count; ++k) {
                 procs[indexes[k]] = next_proc[k];
-                if (has[k]) apply_action(&actions[k], "ai-live", "live_plan", now, "validated batch");
+                if (has[k]) apply_action(&actions[k], "solver", "live_plan", now, "validated batch");
             }
             run_rules(now, "live_plan", now);
             res->applied = 1;
@@ -1748,6 +1748,7 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         safe_copy(mode, sizeof mode, req.mode[0] ? req.mode : "remote");
         memset(res, 0, sizeof *res);
         if (!caller_allowed(ctp)) { res->result = EPERM; safe_copy(res->message, sizeof res->message, "caller may not hold the control lease"); }
+        else if (!strcmp(holder, "ai-live") || !strcmp(mode, "advisor")) { res->result = EPERM; safe_copy(res->message, sizeof res->message, "tactical advisor retired"); }
         else if (req.ms && (req.ms < 200 || req.ms > 60000)) { res->result = EINVAL; safe_copy(res->message, sizeof res->message, "lease must be 200..60000 ms (0 releases it)"); }
         else if (fenced_now(now)) {
             res->result = EBUSY;

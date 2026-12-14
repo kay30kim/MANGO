@@ -327,7 +327,6 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
     {
         std::lock_guard<std::mutex> action(shared->planning_action);
         shared->scenario_running = true;
-        manual::withdraw(*shared);
         planning_before = shared->optimizer_on.exchange(false);
     }
     auto names = all_names(battery);
@@ -342,10 +341,7 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
                                         {"expect", sc["expect"]}, {"faults", sc["faults"]}}));
         auto f = apply_fault(*shared, "clear");
         if (!f) return R::err(f.error());
-        std::optional<std::string> advisor_spec;
-        if (auto s = sc["advisor"].as_str()) advisor_spec = *s;
-        else if (sc["advisor"] == true) advisor_spec = "mock";
-        set_advisor(*shared, advisor_spec, true);
+        reset_ladder(*shared);
         if (auto r = ssh_run(a, "root", host, stop_command(names), TIMEOUT_S); !r) return R::err(r.error());
         std::string config = spec.config;
         const Object *ram_cfg = battery["ram_scaling"]["config"].as_object();

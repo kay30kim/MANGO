@@ -752,7 +752,7 @@ static void incident_open(int trigger, uint64_t t) {
     broadcast(buf, w.len, 1, 0);
 }
 
-static void incident_close(uint64_t t) {
+static void incident_close(uint64_t t, int recovered) {
     mgi_input in;
     memset(&in, 0, sizeof in);
     in.trigger = inc.trigger;
@@ -813,6 +813,7 @@ static void incident_close(uint64_t t) {
        (unsigned long long)((t - inc.t_open) / 1000000ull), mg_level_names[inc.peak_level], (unsigned long long)(inc.time_low_ns / 1000000ull),
        (unsigned long long)(inc.time_crit_ns / 1000000ull), (unsigned long long)inc.free_before, (unsigned long long)inc.free_min, (unsigned long long)last_total,
        inc.decisions, inc.caps, inc.terms, inc.denied, inc.evidence_ms, inc.investigate_ms, inc.rules_before);
+    mw(&w, "\"recovered\":%s,", recovered ? "true" : "false");
     mw(&w, "\"finding\":{\"cause\":\"%s\",\"confidence\":%d,\"fingerprint\":", mgi_cause_names[f.cause], f.confidence);
     mw_str(&w, f.fingerprint);
     mw(&w, ",\"recurrence\":%d,\"novel\":%s,\"summary\":", seen_before + 1, novel ? "true" : "false");
@@ -947,7 +948,7 @@ static void on_sample(const mj_doc *d) {
         if (level == MG_OK) { if (!inc.t_ok_since) inc.t_ok_since = t; } else inc.t_ok_since = 0;
         uint64_t quiet = 5000000000ull;
         int ok_long = inc.t_ok_since && t - inc.t_ok_since >= quiet && t - inc.t_last_trigger >= quiet;
-        if (ok_long || t - inc.t_open > 120000000000ull) incident_close(t);
+        if (ok_long || t - inc.t_open > 120000000000ull) incident_close(t, ok_long);
     }
     outcome_tick(t);
 }

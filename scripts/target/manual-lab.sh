@@ -1,5 +1,5 @@
 #!/bin/sh
-# The manual lab behind the studio's "Ask AI once" (docs/manual-demo.md): three cache applications that
+# The manual cache lab (docs/manual-demo.md): three cache applications that
 # report request and cache health to memgov, and an optional memory load. Run as qnxuser on the target,
 # with memgov started on config/memgov-multi.conf (it classifies the three applications).
 #

@@ -642,11 +642,10 @@
     {
       "name": "fallback-drill",
       "title": "Fallback ladder drill",
-      "description": "The cockpit workload while each controller in turn fails: the adaptive ML advisor hangs (10 s), then the solver hangs (20 s); faults clear (30 s) and the ladder climbs back on its own probes; the whole studio hangs for 8 s (55 s), so memgov's lease expires; finally memgov itself hangs (72 s) and memgov-guard restarts it. Control must step down one level each time and the cluster must keep every frame.",
+      "description": "The cockpit workload while each controller in turn fails: the solver hangs (20 s); faults clear (30 s) and the MILP recovers on its own probes; the whole studio hangs for 8 s (55 s), so memgov's lease expires; finally memgov itself hangs (72 s) and memgov-guard restarts it. Control must step down one level each time and the cluster must keep every frame.",
       "seconds": 90,
       "scale_with_ram": true,
       "config": "memgov-battery.conf",
-      "advisor": "ml",
       "workloads": [
         {
           "name": "cluster",
@@ -699,10 +698,6 @@
       ],
       "faults": [
         {
-          "at_s": 10,
-          "fault": "advisor-hang"
-        },
-        {
           "at_s": 20,
           "fault": "solver-hang"
         },
@@ -723,8 +718,8 @@
         {
           "metric": "control_fallbacks",
           "op": ">=",
-          "value": 2,
-          "why": "advisor -> solver and solver -> rules both happen"
+          "value": 1,
+          "why": "solver -> rules fallback happens"
         },
         {
           "metric": "control_recoveries",
