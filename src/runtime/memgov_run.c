@@ -265,11 +265,19 @@ cleanup:
     if (guard_group > 0 && (kill(-guard_group, 0) == 0 || errno != ESRCH)) {
         fprintf(stderr, "memgov-run: memgov group still present; keeping journal: %s\n", state);
         result = 1;
-    } else {
-        mg_recovery recovery = mg_recover_journal(state, 0);
-        if (recovery.failed || recovery.unreadable || recovery.damaged) {
-            fprintf(stderr, "memgov-run: journal recovery needs inspection: %s\n", state);
+    } else if (guard_group > 0) {
+        /* A new, separately launched governor may have won the restart race. */
+        name_attach_t *owner = name_attach(lock->dpp, MG_OWNER_NAME, 0);
+        if (!owner) {
+            perror("memgov-run: cannot claim journal recovery ownership");
             result = 1;
+        } else {
+            mg_recovery recovery = mg_recover_journal(state, 0);
+            name_detach(owner, NAME_FLAG_DETACH_SAVEDPP);
+            if (recovery.failed || recovery.unreadable || recovery.damaged) {
+                fprintf(stderr, "memgov-run: journal recovery needs inspection: %s\n", state);
+                result = 1;
+            }
         }
     }
     /* Only our agent could have created this previously absent socket. */

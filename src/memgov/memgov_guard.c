@@ -91,7 +91,7 @@ static void write_status(const char *state) {
  * kernel protection (layer 1); only the per-process caps (RLIMIT_DATA, RLIMIT_AS) are taken away. */
 static int clear_stale_limits(int keep_tiers) {
     if (!*state_path) return 0;
-    name_attach_t *lock = name_attach(NULL, "memgov-owner", 0);
+    name_attach_t *lock = name_attach(NULL, MG_OWNER_NAME, 0);
     if (!lock) { perror("memgov-guard: cannot claim recovery ownership"); return 0; }
     mg_recovery r = mg_recover_journal(state_path, keep_tiers);
     name_detach(lock, 0);

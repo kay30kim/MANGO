@@ -21,6 +21,8 @@
 
 #include "memgov_state.h"
 
+#define MG_OWNER_NAME "memgov-owner"
+
 /* Program name (basename of /proc/<pid>/exefile). Returns 0, or -1. */
 static inline int mg_read_name(int pid, char *out, size_t n) {
     char path[64], buf[PATH_MAX];

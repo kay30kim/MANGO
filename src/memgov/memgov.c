@@ -562,7 +562,7 @@ static int recover_stale_limits(uint64_t now) {
         fprintf(stderr, "memgov: journal recovery incomplete, observation only: %s\n", state_path);
         dry_run = 1;
     }
-    if (!r.found && !r.damaged && !r.unreadable) return 0;
+    if (!r.found && !r.damaged && !r.unreadable && !r.failed) return 0;
     char buf[512];
     jbuf j;
     record_begin(&j, buf, sizeof buf, "event", now);
@@ -894,8 +894,14 @@ static int grant_decide(grant_t *g, uint64_t now, char *msg, size_t msgn) {
         uint64_t need = procs[i].priv + size;
         procs[i].grant = need > procs[i].budget ? need - procs[i].budget : 0;
     }
-    grants_given++;
     run_rules(now, "grant", now);
+    if (journal_error) {
+        procs[i].grant = qs[i].granted = 0;
+        grants_denied++;
+        snprintf(msg, msgn, "journal unavailable, enforcement stopping");
+        return journal_error;
+    }
+    grants_given++;
     i = find_proc(g->pid);
     snprintf(msg, msgn, "%s %llu KiB%s", size < g->want ? "granted part:" : "granted", (unsigned long long)(size / 1024),
              g->credited ? " (after verified release by other processes)" : "");
@@ -1625,9 +1631,10 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         }
         /* Atomic live-plan counts as one controller decision (allow up to 2 tiers + MEMGOV_LIVE_CAPS inside the batch). */
         if (!err && !mg_rate_take(&next_cfg, &next_st, now, 0)) { err = EAGAIN; snprintf(why, sizeof why, "rate limit"); }
-        next_cfg.remote_rate_per_s = 16;
-        if (!err) err = mg_remote_set_tier(&next_cfg, &next_st, MG_NORMAL, req.normal, 0, now, why, sizeof why);
-        if (!err) err = mg_remote_set_tier(&next_cfg, &next_st, MG_BACKGROUND, req.background, 0, now, why, sizeof why);
+        mg_state batch = {0};  /* per-item validation must not debit the shared window again */
+        next_cfg.remote_rate_per_s = 2 + MEMGOV_LIVE_CAPS;
+        if (!err) err = mg_remote_set_tier(&next_cfg, &batch, MG_NORMAL, req.normal, 0, now, why, sizeof why);
+        if (!err) err = mg_remote_set_tier(&next_cfg, &batch, MG_BACKGROUND, req.background, 0, now, why, sizeof why);
         for (uint32_t k = 0; !err && k < req.count; ++k) {
             int i = find_proc(req.caps[k].pid);
             indexes[k] = i;
@@ -1642,7 +1649,7 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
             if (used < 0 || req.caps[k].cap > st.total || (req.caps[k].cap &&
                 (req.caps[k].cap < cfg.cap_min || req.caps[k].cap < (uint64_t)used))) { err = EINVAL; break; }
             next_proc[k] = cand;
-            err = mg_remote_set_proc(&next_cfg, &next_st, &next_proc[k], -1, (int64_t)req.caps[k].cap,
+            err = mg_remote_set_proc(&next_cfg, &batch, &next_proc[k], -1, (int64_t)req.caps[k].cap,
                                      0, now, &actions[k], &has[k], why, sizeof why);
         }
         next_cfg.remote_rate_per_s = cfg.remote_rate_per_s;
@@ -2031,6 +2038,9 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
     default:
         return ENOSYS;
     }
+    /* A failing write-ahead record stops the dispatch loop. Do not report an
+     * accepted request or an applied cap on the final in-flight devctl. */
+    if (journal_error) return journal_error;
     memset(&msg->o, 0, sizeof msg->o);
     msg->o.nbytes = (uint32_t)out;
     return _RESMGR_PTR(ctp, &msg->o, sizeof msg->o + out);
@@ -2282,7 +2292,7 @@ int main(int argc, char **argv) {
     if (!dpp) { perror("memgov: dispatch_create_channel"); return 1; }
     /* A path can have multiple resource managers. Claim a unique QNX name
      * before touching a journal or publishing a second device endpoint. */
-    if (!name_attach(dpp, "memgov-owner", 0)) { perror("memgov: cannot claim memgov-owner"); return 1; }
+    if (!name_attach(dpp, MG_OWNER_NAME, 0)) { perror("memgov: cannot claim " MG_OWNER_NAME); return 1; }
     resmgr_attr_t rattr;
     memset(&rattr, 0, sizeof rattr);
     rattr.nparts_max = 4;
@@ -2348,6 +2358,7 @@ int main(int argc, char **argv) {
             PROCMGR_AID_EOL) == 0);
     }
 
+    int stale = recover_stale_limits(now);
     {
         static char buf[LINE_CAP];          /* the config with all its rules can be long */
         jbuf j;
@@ -2384,7 +2395,6 @@ int main(int argc, char **argv) {
         jb(&j, ",\"kind\":\"platform\",\"pid\":%d,\"platform\":%s", (int)getpid(), platform_full);
         record_end(&j, "event");
     }
-    int stale = recover_stale_limits(now);
     enumerate_processes(now);
     load_ruleset_file(now);
     run_rules(now, "start", now);

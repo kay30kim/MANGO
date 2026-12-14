@@ -359,6 +359,24 @@ static void ownership_checks(void) {
           "cannot start enforcement with an unwritable configured journal");
     check(now.valid && now.data == a.data && now.freemem == a.freemem,
           "failed journal leaves original data and freemem limits in force");
+    /* Remove the configured directory from view after the initial limits
+     * landed, without deleting the records. Force the next write via devctl. */
+    char live[PATH_MAX], offline[PATH_MAX];
+    snprintf(live, sizeof live, "%s/live", work);
+    snprintf(offline, sizeof offline, "%s/offline", work);
+    if (mkdir(live, 0700)) die("create journal fixture");
+    broken = launch(0, "lost-journal.log", "exec ./memgov -c memgov-test-limits.conf -s '%s/state'", live);
+    nap(1000);
+    int fd = open(MEMGOV_PATH, O_RDONLY);
+    if (fd < 0 || rename(live, offline)) die("disconnect live journal");
+    memgov_set_proc_msg_t change = { .in = { .pid = p, .cls = MEMGOV_UNCHANGED, .cap_bytes = 32 * 1048576 } };
+    int error = devctl(fd, DCMD_MEMGOV_SET_PROC, &change, sizeof change, NULL);
+    close(fd);
+    code = wait_child(broken, 5000);
+    if (code < 0) stop(broken, SIGTERM);
+    now = limits(p);
+    check(error == ENOENT && code == 1 && now.valid && now.data == a.data && now.freemem == a.freemem,
+          "loss of a live journal rejects the in-flight cap and restores prior limits");
     start_governor("memgov-test-limits.conf", 0);
     /* memgov sets RLIMIT_DATA to the budget minus what PRIVATE_MEM counts but RLIMIT_DATA does not (data_gap) */
     Limits capped = limits(p);
@@ -504,6 +522,38 @@ static void ruleset_checks(void) {
     close(fd);
 }
 
+static int submit_tiers(int fd, const memgov_status_t *s, uint32_t normal, uint32_t background) {
+    memgov_live_plan_msg_t m = { .in = {
+        .sample_ns = s->t_ns, .governor_start_ns = mg_read_start_ns(s->pid),
+        .expected_normal = s->tier[MEMGOV_CLASS_NORMAL], .expected_background = s->tier[MEMGOV_CLASS_BACKGROUND],
+        .normal = normal, .background = background
+    }};
+    int error = devctl(fd, DCMD_MEMGOV_LIVE_PLAN, &m, sizeof m, NULL);
+    return error ? error : m.out.result;
+}
+
+static void batch_checks(void) {
+    int fd = open(MEMGOV_PATH, O_RDONLY);
+    if (fd < 0) die("open memgov for live-plan checks");
+    memgov_lease_msg_t lease = {.in = {.ms = 5000, .holder = "ai-live", .mode = "test"}};
+    memgov_status_t before, after;
+    if (devctl(fd, DCMD_MEMGOV_LEASE, &lease, sizeof lease, NULL) || lease.out.result ||
+        devctl(fd, DCMD_MEMGOV_STATUS, &before, sizeof before, NULL)) die("acquire live-plan lease");
+    check(!submit_tiers(fd, &before, 910, 710) && submit_tiers(fd, &before, 920, 720) == ESTALE,
+          "live plan rejects a replay against changed tiers");
+    check(!devctl(fd, DCMD_MEMGOV_STATUS, &after, sizeof after, NULL) &&
+          after.tier[MEMGOV_CLASS_NORMAL] == 910 && after.tier[MEMGOV_CLASS_BACKGROUND] == 710 &&
+          !submit_tiers(fd, &after, 920, 720) && !devctl(fd, DCMD_MEMGOV_STATUS, &after, sizeof after, NULL) &&
+          submit_tiers(fd, &after, 930, 730) == EAGAIN,
+          "a two-tier batch consumes one decision and the third batch is rate limited");
+    memset(&lease, 0, sizeof lease);
+    strcpy(lease.in.holder, "ai-live");
+    check(!devctl(fd, DCMD_MEMGOV_LEASE, &lease, sizeof lease, NULL) && !lease.out.result &&
+          !devctl(fd, DCMD_MEMGOV_STATUS, &after, sizeof after, NULL) && !after.lease_active &&
+          !memcmp(before.tier, after.tier, sizeof before.tier), "live-plan release restores both configured tiers");
+    close(fd);
+}
+
 static void target_checks(void) {
     Json a, r;
     puts("\n== target unit tests, platform, hardening and shm orphan detection");
@@ -516,6 +566,7 @@ static void target_checks(void) {
           "memgov-identify classifies the live QNX target platform");
     start_governor("memgov-cockpit.conf", 0);
     ruleset_checks();
+    batch_checks();
     pid_t reader = launch(0, "unblock.ndjson", "exec ./memgovctl stream 0"); nap(1000);
     kill(reader, SIGTERM); code = wait_child(reader, 2000);
     if (code < 0) stop(reader, SIGKILL);
@@ -600,5 +651,5 @@ int main(int argc, char **argv) {
     target_checks(); privilege_checks();
     cleanup();
     printf("\n%u passed, %u failed\n", passed, failed);
-    return failed || passed != 79 ? 1 : 0;
+    return failed || passed != 83 ? 1 : 0;
 }
