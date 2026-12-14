@@ -130,7 +130,7 @@ function Stop-HostSupervisor($p, [switch]$Kill) {
 
 if ($Mode -eq 'A') {
     $extra = $SupervisorArgs
-    Invoke-Target 'root' "cd $Dir; (nohup ./memgov-supervisor name=sup-target kb_dir=$kbDir/sup 'link=$Dir/memgov-agent --link' log=$tDir/supervisor.ndjson run_s=$runS stop_file=$tDir/stop 'plan.donors=m*-t*' $extra > $tDir/summary.json 2> $tDir/supervisor.err < /dev/null &); sleep 2; tail -3 $tDir/supervisor.ndjson" | ForEach-Object { Note "  $_" }
+    Invoke-Target 'root' "cd $Dir; (nohup ./memgov-supervisor name=sup-target kb_dir=$kbDir/sup 'link=unix:$Dir/agent.sock' log=$tDir/supervisor.ndjson run_s=$runS stop_file=$tDir/stop 'plan.donors=m*-t*' $extra > $tDir/summary.json 2> $tDir/supervisor.err < /dev/null &); sleep 2; tail -3 $tDir/supervisor.ndjson" | ForEach-Object { Note "  $_" }
 } elseif ($Mode -in @('B', 'C', 'D', 'E', 'F')) {
     $extra = if ($Mode -eq 'B') { 'ai.provider=openai' } else { '' }
     $hostSup = Start-HostSupervisor $extra

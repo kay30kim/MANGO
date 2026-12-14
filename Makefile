@@ -20,7 +20,7 @@ HOUT  := .build/host
 CFLAGS_COMMON := -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-format-truncation
 QFLAGS := -Vgcc_nto$(ARCH) $(CFLAGS_COMMON)
 
-# static programs; memgov-agent (libsocket) and memgov-identify (libpci) are linked dynamically
+# Static programs. The local controller and agent use shared libsocket, identify uses libpci.
 QNX_STATIC := \
   memgov:src/memgov/memgov.c \
   memgovctl:src/memgov/memgovctl.c \
@@ -50,9 +50,9 @@ qnx:
 	  echo "+ $(QCC) $$s -> $(QOUT)/$$n"; $(QCC) $(QFLAGS) -static $$s -o $(QOUT)/$$n; done
 	$(QCC) $(QFLAGS) src/memgov/memgov_identify.c -o $(QOUT)/memgov-identify -lpci
 	$(QCC) $(QFLAGS) src/agent/memgov_agent.c -o $(QOUT)/memgov-agent -lsocket
-	$(QCC) $(QFLAGS) -static src/supervisor/memgov_supervisor.c -o $(QOUT)/memgov-supervisor -lm
+	$(QCC) $(QFLAGS) src/supervisor/memgov_supervisor.c -o $(QOUT)/memgov-supervisor -lsocket -lm
 	$(QCC) $(QFLAGS) -static tests/memgov_agent_test.c -o $(QOUT)/memgov_agent_test -lm
-	$(QCC) $(QFLAGS) -static tests/memgov_advisor_test.c -o $(QOUT)/memgov-advisor-test -lm
+	$(QCC) $(QFLAGS) tests/memgov_advisor_test.c -o $(QOUT)/memgov-advisor-test -lsocket -lm
 	$(QCC) $(QFLAGS) -static src/sdv/surround_view.c -o $(QOUT)/surround-view -lm
 	$(QCC) $(QFLAGS) -static src/sdv/nav_maps.c -o $(QOUT)/nav-maps
 	$(QCC) $(QFLAGS) -static src/sdv/assistant.c -o $(QOUT)/assistant

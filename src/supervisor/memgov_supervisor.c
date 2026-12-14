@@ -2,7 +2,7 @@
  * memgov-supervisor - the supervisory controller of the memgov platform (portable C11: QNX 8.0 and
  * Windows/MinGW; the same program runs on the target or on an engineering PC).
  *
- * It talks to one target through memgov-agent (docs/protocol.md): locally (`memgov-agent --link`) or
+ * It talks to one target through memgov-agent (docs/protocol.md): locally (a Unix socket on QNX) or
  * remotely (`ssh root@target memgov-agent --link`). Where it runs is configuration, not a different
  * implementation. The target keeps final authority: memgov arbitrates control with a fenced lease,
  * re-checks every command (token, age, bounds) and every ruleset (grammar, activation guard), and
@@ -49,6 +49,10 @@
 #include <spawn.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#ifdef __QNXNTO__
+#include <sys/socket.h>
+#include <sys/un.h>
+#endif
 #include <unistd.h>
 extern char **environ;
 #endif
@@ -96,7 +100,11 @@ static volatile sig_atomic_t stop_flag;
 static void cfg_defaults(void) {
     snprintf(cfg.name, sizeof cfg.name, "supervisor");
     snprintf(cfg.role, sizeof cfg.role, "primary");
+#ifdef __QNXNTO__
+    snprintf(cfg.link, sizeof cfg.link, "unix:/data/home/root/memgov/agent.sock");
+#else
     snprintf(cfg.link, sizeof cfg.link, "/data/home/root/memgov/memgov-agent --link");
+#endif
     snprintf(cfg.kb_dir, sizeof cfg.kb_dir, "supervisor-kb");
     snprintf(cfg.telemetry, sizeof cfg.telemetry, "all");
     cfg.priority = 0;
@@ -357,7 +365,7 @@ static int child_reap(child_t *c, int ms) {
 typedef struct {
     child_t ch;
     pthread_t rd, wr;
-    int up;
+    int up, reader_started, writer_started;
     pthread_mutex_t mu;
     pthread_cond_t cv, wcv;
     char *q[LQ_CAP];
@@ -409,7 +417,7 @@ static void *link_writer(void *arg) {
     for (;;) {
         pthread_mutex_lock(&L.mu);
         while (!L.wn && !L.wstop) pthread_cond_wait(&L.wcv, &L.mu);
-        if (!L.wn && L.wstop) { pthread_mutex_unlock(&L.mu); break; }
+        if (L.wstop) { pthread_mutex_unlock(&L.mu); break; }
         char *s = L.wq[L.whead];
         L.whead = (L.whead + 1) % 256;
         L.wn--;
@@ -427,6 +435,30 @@ static void *link_writer(void *arg) {
     return NULL;
 }
 
+/* The local stream uses the same framing and IO threads as a command link.
+ * Both directions share one socket. No child or process group is involved. */
+static int link_connect(void) {
+    if (strncmp(cfg.link, "unix:", 5)) return child_spawn(&L.ch, cfg.link, 1);
+#ifdef __QNXNTO__
+    const char *path = cfg.link + 5;
+    struct sockaddr_un addr = { .sun_family = AF_UNIX };
+    if (path[0] != '/' || strlen(path) >= sizeof addr.sun_path) return -1;
+    memcpy(addr.sun_path, path, strlen(path) + 1);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return -1;
+    if (connect(fd, (struct sockaddr *)&addr, (socklen_t)SUN_LEN(&addr)) != 0) {
+        close(fd);
+        return -1;
+    }
+    L.ch = (child_t){ .in_w = fd, .out_r = fd };
+    return 0;
+#else
+    return -1;
+#endif
+}
+
+static void link_close(void);
+
 static int link_open(void) {
     static int inited;
     if (!inited) {
@@ -441,26 +473,22 @@ static int link_open(void) {
         pthread_cond_init(&L.cv, NULL);
 #endif
         pthread_cond_init(&L.wcv, NULL);
-        L.linebuf = malloc(LINE_MAX_IN);
         inited = 1;
     }
+    if (!L.linebuf && !(L.linebuf = malloc(LINE_MAX_IN))) return -1;
     L.head = L.n = L.eof = 0;
     L.whead = L.wn = L.wstop = 0;
     mgu_lines_init(&L.lines, L.linebuf, LINE_MAX_IN);
-    if (child_spawn(&L.ch, cfg.link, 1) != 0) return -1;
-    pthread_create(&L.rd, NULL, link_reader, NULL);
-    pthread_create(&L.wr, NULL, link_writer, NULL);
+    if (link_connect() != 0) return -1;
     L.up = 1;
+    L.reader_started = pthread_create(&L.rd, NULL, link_reader, NULL) == 0;
+    L.writer_started = L.reader_started && pthread_create(&L.wr, NULL, link_writer, NULL) == 0;
+    if (!L.writer_started) { link_close(); return -1; }
     return 0;
 }
 
-static void link_close(void) {
-    if (!L.up) return;
+static void link_stop_command(void) {
     child_kill(&L.ch);
-    pthread_mutex_lock(&L.mu);
-    L.wstop = 1;
-    pthread_cond_broadcast(&L.wcv);
-    pthread_mutex_unlock(&L.mu);
     /* Reap (and SIGKILL if stuck/SIGSTOP'd) BEFORE joining link_reader so stdout closes and read() unblocks. */
 #ifdef _WIN32
     if (WaitForSingleObject(L.ch.proc, 500) != WAIT_OBJECT_0) { TerminateProcess(L.ch.proc, 1); WaitForSingleObject(L.ch.proc, 1500); }
@@ -478,9 +506,24 @@ static void link_close(void) {
     reaped:;
     }
 #endif
-    pthread_join(L.rd, NULL);
-    pthread_join(L.wr, NULL);
-    child_reap(&L.ch, 200);
+}
+
+static void link_close(void) {
+    if (!L.up) return;
+    pthread_mutex_lock(&L.mu);
+    L.wstop = 1;
+    pthread_cond_broadcast(&L.wcv);
+    pthread_mutex_unlock(&L.mu);
+    if (L.ch.running) link_stop_command();
+#ifdef __QNXNTO__
+    else shutdown(L.ch.out_r, SHUT_RDWR); /* unblock both threads before closing the shared fd */
+#endif
+    if (L.reader_started) pthread_join(L.rd, NULL);
+    if (L.writer_started) pthread_join(L.wr, NULL);
+    if (L.ch.running) child_reap(&L.ch, 200);
+#ifdef __QNXNTO__
+    else { close(L.ch.out_r); L.ch.in_w = L.ch.out_r = -1; }
+#endif
     pthread_mutex_lock(&L.mu);
     while (L.n) { free(L.q[L.head]); L.head = (L.head + 1) % LQ_CAP; L.n--; }
     while (L.wn) { free(L.wq[L.whead]); L.whead = (L.whead + 1) % 256; L.wn--; }
