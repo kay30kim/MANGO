@@ -56,15 +56,28 @@ if ($Standalone) {
     return
 }
 $qnx = Join-Path $Root $(if ($Arch -eq 'x86_64') { '.build\qnx' } else { ".build\qnx-$Arch" })
-Invoke-Vm $HostAddress 'root' 'mkdir -p /data/home/root/memgov/kb; chmod 700 /data/home/root/memgov/kb' | Out-Null
-$rootPrograms = @('memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov_policy_test', 'memgov-agent', 'memgov-supervisor', 'memgov_rules_test', 'memgov_agent_test') |
-    Where-Object { Test-Path (Join-Path $qnx $_) }
+$dir = '/data/home/root/memgov'
+$rootPrograms = @('memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov_policy_test', 'memgov-agent', 'memgov-supervisor', 'memgov_rules_test', 'memgov_agent_test')
 $rootFiles = @($rootPrograms | ForEach-Object { Join-Path $qnx $_ }) +
-    @('memgov-cockpit.conf', 'memgov-battery.conf', 'memgov-static.conf', 'memgov-elastic.conf', 'memgov-learned.conf', 'memgov-supervisor.conf', 'memgov-sdv.conf', 'memgov-multi.conf') |
-    ForEach-Object { if ($_ -like '*.conf') { Join-Path $Root "config\$_" } else { $_ } } | Where-Object { Test-Path $_ }
-Copy-ToVm $HostAddress 'root' $rootFiles '/data/home/root/memgov/'
-Invoke-Vm $HostAddress 'root' ("cd /data/home/root/memgov; chmod 755 " + ($rootPrograms -join ' ')) | Out-Null
+    @('memgov-cockpit.conf', 'memgov-battery.conf', 'memgov-static.conf', 'memgov-elastic.conf', 'memgov-learned.conf', 'memgov-sdv.conf', 'memgov-multi.conf' |
+      ForEach-Object { Join-Path $Root "config\$_" })
+$supervisorConfig = Join-Path $Root 'config/memgov-supervisor.conf'
+foreach ($file in $rootFiles + @($supervisorConfig)) {
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing demo file: $file" }
+}
+$prepare = 'set -e; if test -e /dev/memgov || test -e /dev/name/local/memgov-run; then ' +
+    'echo Stop the existing memgov runtime before deploying.; exit 1; fi; ' +
+    "mkdir -p $dir/kb; chmod 700 $dir $dir/kb"
+$result = Invoke-Vm $HostAddress 'root' $prepare
+if ($LASTEXITCODE -ne 0) { throw "Cannot prepare demo deployment: $result" }
+Copy-ToVm $HostAddress 'root' $rootFiles "$dir/"
+Copy-ToVm $HostAddress 'root' @($supervisorConfig) "$dir/memgov-supervisor.conf.dist"
+$install = "set -e; cd $dir; chmod 755 " + ($rootPrograms -join ' ') +
+    '; if ! test -e memgov-supervisor.conf; then cp memgov-supervisor.conf.dist memgov-supervisor.conf; fi'
+$result = Invoke-Vm $HostAddress 'root' $install
+if ($LASTEXITCODE -ne 0) { throw "Installing demo runtime failed: $result" }
 Invoke-Vm $HostAddress 'qnxuser' 'mkdir -p memgov-demo' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Cannot prepare workload directory' }
 # Deterministic 8 MiB + 37 byte fixture, with a partial final chunk.
 $imagePath = Join-Path $qnx 'ota-fixture.bin'
 $block = New-Object byte[] 65536
