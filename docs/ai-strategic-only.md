@@ -22,3 +22,9 @@ The supervisor persists up to 64 consultation records in sup-ai.kb, with atomic 
 - QNX real-provider smoke blocked: curl was not available in PATH and OPENAI_API_KEY was not exported in the SSH environment. No credentials were printed and no paid request was made. Native provider and HTTP protocol tests used mock fixtures, not real model output.
 
 The last published stable commit before this work was 1d1a3fc. Existing user documentation edits were preserved and excluded from the refactor commits.
+
+## Live scenario regression
+
+- Cockpit managed, sessions/20261214-060023-cockpit-managed: 5/5 expectations passed; 3600/3600 frames on time, zero lost to memory, 15 MILP cycles, median 16.922 ms.
+- Fallback drill managed, sessions/20261214-060157-fallback-drill-managed: 5/5 expectations passed; 5278/5278 reported frames on time, zero lost to memory, one solver fallback and recovery, two lease fallbacks, one governor restart, 19 MILP cycles, median 28.512 ms. Combined battery exited 0; report sessions/20261214-060355-battery.
+- Replay escalation and durable improvements: 23 checks passed. The two targeted scenarios do not constitute a rerun of the remaining eight battery scenarios or the separate eight-minute SDV experiment.
