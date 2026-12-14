@@ -636,8 +636,10 @@ static inline int mg_remote_set_proc(const mg_config *c, mg_state *st, mg_proc *
     if (cls == MG_CRITICAL && p->cls != MG_CRITICAL) { snprintf(msg, msgn, "the critical class is assigned by configuration only"); return 1; }
     if (p->cls == MG_CRITICAL && cls != -1 && cls != MG_CRITICAL) { snprintf(msg, msgn, "%s is critical and cannot be demoted remotely", p->name); return 1; }
     if (p->cls == MG_CRITICAL && cap > 0) { snprintf(msg, msgn, "critical processes are never capped"); return 1; }
-    if (cap >= 0 && p->cap && p->cap_reason == MG_CAP_LEAK && (cap == 0 || (uint64_t)cap > p->cap)) {
-        snprintf(msg, msgn, "%s has a sticky leak cap and cannot be uncapped or loosened remotely", p->name);
+    /* Even a tighter remote cap would replace the local reason. Lease fallback
+     * would then remove the freeze while the leak detector still considers it active. */
+    if (cap >= 0 && p->cap && (p->cap_reason == MG_CAP_LEAK || p->cap_reason == MG_CAP_PRESSURE)) {
+        snprintf(msg, msgn, "%s has a local %s cap", p->name, p->cap_reason == MG_CAP_LEAK ? "leak" : "pressure");
         return 1;
     }
     if (cap < -1) { snprintf(msg, msgn, "invalid cap"); return 22; }
@@ -799,7 +801,7 @@ static inline int mg_lease_expired(const mg_lease *l, uint64_t now) {
     return l->active && now > l->expires_ns;
 }
 
-/* Undoes what remote controllers changed: tiers back to base, remote caps removed. Writes the
+/* Undoes what remote controllers changed: classes and tiers back to base, remote caps removed. Writes the
  * UNCAP actions (tier changes follow from the next mg_decide()). Returns the number of actions;
  * *tiers_reverted gets how many class tiers changed. */
 static inline int mg_fallback(mg_config *c, const uint32_t base[MG_NCLASS], mg_proc *procs, int nprocs, uint64_t now,
@@ -809,6 +811,10 @@ static inline int mg_fallback(mg_config *c, const uint32_t base[MG_NCLASS], mg_p
         if (c->tier[k] != base[k]) { c->tier[k] = base[k]; t++; }
     for (int i = 0; i < nprocs; ++i) {
         mg_proc *p = &procs[i];
+        if (p->src == MG_SRC_REMOTE) {
+            mg_classify(c, p);
+            p->remote_ns = 0;
+        }
         if (!p->cap || p->cap_reason != MG_CAP_REMOTE) continue;
         uint64_t budget = mg_budget(p);
         mg_action *a = mg_push(out, max, &n, budget ? MG_ACT_CAP : MG_ACT_UNCAP, p->pid, p->cap, budget);
