@@ -36,6 +36,7 @@ $Programs = [ordered]@{
     'memgov-agent'       = 'src\agent\memgov_agent.c'
     'memgov-supervisor'  = 'src\supervisor\memgov_supervisor.c'
     'memgov-run'         = 'src\runtime\memgov_run.c'
+    'mango'              = 'src\runtime\memgov_run.c'
     'memgov-session'     = 'src\tools\memgov_session_main.c'
     'memgov_session_test' = 'tests\memgov_session_test.c'
     'memgov_rules_test'  = 'tests\memgov_rules_test.c'
@@ -67,7 +68,7 @@ $Dynamic = @('memgov-session', 'memgov_session_test', 'memgov-agent', 'memgov-id
 $selected = @($Target | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($Standalone) {
     if ($selected) { throw '-Standalone builds the complete runtime; do not combine it with -Target.' }
-    $selected = @('memgov-run', 'memgov-session', 'memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov-agent', 'memgov-supervisor', 'memory_workload')
+    $selected = @('mango', 'memgov-session', 'memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov-agent', 'memgov-supervisor', 'memory_workload')
 }
 if ($selected) {
     $unknown = @($selected | Where-Object { -not $Programs.Contains($_) })
@@ -84,6 +85,7 @@ foreach ($name in $Programs.Keys) {
     $exe = Join-Path $Out $name
     $compiler = 'qcc'
     $flags = $Common
+    if ($name -eq 'mango') { $flags += ' -DMANGO_STANDALONE' }
     if ($name -in $Dynamic) { $flags = $Common.Replace(' -static', '') }
     $extraLibs = if ($Libs.ContainsKey($name)) { " " + $Libs[$name] } else { "" }
     $lines += "echo + $compiler $flags $($Programs[$name]) -o $OutRel\$name$extraLibs"
@@ -101,15 +103,15 @@ $ErrorActionPreference = 'Stop'
 if ($code -ne 0) { throw 'QNX build failed' }
 Write-Output "Built into $Out"
 if ($Standalone) {
-    $bundle = Join-Path $Root ".build\standalone-$Arch"
+    $bundle = Join-Path $Root ".build\standalone-$Arch\mango"
     New-Item -ItemType Directory -Force $bundle | Out-Null
     foreach ($name in $selected) { Copy-Item -LiteralPath (Join-Path $Out $name) -Destination $bundle -Force }
     foreach ($name in @('memgov-standalone.conf', 'memgov-supervisor.conf')) {
         Copy-Item -LiteralPath (Join-Path $Root "config\$name") -Destination $bundle -Force
     }
     $web = New-Item -ItemType Directory -Force (Join-Path $bundle 'web')
-    foreach ($name in @('index.html')) {
-        Copy-Item -LiteralPath (Join-Path $Root "host/memgov-studio/web/$name") -Destination $web.FullName -Force
-    }
-    Write-Output "Standalone bundle: $bundle (on QNX: chmod +x memgov* memory_workload; ./memgov-run)"
+    # Brand the standalone screen while leaving the shared development UI unchanged.
+    $page = [IO.File]::ReadAllText((Join-Path $Root 'host/memgov-studio/web/index.html'))
+    [IO.File]::WriteAllText((Join-Path $web.FullName 'index.html'), $page.Replace('>memgov studio<', '>MANGO Studio<'))
+    Write-Output "Standalone bundle: $bundle (on QNX: ./mango)"
 }

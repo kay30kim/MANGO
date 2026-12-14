@@ -415,7 +415,8 @@ static int run_serve(int argc, char **argv, char *error) {
         }
     }
     if (!result) {
-        printf("memgov-session: HTTP port=%u; %s; %s\n", server.port,
+        printf("%s: HTTP port=%u; %s; %s\n",
+               !strcmp(argv[0], "mango") ? "mango" : "memgov-session", server.port,
                offline ? "saved recording" : "local QNX telemetry",
                server.token ? "Bearer token enabled" : "read-only loopback");
         fflush(stdout);

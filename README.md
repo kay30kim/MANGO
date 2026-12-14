@@ -303,7 +303,7 @@ processes share one RAM pool.
 | [`src/memgov/memgov_identify.c`](src/memgov/memgov_identify.c) | QNX 8.0 and host | Where the target runs (QEMU, bare metal or unknown) and why, from CPUID, the PCI server and the RAM |
 | [`src/libmemgov/libmemgov.h`](src/libmemgov/libmemgov.h) | QNX 8.0 | Client library: pressure warnings, own policy, admission requests, reclaim requests and acknowledgements |
 | [`src/agent/memgov_agent.c`](src/agent/memgov_agent.c) | QNX 8.0 (root) | memgov-agent: evidence, incidents, deterministic investigator, knowledge base, rule outcomes, protocol endpoint (`--link`) |
-| [`src/runtime/memgov_run.c`](src/runtime/memgov_run.c) | QNX 8.0 (root) | memgov-run: one command starts memgov under memgov-guard, memgov-agent and the local supervisor; keeps memgov's own policy running if a helper fails, and restores every limit on stop ([standalone runtime](docs/standalone.md)) |
+| [`src/runtime/memgov_run.c`](src/runtime/memgov_run.c) | QNX 8.0 (root) | `mango` (standalone) or `memgov-run` (development): one command starts memgov under memgov-guard, memgov-agent and the local supervisor; keeps memgov's own policy running if a helper fails, and restores every limit on stop ([standalone runtime](docs/standalone.md)) |
 | [`src/supervisor/memgov_supervisor.c`](src/supervisor/memgov_supervisor.c) | QNX or Windows (same C) | memgov-supervisor: fenced lease client, forecaster, planner, C grid solver ([`memgov_solver.h`](src/supervisor/memgov_solver.h)), rule miner, verification pipeline, AI gate |
 | [`src/demo/`](src/demo/), [`src/workloads/`](src/workloads/) | QNX 8.0 | Workloads: `cluster`, `tile-service`, `nav-cache`, `mem-hog`, `ota-verify`, `memload` (7 RAM patterns), and the C cache service `memory_workload` used by the AI-advisor experiments ([docs/advisor/](docs/advisor/)) |
 | [`host/memgov-studio/`](host/memgov-studio/) | Windows (portable C++17) | memgov-studio: live UI, fallback ladder, HiGHS MILP solver, advisor slot (Adaptive ML, OpenAI), scenario battery, capacity analysis, bench, record/replay, `report`, `verify`, `sdv-report`, `verify-evidence`, PLMS export |
@@ -455,7 +455,7 @@ ssh -t qnxuser@<target> "su root -c 'mkdir -p /data/home/root/.ssh && cat /tmp/r
 scripts\demo.ps1                                         # everything, on a private QEMU guest (see Quick start)
 scripts\target.ps1 start                                 # just a QEMU guest; prints how to reach it
 scripts\deploy.ps1 -HostAddress <target>                 # build (qcc, MinGW + CMake) and install on the target
-scripts\deploy.ps1 -HostAddress <target> -Standalone     # only the C runtime (memgov-run); no host tools needed
+scripts\deploy.ps1 -HostAddress <target> -Standalone     # MANGO standalone runtime, start with ./mango
 scripts\test-memgov.ps1 -HostAddress <target>            # integration, lifecycle, advisor and session/HTTP tests (C, on the target)
 scripts\run-battery.ps1 -HostAddress <target> -Open      # all 10 scenarios, checked; summary in sessions\<UTC>-battery\
 tools\experiments\ram-sweep.ps1 -Capacities 1024,768,640,512   # minimum guest RAM per strategy (reboots the VirtualBox VM per size)
@@ -656,7 +656,7 @@ src/memgov/        memgov (resource manager), memgov-guard, memgovctl, memgov-id
 src/libmemgov/     client library (header-only C)
 src/agent/         memgov-agent (evidence, incidents, knowledge base, protocol endpoint) and its investigator
 src/supervisor/    memgov-supervisor (portable C11: QNX and Windows)
-src/runtime/       memgov-run (QNX C launcher for the standalone stack)
+src/runtime/       mango standalone launcher and memgov-run for QNX tests
 src/common/        bounded JSON, atomic CRC files, platform classification
 src/tools/         memgov-learn-report
 src/demo/          scenario workloads: cluster, tile-service, nav-cache, mem-hog, memload, ota-verify

@@ -7,7 +7,8 @@
 # scripts\target.ps1 writes one per QEMU guest with its port, pinned host key and identity, so
 # nothing depends on the user's ~/.ssh/config. Without it, ssh uses the user's own configuration
 # (for example a bare-metal target reached as root@qnx-amd.local).
-$script:Ssh = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=3', '-o', 'MACs=hmac-sha2-512', '-o', 'LogLevel=ERROR')
+$script:BaseSsh = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=3', '-o', 'MACs=hmac-sha2-512', '-o', 'LogLevel=ERROR')
+$script:Ssh = $script:BaseSsh
 if ($env:MEMGOV_SSH_CONFIG) { $script:Ssh = @('-F', $env:MEMGOV_SSH_CONFIG) + $script:Ssh }
 
 function Resolve-VmAddress([string]$Root, [string]$HostAddress) {

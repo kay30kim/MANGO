@@ -1,6 +1,6 @@
-# Standalone QNX runtime
+# MANGO standalone runtime for QNX
 
-`memgov-run` starts guard/memgov, agent and the local C supervisor in order.
+`mango` starts guard/memgov, agent and the local C supervisor in order.
 AI is optional and configured in `memgov-supervisor.conf` (default `none`).
 The C runtime needs no development PC, studio or PowerShell once it is installed.
 
@@ -14,34 +14,55 @@ scripts\deploy.ps1 -Standalone -HostAddress <target>
 
 This builds and copies nine QNX ELF executables, two default configs and the shared
 Studio screen (`web/index.html`) to
-`/data/home/root/memgov`. It needs the QNX SDK and SSH, not the host tools (MinGW-w64, CMake).
+`/data/home/root/mango` by default. The build requires the QNX SDK and SSH.
 Stop an existing runtime first; deployment refuses an active governor/launcher.
 Existing configs, logs and knowledge are kept. New defaults are saved as
 `*.conf.dist`; a missing config is initialized from its default.
 
 For offline transfer, run `scripts\build-qnx.ps1 -Standalone` and copy
-`.build/standalone-x86_64/` yourself, preserving any existing configs and data.
-Add `-Arch aarch64le` to either command for Arm (`.build/standalone-aarch64le/`).
+`.build/standalone-x86_64/mango/` yourself, preserving any existing configs and data.
+Add `-Arch aarch64le` to either command for Arm (`.build/standalone-aarch64le/mango/`).
 `deploy.ps1 -Standalone -NoBuild` reuses the bundle already built for that architecture.
 Without `-Standalone`, deployment installs the separate demo/test payload.
 
-On the QNX console, as root:
+To use a different port or directory, add a named profile to the existing
+`qnx.local.json` at the repository root. Preserve the other settings. Example:
+
+```json
+{
+  "StandaloneTargets": {
+    "demo-board": {
+      "HostName": "192.0.2.8",
+      "Port": 2222,
+      "Directory": "/persist/root/mango"
+    }
+  }
+}
+```
+
+Use `scripts\deploy.ps1 -Standalone -HostAddress demo-board` after verifying
+the device's SSH host key. The profile applies to standalone SSH and SCP only.
+It uses the normal OpenSSH configuration and ignores a QEMU-specific
+`MEMGOV_SSH_CONFIG`. Use the printed install directory in the commands below.
+The development and vehicle test deployments retain their separate paths.
+
+On the QNX console, as root (the deploy script already sets executable permissions):
 
 ```sh
-cd /data/home/root/memgov
-chmod +x memgov-run memgov-session memgov memgovctl memgov-identify memgov-guard memgov-agent memgov-supervisor memory_workload
-./memgov-run
+cd /data/home/root/mango
+chmod +x mango memgov-session memgov memgovctl memgov-identify memgov-guard memgov-agent memgov-supervisor memory_workload
+./mango
 ```
 
 `ready` means memgov responds and the local supervisor holds the control lease.
 The start command then returns; the C launcher runs in its own session with logs in
-`runtime/memgov-run.log`. Closing SSH or the terminal leaves it running. Manage it
+`runtime/mango.log`. Closing SSH or the terminal leaves it running. Manage it
 from a QNX console or a new root SSH session:
 
 ```sh
-./memgov-run status
-./memgov-run restart
-./memgov-run stop
+./mango status
+./mango restart
+./mango stop
 ```
 
 `restart` stops the owned services, restores their limits, and starts them again using
@@ -51,7 +72,7 @@ API-key environment, stop and start explicitly. Restart requires a running launc
 `stop` waits for cleanup and also succeeds if already stopped. These commands need no
 `-c`, `-s` or `-d` options. Failed startup/restart returns a nonzero status.
 
-For foreground debugging, use `./memgov-run --foreground`; **Ctrl+C** stops that run.
+For foreground debugging, use `./mango --foreground`; **Ctrl+C** stops that run.
 QNX needs `/bin/sh`, pipe, local sockets (`io-sock`)
 and the standard target libraries. Default local operation needs no network.
 
@@ -65,7 +86,7 @@ control; it does not start a viewer or install a local model.
 
 ## Policy, data and status
 
-Defaults are next to `memgov-run`:
+Defaults are next to `mango`:
 
 - `memgov-standalone.conf`: managed app names and budgets; `memory_workload`
   starts with 12 MiB. Add your real apps; unlisted apps are not managed.
@@ -80,7 +101,7 @@ root without group/other write access, and the socket path must fit QNX's limit.
 Optional paths (relative to your current directory):
 
 ```sh
-./memgov-run -c my-policy.conf -s my-supervisor.conf -d /persist/memgov-runtime
+./mango -c my-policy.conf -s my-supervisor.conf -d /persist/mango-runtime
 ```
 
 From another QNX console, inspect status or run a managed workload:
@@ -94,7 +115,7 @@ Apps start separately. Each service writes `runtime/<program>.log`.
 
 ## Collect, record, replay and report in C
 
-After starting `memgov-run`, run these on QNX:
+After starting `mango`, run these on QNX:
 
 ```sh
 ./memgov-session status
@@ -109,7 +130,7 @@ The recorder prints the new session directory. Use that path below:
 ./memgov-session report <baseline-directory> <managed-directory> --json
 ```
 
-Recording is explicit; `memgov-run` does not automatically record to disk.
+Recording is explicit; `mango` does not automatically record to disk.
 Without `--duration`, Ctrl+C or SIGTERM finishes the recording and its summary.
 This recorder runs in the foreground; closing its terminal ends recording, while
 the detached memory manager continues. Reconnection after a governor restart
@@ -145,7 +166,7 @@ and its data API. No Rust or Python process is needed to view it.
 After starting the manager, run it from the installed directory on QNX:
 
 ```sh
-./memgov-session serve
+./mango serve
 ```
 
 It listens on `127.0.0.1:8765`. On the **QNX laptop**, open
@@ -186,7 +207,7 @@ It stays in page memory, not a cookie, browser storage or URL. API clients send
 `Authorization: Bearer TOKEN` with each POST. Cross-origin browser requests
 are rejected. No token is printed or accepted in a URL. Memory-policy commands,
 AI calls and runtime start/stop are not HTTP routes; the existing C supervisor
-and `memgov-run` remain responsible for them.
+and `mango` remain responsible for them.
 
 Use `--sessions DIRECTORY` and `--runtime DIRECTORY` for nondefault paths.
 The default screen directory is `web` relative to the current directory;
@@ -276,7 +297,7 @@ Events: `runtime/memgov-supervisor.log`; answers/errors:
   `2` invalid arguments. After detached startup, use `status` and the logs for health.
 
 SIGKILL cannot run cleanup; stop surviving services before restarting.
-No boot settings are installed or changed. After reboot, start `./memgov-run` manually.
+No boot settings are installed or changed. After reboot, start `./mango` manually.
 
 ## Verification
 
