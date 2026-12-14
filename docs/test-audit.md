@@ -1,5 +1,8 @@
 # Test and benchmark audit
 
+See the [December QNX review](qnx-review.md) for the expanded suite and fresh target results.
+Earlier counts below refer to the runs recorded at the time.
+
 Date: 2026-11-29, updated 2026-11-30 (A9–A15). Every test and benchmark in the repository, what it is meant to show, what it
 actually measures, how it could pass when it should not, and what guards against that. Findings that
 changed a measurement are listed first; each one was fixed in the code and is covered by a test.

@@ -1,5 +1,7 @@
 # memgov: RAM policies for QNX 8.0
 
+[Current architecture and bare-metal validation](docs/qnx-review.md) covers the direct local socket, policy fencing, recovery tests and measured overhead. Earlier benchmark tables describe their recorded builds. Allocation limits and admission decisions do not reserve RAM or guarantee deadlines.
+
 **memgov keeps the processes that must not fail running when other processes leak or spike memory,
 and keeps doing it when its own controllers fail.**
 

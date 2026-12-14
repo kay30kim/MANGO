@@ -9,9 +9,9 @@ The design rules come first, because the rest follows from them:
 1. **The target keeps final authority.** Controllers propose; memgov decides. Every command and
    every ruleset is re-checked by memgov itself (token, age, bounds, grammar, activation guard),
    whatever the controller already checked.
-2. **No networking or serialization in the real-time path.** memgov never talks to a network. It
-   publishes telemetry into a bounded in-memory ring and accepts binary devctl requests. JSON,
-   sockets and SSH live in memgov-agent, at normal priority.
+2. **No network dependency in enforcement.** memgov formats NDJSON into a bounded in-memory
+   ring and accepts binary devctl requests. The agent and supervisor handle sockets and protocol
+   parsing. A remote controller can run the SSH bridge separately.
 3. **Losing every controller is a normal state.** When the lease is not renewed, memgov falls back to
    its own policy and to the validated rules stored on the target.
 
@@ -19,24 +19,26 @@ The design rules come first, because the rest follows from them:
 
 | Layer | Local controller | Remote controller |
 |---|---|---|
-| byte stream | Unix socket `/data/home/root/memgov/agent.sock` (mode 0600, root only) | `ssh root@target /data/home/root/memgov/memgov-agent --link`: stdin/stdout bridged to the same socket |
+| byte stream | Unix socket `/data/home/root/memgov/agent.sock` (umask 077, root-owned directory) | `ssh root@target /data/home/root/memgov/memgov-agent --link` bridges stdin/stdout to that socket |
 | authentication | the socket's file permissions (root) | OpenSSH public key (root's `authorized_keys`) |
 | encryption | not needed (same host) | OpenSSH |
 | liveness | agent heartbeat every 1 s | the same, plus `ServerAliveInterval=1 ServerAliveCountMax=3` on ssh |
 
-No custom TCP listener exists. An attacker who can reach the target's network but holds no key
-cannot speak the protocol. Authorization after authentication works in three layers:
+The local supervisor opens `link=unix:/absolute/socket/path` directly on QNX. The foreground
+launcher selects its private data directory's `agent.sock`. Command links still run a configured
+executable through a shell, so protect the configuration like a script. The agent has no TCP listener.
+The SSH server's own authentication settings apply. Roles are self-declared by trusted clients.
 
 * **Role.** In `hello` the controller declares `observer`, `standby` or `primary`. An observer cannot
   hold the lease, send commands or deploy rules.
 * **Lease.** Commands and deployments need the fenced lease (below).
-* **memgov's own checks.** Classes and targets are bounded: never critical, protected or unmanaged
-  processes. Commands and rules are rate- and size-limited. New rules can only be activated through
-  the shadow-first guard.
+* **memgov's own checks.** Fenced cap commands exclude critical, protected and unmanaged processes.
+  Tier and cap changes share a rate limit. Rule size, grammar and activation are checked separately.
+  A CRC detects accidental corruption. The boot rules file is trusted and needs filesystem protection.
 
 Identity: the target reports its host name and a per-connection session id in the `hello` ack. A
-controller names itself (`controller`) and that name is recorded as the lease holder and as the
-source of every command in memgov's journal and telemetry.
+controller names itself (`controller`). Telemetry identifies lease holders. The recovery journal
+records process identities and limits.
 
 ## Framing and versioning
 
@@ -77,8 +79,9 @@ source of every command in memgov's journal and telemetry.
 
 ## Arbitration: the fenced lease
 
-Exactly one controller steers memgov at a time. The lease lives **in memgov**, not in the agent or
-the controllers, so it survives agent restarts and controller crashes.
+**memgov owns the lease.** A live fenced lease excludes other writers. The older Studio
+and administrative paths remain available without a fenced holder and rely on trusted writers.
+Use one legacy writer at a time. For a standalone target use Studio with `--no-optimizer`.
 
 * `DCMD_MEMGOV_LEASE2`: the request carries holder, mode, priority (1–9), duration and token. The
   token is (epoch, nonce): the epoch increases on every grant; the nonce is random per grant.
@@ -94,12 +97,13 @@ the controllers, so it survives agent restarts and controller crashes.
   must present the current token. A controller that lost the lease, through expiry, preemption or a
   partition, gets `stale` and changes nothing, even if its messages arrive late. While a fenced lease
   is live, the older token-less requests (`SET_PROC`, `SET_TIER`, `LEASE`, `LIVE_PLAN`) are refused
-  with `EBUSY`, so a legacy tool cannot steer around the holder.
+  (`EBUSY` or `EPERM`). A supplied rules token always requires a matching live lease, even
+  on a retry. Only a permitted local devctl caller may use a zero token with no active controller.
 * **Split brain.** Two controllers can both believe they are primary, for example on both sides of a
   partition. Only the one whose token memgov accepts can act. The other sees `stale`, `busy` or
   `fenced` and steps down.
 * **Expiry and fallback.** If the holder does not renew within `ms`, memgov falls back on its own
-  tick: it reverts the tiers the controller set, drops remote caps and runs its rules. If the
+  tick. It restores configured classes and tiers, drops remote caps and runs its rules. If the
   controller's link closes, the agent releases the lease at once instead of waiting.
 * **Hysteresis.** memgov-supervisor, as standby, takes a free lease only after it has stayed free for
   `standby.takeover_ms` (2 s). As primary, it preempts a lower-priority holder only after its own link
@@ -115,7 +119,7 @@ Controller to agent (requests):
 | `hello` | `controller`, `role` (primary/standby/observer), `priority`, `telemetry` (all/events/none) | capability negotiation; must come first |
 | `lease` | `op` (acquire/renew/release), `ms`, `mode` | relayed to `DCMD_MEMGOV_LEASE2` with the session's token (the token stays on the target) |
 | `command` | `epoch`, `op` (ping/set_tier/set_cap/reclaim), `cls`, `tier`, `glob`, `mib`, `basis_t_ns`, `ttl_ms`, `reason` | relayed to `DCMD_MEMGOV_COMMAND`. The agent refuses an epoch that is not the session's own (fencing at the agent too). memgov refuses stale or out-of-bounds commands. |
-| `rules` | `text` (a whole ruleset, at most 10 KiB) | parsed by the agent, then by memgov (`DCMD_MEMGOV_RULES`). On success the agent persists it to the target's knowledge base atomically with a CRC. |
+| `rules` | `epoch`, `text` (a whole ruleset, at most 10 KiB including its canonical storage form) | Requires this session's current epoch. The agent forwards its token to `DCMD_MEMGOV_RULES`. Check both `installed` and `persisted` in the reply. |
 | `probe` | `probe` (accounting/shm/vmstat/history/incidents/profiles/rules/ruleset/heap), `glob`, `seconds`, `n` | typed, bounded diagnostics; rate-limited |
 | `ping` | | `pong` |
 | `bye` | | releases the lease if held, then closes |
@@ -150,13 +154,14 @@ Agent to controller:
   * `hello` ack: memgov status, lease, ruleset version, knowledge-base counts;
   * the `rules` and `ruleset` probes: what memgov runs and what is persisted;
   * the `incidents` and `profiles` probes: recent incidents and workload knowledge.
-* **Reconciliation after a reconnect.** The controller reads the target's ruleset (`ruleset` probe)
-  and compares it with what it decided. A rule memgov demoted while the controller was away is
-  adopted as demoted. Otherwise the controller redeploys only if the two differ.
-* **Knowledge synchronization.** The target's knowledge base is the reference for what the target
-  runs. The controller keeps its own: candidates and their evidence, the incident history used for
-  mining and replay, and its AI consultation log. On a reconnect, nothing in the target's knowledge
-  is overwritten except the ruleset, and only through the same guarded deployment.
+* **Reconciliation.** On connection, governor restart and takeover the supervisor refreshes the
+  agent's persisted snapshot. Deployment waits for a matching probe sequence and a CRC-checked
+  version at least as new as the latest known one. Missing or stale snapshots are retried after
+  five seconds. Persistence and installation can diverge. Use the live `rules` probe to diagnose it.
+* **Upgrade controllers together.** Older mgp/1 writers omitting `epoch` on `rules` get `ESTALE`.
+  Start the text with one `set N` header. Only a canonically identical live set may reuse its version.
+  A higher version is required even after clearing the set. Version history across restarts depends
+  on the boot file. The supervisor's candidates, training evidence and AI logs remain separate.
 
 ## Resource limits on the target
 

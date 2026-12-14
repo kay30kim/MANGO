@@ -142,7 +142,8 @@ static inline int memgov_report(memgov_client_t *c, uint64_t released, int count
 }
 
 /* Admission: ask for `bytes` more than held now, at least min_bytes useful (DCMD_MEMGOV_REQUEST).
- * Blocks until memgov answers (at most about timeout_ms). Returns 0 with *out filled when granted
+ * Blocks until memgov answers. timeout_ms is the server's reclaim window.
+ * IPC, server stalls and tick granularity can extend this call. Returns 0 with *out filled when granted
  * (out->granted_bytes may be less than asked), or -1 with errno (EAGAIN: not enough RAM could be
  * made free in time; ENOENT: memgov is not running). bytes = 0 gives back a grant. */
 static inline int memgov_request(uint64_t bytes, uint64_t min_bytes, unsigned timeout_ms, unsigned hold_ms, memgov_grant_t *out) {

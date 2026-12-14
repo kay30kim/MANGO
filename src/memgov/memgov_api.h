@@ -145,7 +145,7 @@ typedef struct {
  *     their release counts only as far as their private memory really dropped (verified credit);
  *   - at timeout_ms with whatever fits, if that is at least min_bytes.
  * A process with a budget gets it raised by the grant for hold_ms, then back. A process without
- * one is not capped by it: the grant is permission, the memory was made free for it.
+ * one receives admission based on observed headroom. Neither case reserves physical RAM.
  * bytes = 0 gives back a grant held. One request per process at a time. */
 typedef struct {
     uint64_t bytes;             /* wanted, beyond what the process holds now */

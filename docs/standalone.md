@@ -33,8 +33,12 @@ chmod +x memgov-run memgov memgovctl memgov-identify memgov-guard memgov-agent m
 ```
 
 `ready` means memgov responds and the local supervisor holds the control lease.
-Press **Ctrl+C** to stop. QNX needs `/bin/sh`, pipe, local sockets (`io-sock`)
-and the standard target libraries. Default local operation needs no network.
+Press **Ctrl+C** to stop. Both the QNX supervisor and agent link to shared `libsocket`.
+The supervisor opens `runtime/agent.sock` directly. This removes the local bridge process
+and two pipes. Keep `io-sock`, pipe (hardware identification), the standard runtime libraries
+and `/bin/sh` for command providers. The default configuration needs no external network.
+Deploy the agent and supervisor together because rule writes now require the current epoch.
+Both deployment modes preserve existing supervisor settings and install defaults as `.conf.dist`.
 
 | Location | Programs and tools |
 | --- | --- |
@@ -84,8 +88,10 @@ It keeps bounded history for at most 256 processes, waits for six samples spanni
 five seconds, and discards incomplete, stale or dry-run telemetry. Searches run
 at most once per five seconds with a 50 ms deadline. A timeout discards the result
 and keeps the existing policy. Changes require at least 5% and 10 predicted cost
-units of improvement, with at most one command per 15 seconds. Caps precede tier
-relaxations; each subsequent decision uses fresh telemetry. The governor checks
+units of improvement. The solver runs only after a new valid sample arrives. A command
+starts a 15-second holdoff. An explicit rejection with `applied=false` allows another
+search on the ordinary five-second cycle. Uncertain delivery keeps the holdoff.
+Caps precede tier relaxations. The governor checks
 the lease token, sample age, process identity and current policy before enforcing.
 
 This ports the studio's fast grid planner, not the HiGHS MILP: it considers tier pairs and
@@ -124,6 +130,10 @@ Events: `runtime/memgov-supervisor.log`; answers/errors:
 ## Shutdown and failures
 
 - Duplicate launchers and an existing controller/socket are refused.
+- The governor claims `memgov-owner` before journal recovery. If old records are unreadable
+  or recovery fails, the governor switches to observation only and standalone readiness fails.
+  Inspect the journal and logs before restarting. A journal write failure stops enforcement
+  and triggers an attempt to restore owned limits.
 - Ctrl+C, SIGTERM or terminal hangup stops services in reverse order and
   restores owned limits. Logs and knowledge remain.
 - The guard restarts memgov after failure; recovery exceeding ten seconds or
@@ -144,7 +154,7 @@ deployment failure handling with fake SSH/SCP; it never connects to a target.
 scripts\test-memgov.ps1 -HostAddress <target>
 ```
 
-After the 65 integration checks, this runs `memgov-run-test` and `memgov-advisor-test` on the
+After the integration checks, this runs `memgov-run-test` and `memgov-advisor-test` on the
 target as root (no memgov may be running): the runtime's lifecycle, duplicate and foreign owners,
 the crash of each helper, exact limit restoration, each advisor provider, the C solver and fenced
 `SET_CAP` on real QNX limits; then the advisor contract, provider timeouts and cleanup, and mocked
@@ -152,3 +162,6 @@ Responses and Chat Completions exchanges. A link named `curl` to the test progra
 no network or real API calls, so it does not measure AI quality or savings. The solver's golden
 cases (`tests/memgov_solver_test.c`, scores from the studio's optimizer) run on the host with
 `scripts\build-host.ps1` or `make test`.
+
+The [QNX review](qnx-review.md) includes baseline comparisons, a stopped-agent test
+and instructions for measuring the idle runtime and simulated cluster.

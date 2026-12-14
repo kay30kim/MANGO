@@ -15,8 +15,8 @@ The [protocol](protocol.md) and the [experiments](experiments.md) have their own
 
 1. **The target keeps final authority.** memgov re-checks everything it is told (bounds, tokens,
    time-to-live, grammar, activation guard) and can always act alone.
-2. **No networking or serialization in the real-time path.** memgov keeps publishing into its bounded
-   ring and answering devctls. Everything else is a separate process at normal priority.
+2. **Network-independent enforcement.** memgov formats records in a bounded ring and handles
+   devctls. Socket work, external providers and optimization run in other processes.
 3. **Location is configuration.** The supervisor is one portable C program. Whether it runs on the
    target or on a PC is decided by one line (`link=`), not by a different implementation.
 4. **Rules are data, never code.** Whatever proposes a rule — an operator, the deterministic miner or
@@ -91,7 +91,7 @@ flowchart TB
 
 | | memgov | agent | supervisor | AI | what the target can still do without the PC |
 |---|---|---|---|---|---|
-| A | target | target | target (`link=memgov-agent --link`) | none | everything |
+| A | target | target | target (`link=unix:/data/home/root/memgov/agent.sock`) | none | everything |
 | B | target | target | PC (`link=ssh ... --link`) | openai (or command) | everything except AI consultation |
 | C | target | target | PC | none | everything |
 | D | target | target | lost | — | memgov's policy and every learned rule already validated and stored on the target. Learning new rules pauses until a supervisor is back (one can also run on the target: A). |
