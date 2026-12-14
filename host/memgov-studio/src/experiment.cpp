@@ -30,8 +30,8 @@ Result<std::vector<std::pair<size_t, std::string>>> schedule(const Value &sc, co
     bool bad = modes.empty();
     for (size_t i = 0; i < modes.size() && !bad; i++) {
         const std::string &m = modes[i];
-        bool known = m == "baseline" || m == "rules" || m == "managed" || sc["variants"].get(m);
-        if (!known || std::find(modes.begin(), modes.begin() + (long)i, m) != modes.begin() + (long)i) bad = true;
+        if (auto spec = scenario::mode_spec(sc, m); !spec) return R::err(spec.error());
+        if (std::find(modes.begin(), modes.begin() + (long)i, m) != modes.begin() + (long)i) bad = true;
     }
     if (bad) {
         std::vector<std::string> q;

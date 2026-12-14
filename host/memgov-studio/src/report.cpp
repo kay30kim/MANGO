@@ -579,6 +579,8 @@ Result<Value> summarize(const std::string &dir) {
     // the planner expected more free RAM than there was (optimistic). Windows that run past the
     // end of the recording are skipped.
     std::vector<int64_t> forecast;
+    std::vector<uint64_t> stable_errors;
+    size_t intervened_windows = 0;
     for (auto o : opt) {
         uint64_t t = u(*o, "t_ns");
         uint64_t hs = (*o)["horizon_s"].u64_or(30);
@@ -594,11 +596,25 @@ Result<Value> summarize(const std::string &dir) {
             uint64_t ts = u(*s, "t_ns");
             if (ts > t && ts <= t + horizon) actual = actual ? std::min(*actual, u(*s, "free")) : u(*s, "free");
         }
-        if (actual) forecast.push_back((int64_t)*predicted - (int64_t)*actual);
+        if (actual) {
+            auto e = (int64_t)*predicted - (int64_t)*actual;
+            forecast.push_back(e);
+            // Observational error, not an isolated validation of a counterfactual.
+            bool intervened = sent;
+            for (auto d : decisions) {
+                auto dt = u(*d, "t_ns");
+                if (dt <= t || dt > t + horizon || (*d)["applied"] != true) continue;
+                intervened = true;
+                break;
+            }
+            if (intervened) ++intervened_windows;
+            else stable_errors.push_back(e < 0 ? (uint64_t)(-(e + 1)) + 1 : (uint64_t)e);
+        }
     }
     std::vector<uint64_t> abs_err;
     for (auto e : forecast) abs_err.push_back(e < 0 ? (uint64_t)(-(e + 1)) + 1 : (uint64_t)e);
     std::sort(abs_err.begin(), abs_err.end());
+    std::sort(stable_errors.begin(), stable_errors.end());
     std::vector<int64_t> signed_err = forecast;
     std::sort(signed_err.begin(), signed_err.end());
     Value bias = signed_err.empty() ? Value() : Value((long long)signed_err[(signed_err.size() - 1) / 2]);
@@ -682,6 +698,9 @@ Result<Value> summarize(const std::string &dir) {
         {"reaction_latency_max_ns", last_u(react)},
         {"reaction_decisions", (unsigned long long)react.size()},
         {"forecast_checks", (unsigned long long)forecast.size()},
+        {"forecast_intervened_windows", (unsigned long long)intervened_windows},
+        {"forecast_no_recorded_intervention_windows", (unsigned long long)stable_errors.size()},
+        {"forecast_no_recorded_intervention_median_bytes", opt_u(pct(stable_errors, 0.5))},
         {"forecast_abs_error_median_bytes", opt_u(pct(abs_err, 0.5))},
         {"forecast_abs_error_p90_bytes", opt_u(pct(abs_err, 0.9))},
         {"forecast_bias_median_bytes", bias},
@@ -822,6 +841,9 @@ bool print_report(const std::vector<std::string> &dirs, bool as_json) {
         {"Reaction latency (kernel trigger to limit) p50", "reaction_latency_p50_ns", usecs},
         {"Reaction latency p99", "reaction_latency_p99_ns", usecs},
         {"Planner forecast checks (30 s windows)", "forecast_checks", plain},
+        {"Forecast windows with possible intervention", "forecast_intervened_windows", plain},
+        {"Forecast windows without recorded intervention", "forecast_no_recorded_intervention_windows", plain},
+        {"Forecast median error without recorded intervention", "forecast_no_recorded_intervention_median_bytes", mib},
         {"Forecast error of min free, median |err|", "forecast_abs_error_median_bytes", mib},
         {"Forecast error of min free, p90 |err|", "forecast_abs_error_p90_bytes", mib},
         {"Forecast bias, median (+ = optimistic)", "forecast_bias_median_bytes",

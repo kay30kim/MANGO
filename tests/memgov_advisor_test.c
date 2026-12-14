@@ -69,6 +69,48 @@ static void strategic_memory_checks(void) {
     remove(path);
 }
 
+static void strategic_feedback_checks(void) {
+    const char *body = "when level >= low then note cooldown 77";
+    cand_t *c = ai_candidate(body);
+    check(c && c == ai_candidate(body), "same AI rule reuses its persistent candidate identity");
+    c->tp = 3; c->fa = 1; c->quiet = 5; c->followed = 2;
+    char saved_id[MGR_ID];
+    snprintf(saved_id, sizeof saved_id, "%s", c->id);
+    kb_save();
+    /* The candidate KB is the durable source of measurements. Exercise its reader,
+     * not just the transient in-memory fields. */
+    memset(cands, 0, sizeof cands);
+    ncands = 0;
+    kb_load();
+    c = cand_find(saved_id);
+    check(c && c->tp == 3 && c->fa == 1 && c->quiet == 5 && c->followed == 2,
+          "rule measurements survive reload of the checked candidate knowledge file");
+    char record[512], out[1024]; mw_buf w;
+    snprintf(record, sizeof record, "{\"rules\":[{\"id\":\"%s\",\"version\":%u,\"body\":\"%s\"}]}", c->id, c->version, body);
+    mj_doc d; mj_tok tok[64];
+    check(mj_parse(&d, record, strlen(record), tok, 64) > 0, "parse historical diagnosis");
+    mw_init(&w, out, sizeof out);
+    ai_rule_feedback(&w, &d);
+    check(!w.overflow && strstr(out, "\"shadow_incident_followed\":3") && strstr(out, "\"active_quiet\":5"),
+          "historical diagnosis retrieves measured rule outcomes");
+    c->version++;
+    mw_init(&w, out, sizeof out);
+    ai_rule_feedback(&w, &d);
+    check(!strcmp(out, "[]"), "changed version cannot inherit old outcome attribution");
+    c->version--;
+    snprintf(c->body, sizeof c->body, "different rule");
+    mw_init(&w, out, sizeof out);
+    ai_rule_feedback(&w, &d);
+    check(!strcmp(out, "[]"), "changed body cannot inherit old outcome attribution");
+    snprintf(c->body, sizeof c->body, "%s", body);
+    snprintf(record, sizeof record, "{\"rules\":[{\"id\":\"%s\",\"body\":\"%s\"}]}", c->id, body);
+    check(mj_parse(&d, record, strlen(record), tok, 64) > 0, "parse legacy diagnosis without rule version");
+    mw_init(&w, out, sizeof out);
+    ai_rule_feedback(&w, &d);
+    check(!strcmp(out, "[]"), "legacy diagnosis cannot claim measured outcomes without version evidence");
+    ncands--;
+}
+
 static int valid(const char *json) {
     mj_tok t[1024];
     mj_doc d;
@@ -144,10 +186,16 @@ static void contract_checks(void) {
     check(safe && safe->state == C_SHADOW, "valid AI rule starts in shadow mode");
     promote_check(safe);
     check(safe->state == C_SHADOW, "AI rule cannot activate without measured shadow evidence");
-    safe->tp = 1; safe->fa = 1; promote_check(safe);
+    safe->tp = 1; safe->fa = 0; promote_check(safe);
+    check(safe->state == C_SHADOW, "one measured hit is insufficient for an AI rule");
+    safe->tp = 4; safe->fa = 1; promote_check(safe);
     check(safe->state == C_SHADOW, "false alarm blocks AI rule promotion");
     safe->fa = 0; promote_check(safe);
-    check(safe->state == C_ACTIVE, "AI rule promotes only after its configured evidence checks");
+    check(safe->state == C_ACTIVE, "AI rule promotes only after its stricter evidence floor");
+    cand_t *mined = cand_add("safe-miner", MGR_O_MINER, "when level >= low then note cooldown 61", 1);
+    check(mined && mined->state == C_SHADOW, "mined rule begins in shadow");
+    mined->tp = 1; promote_check(mined);
+    check(mined->state == C_ACTIVE, "deterministic mining retains configured promotion threshold");
 }
 
 /* Endpoint, model and key checks: all fail before any process is started. */
@@ -313,6 +361,7 @@ int main(int argc, char **argv) {
     check(!valid("{\"hypothesis\":\"x\",\"cause\":\"unexplained\",\"confidence\":70,\"probes\":[],\"rules\":[],\"improvements\":[\"a\",\"b\",\"c\",\"d\"]}"),
           "strategic improvements cannot exceed the bounded count");
     strategic_memory_checks();
+    strategic_feedback_checks();
     solver_ack_checks();
     endpoint_checks();
 #ifndef _WIN32

@@ -652,6 +652,9 @@ TEST(forecast_error_compares_the_prediction_with_the_window_that_followed) {
     auto s = summarize(sys::path_str(dir)).value();
     CHECK(s["forecast_checks"] == 2 && s["forecast_abs_error_median_bytes"] == 50 && s["forecast_abs_error_p90_bytes"] == 100);
     CHECK(s["forecast_bias_median_bytes"] == -50);
+    CHECK(s["forecast_intervened_windows"] == 1);
+    CHECK(s["forecast_no_recorded_intervention_windows"] == 1);
+    CHECK(s["forecast_no_recorded_intervention_median_bytes"] == 100);
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
@@ -856,6 +859,14 @@ TEST(runs_every_mode_once_per_round_and_balances_start_position) {
     auto jobs = experiment::schedule(sc, std::nullopt, 2).value();
     CHECK((jobs == std::vector<std::pair<size_t, std::string>>{{1, "baseline"}, {1, "managed"}, {2, "managed"}, {2, "baseline"}}));
     for (auto bad : std::vector<std::vector<std::string>>{{}, {"basline"}, {"managed", "managed"}}) CHECK(!experiment::schedule(sc, bad, 2));
+}
+
+TEST(rejects_unresolved_workload_variables_before_starting_battery) {
+    Value sc = J(R"({"name":"ram-contract","modes":["adaptive"],"variants":{"adaptive":{"as":"rules","vars":{"policy":"adaptive"}}},"workloads":[{"name":"map-tiles","args":["--policy","{policy}","--seconds","{seconds}"]}]})");
+    CHECK(!experiment::schedule(sc, std::vector<std::string>{"managed"}, 1));
+    CHECK(!scenario::mode_spec(sc, "managed"));
+    CHECK(experiment::schedule(sc, std::nullopt, 1));
+    CHECK(scenario::mode_spec(sc, "adaptive"));
 }
 
 TEST(pairs_within_scenario_and_round_even_after_failed_expectations) {

@@ -2,9 +2,9 @@
 
 For local C control and the optional QNX rule advisor, see the [standalone runtime](../standalone.md).
 
-In memgov's 4-layer architecture ([architecture](../architecture.md)), autonomous online learning runs locally without API keys via **target-side verified rule learning** (`memgov-agent` + `memgov-supervisor`) and Studio's offline **Adaptive ML** (`advisor-ml`). An optional external LLM (OpenAI) sits behind the same deterministic verification gate, supporting configurable operating modes (`disabled`, `failure_triggered`, `event_driven`, `unrestricted`) in `memgov-supervisor` and one-shot manual consultation (`Ask AI once`) in Studio.
+**Historical experiments.** Studio's tactical LLM advisor was retired after the measured comparisons found no benefit over the MILP. The current optional AI runs exclusively in the QNX supervisor, diagnoses unresolved failures, remembers bounded evidence and proposes improvements and verified candidate rules. See [current architecture and validation](../ai-strategic-only.md).
 
-The advisor lab below was an experimental harness built to prove **end-to-end safety gating** of external LLM proposals against QNX 8.0: every LLM output is validated against a strict JSON schema, re-scored by Studio's simulator on fresh measurements, and applied only if it provably beats the HiGHS MILP solver without degrading any safety or service constraint. **The verification gate safely rejected 10/10 live OpenAI proposals** that failed to beat the exact MILP baseline — confirming that external AI can never destabilize deterministic memory governance.
+The historical lab below evaluated a previous guarded tactical path. Its numerical results and limitations apply to the recorded build, not to the current runtime.
 
 These experiments build that rung step by step, each on real QNX guests:
 
@@ -31,26 +31,9 @@ been applied in a measured comparison. Still open:
 
 ## What remains runnable
 
-These experiments ran on a Python harness (runners in `host/*.py` and `scripts/advisor/`, 151 Python
-tests) that needed an external QEMU template. That harness was retired on 2026-12-12, when the
-repository was consolidated to C and C++; the pages below keep their commands as a record of how
-each run was made, and the code is in the git history. What carries on:
+The historical Python harness and C++ tactical advisor are retired. The earlier pages preserve their original commands for reproducibility from Git history. The current Studio verifies archived raw evidence and evaluates forecasts without actuating from ML:
 
-```powershell
-.build\studio\memgov-studio.exe advisor-api --help                          # the model advisor, behind "Ask AI once"
-.build\studio\memgov-studio.exe verify-evidence docs\evidence\multi-benchmark\20261207-233235-4d05d6.zip
-```
+- memgov-studio verify-evidence docs/evidence/multi-benchmark/20261207-233235-4d05d6.zip
+- memgov-studio forecast-bench <session directories>
 
-- **The model advisor** is `memgov-studio advisor-api` (alias `advisor-openai`;
-  [`openai_advisor.cpp`](../../host/memgov-studio/src/openai_advisor.cpp)): the same request and
-  candidate contract ([advisor-contract.md](advisor-contract.md)), strict JSON schema, one request per
-  click, the key passed to `curl` on stdin and never written. It defaults to OpenAI's Responses API and
-  `gpt-6.1-terra`, the setup of these campaigns; `--api chat --base-url <url> --model <m>` points it at
-  any other OpenAI-compatible provider or a local server. Run it from the live studio as in the
-  [manual demo](../manual-demo.md); the manual lab there is the multi-application setup of these
-  experiments (`safety-ui`, `nav-cache`, `media-cache` on `memgov-multi.conf`).
-- **The guards** (explicit request only, fresh identity, solver comparison, guarded trial and rollback)
-  are in the studio and covered by `studio_test`.
-- **The evidence** of the 30-job campaigns replays with `memgov-studio verify-evidence`, which checks
-  every file's SHA-256 and recomputes each report from the raw logs ([evidence](../evidence/multi-benchmark/)).
-- **The supervisor's AI modes** are tested end to end by `tests/memgov_ai_modes_test.c`.
+See [standalone runtime](../standalone.md) for the current strategic provider configuration. The latest advisor tests use mocked providers, not real LLM outputs.

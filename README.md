@@ -1,5 +1,7 @@
 # memgov: RAM policies for QNX 8.0
 
+> **Current runtime:** [Strategic AI only — architecture and validation](docs/ai-strategic-only.md). Studio uses deterministic MILP; the QNX supervisor owns optional diagnostic AI and verified rule learning. Tactical advisor commands are retired. Earlier experiment and architecture descriptions are historical. ARM64 is cross-build verified; current physical regression is x86_64 only.
+
 [Current architecture and bare-metal validation](docs/qnx-review.md) covers the direct local socket, policy fencing, recovery tests and measured overhead. Earlier benchmark tables describe their recorded builds. Allocation limits and admission decisions do not reserve RAM or guarantee deadlines.
 
 **memgov keeps the processes that must not fail running when other processes leak or spike memory,

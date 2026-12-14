@@ -168,6 +168,16 @@ Result<ModeSpec> mode_spec(const Value &sc, const std::string &mode) {
     if (!shell_safe(m.config)) return R::err("invalid memgov config name for " + mode + ": " + m.config);
     for (auto &[k, val] : m.vars)
         if (!shell_safe(k) || !val.as_str() || !shell_safe(*val.as_str())) return R::err("invalid workload variable " + k + " for " + mode);
+    for (auto &workload : sc["workloads"].items())
+        for (auto &arg : workload["args"].items()) {
+            auto text = arg.str_or("");
+            text = replace_all(text, "{seconds}", "60");
+            for (auto &[k, val] : m.vars)
+                text = replace_all(text, "{" + k + "}", val.str_or(""));
+            if (text.find('{') != std::string::npos || text.find('}') != std::string::npos)
+                return R::err("scenario " + sc["name"].str_or("?") + ": mode " + mode +
+                              " leaves workload variable unresolved in " + arg.str_or(""));
+        }
     return m;
 }
 

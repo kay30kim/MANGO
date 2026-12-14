@@ -121,7 +121,7 @@ Only an unresolved or failed incident (e.g. timeout, denied grant, termination, 
 The incident includes a bounded typed failure log. Up to three engineering improvements per answer are persisted as advisory text only; they cannot execute commands or set policies.
 
 Answers are validated before use. Proposed rules pass grammar, target-safety
-and incident replay checks, then shadow observation before promotion. The C
+and incident replay checks, then shadow observation before promotion. AI-origin rules require at least four shadow hits with zero false alarms (or a higher configured hit floor); deterministic mining retains its configured threshold. Matching prior hypotheses carry observed outcomes for the same rule identity, version and body. These observations are not a causal proof of prevention. The C
 rule advisor is strategic only; Studio's tactical tier/cap advisor is retired. See [Strategic AI only](ai-strategic-only.md).
 
 Events: `runtime/memgov-supervisor.log`; answers/errors:
