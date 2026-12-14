@@ -25,6 +25,28 @@ static void check(int ok, const char *what) {
     ++checks;
 }
 
+/* Simulate responses from the agent without a live transport or wall-clock waits. */
+static void solver_ack_checks(void) {
+    char refused[] = "{\"type\":\"ack\",\"re\":11,\"ok\":false,\"applied\":false}";
+    char uncertain[] = "{\"type\":\"ack\",\"re\":11,\"ok\":false}";
+    char applied[] = "{\"type\":\"ack\",\"re\":11,\"ok\":true,\"applied\":true}";
+    req_t command = {.used=1, .kind=RQ_COMMAND, .aux=CMD_SOLVER, .seq=11};
+    solver_changed_ms = 100;
+    reqs[0] = command;
+    on_line(applied);
+    check(solver_changed_ms == 100, "confirmed solver change preserves holdoff");
+    reqs[0] = command;
+    on_line(uncertain);
+    check(solver_changed_ms == 100, "uncertain delivery preserves solver holdoff");
+    reqs[0] = command;
+    reqs[0].aux = CMD_RECLAIM;
+    on_line(refused);
+    check(solver_changed_ms == 100, "reclaim refusal cannot cancel solver holdoff");
+    reqs[0] = command;
+    on_line(refused);
+    check(!solver_changed_ms, "explicit solver refusal permits fresh recomputation");
+}
+
 static int valid(const char *json) {
     mj_tok t[1024];
     mj_doc d;
@@ -262,6 +284,7 @@ int main(int argc, char **argv) {
     mkdir(cfg.kb_dir, 0700);
 #endif
     contract_checks();
+    solver_ack_checks();
     endpoint_checks();
 #ifndef _WIN32
     process_checks();

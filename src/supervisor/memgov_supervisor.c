@@ -570,6 +570,7 @@ static char *link_pop(int timeout_ms, int *eof) {
 /* ================= session state ================= */
 
 enum { RQ_HELLO = 1, RQ_LEASE, RQ_COMMAND, RQ_RULES, RQ_PROBE_RULESET, RQ_PROBE_AI, RQ_PING, RQ_BYE };
+enum { CMD_RECLAIM, CMD_SOLVER };
 
 typedef struct { int used, kind, aux; long long seq; uint64_t sent_ms; } req_t;
 
@@ -783,7 +784,7 @@ static void plan_step(void) {
     mw_str(&w, cfg.plan_donors);
     mw(&w, ",\"mib\":%llu,\"basis_t_ns\":%llu,\"ttl_ms\":2000,\"reason\":", (unsigned long long)mib, (unsigned long long)last_t);
     mw_str(&w, reason);
-    send_req(RQ_COMMAND, 0, "%s", rq);
+    send_req(RQ_COMMAND, CMD_RECLAIM, "%s", rq);
     S.commands_sent++;
     logj("plan", "\"t_ns\":%llu,\"free\":%llu,\"forecast\":%.0f,\"threshold\":%.0f,\"op\":\"reclaim\",\"glob\":\"%s\",\"mib\":%llu", (unsigned long long)last_t,
          (unsigned long long)last_free, last_forecast, low, cfg.plan_donors, (unsigned long long)mib);
@@ -793,8 +794,14 @@ static void plan_step(void) {
 
 static mgs_state solver_state;
 static uint64_t solver_last_ms, solver_changed_ms;
+static int solver_sample_ready;
 
 static void solver_step(void) {
+    /* The polling loop also wakes on heartbeats and timeouts. A cap computed
+     * from the previous tick can already be below a growing process's usage.
+     * Consume the newest accepted sample once, after draining the input queue. */
+    if (!solver_sample_ready) return;
+    solver_sample_ready = 0;
     mgs_state *s = &solver_state;
     uint64_t now = mgu_now_ms();
     if (!cfg.solver || !S.connected || !S.holds || s->obs.epoch != S.epoch || !s->n ||
@@ -829,7 +836,7 @@ static void solver_step(void) {
         if (pick >= 0) snprintf(fields, sizeof fields, "\"op\":\"set_tier\",\"cls\":\"%s\",\"tier\":%u", mg_class_names[pick+1], r.best.tier[pick]);
     }
     if (!fields[0]) return;
-    send_req(RQ_COMMAND, 0, "\"type\":\"command\",\"epoch\":%llu,%s,\"basis_t_ns\":%llu,\"ttl_ms\":2000,\"reason\":\"c-grid predicted cost %.1f -> %.1f\"",
+    send_req(RQ_COMMAND, CMD_SOLVER, "\"type\":\"command\",\"epoch\":%llu,%s,\"basis_t_ns\":%llu,\"ttl_ms\":2000,\"reason\":\"c-grid predicted cost %.1f -> %.1f\"",
              (unsigned long long)S.epoch, fields, (unsigned long long)s->obs.t, r.before.cost, r.after.cost);
     solver_changed_ms = now;
     S.commands_sent++;
@@ -2078,7 +2085,7 @@ static void ai_probe_result(const char *raw, size_t n) {
 static mj_tok toks[16384];
 
 static void on_sample(const mj_doc *d, int rec) {
-    if (cfg.solver) mgs_sample(&solver_state, d, rec, (unsigned)cfg.solver_reserve_mib);
+    if (cfg.solver && mgs_sample(&solver_state, d, rec, (unsigned)cfg.solver_reserve_mib)) solver_sample_ready = 1;
     uint64_t t = (uint64_t)mj_u64(d, mj_get(d, rec, "t_ns"), 0);
     char lv[16];
     mj_str(d, mj_get(d, rec, "level"), lv, sizeof lv);
@@ -2311,6 +2318,10 @@ static void on_ack(const mj_doc *d) {
     }
     case RQ_COMMAND: {
         int applied = mj_bool(d, mj_get(d, 0, "applied"), 0);
+        /* Keep the 15 s holdoff on success or uncertain delivery. An explicit
+         * refusal permits recomputation on the next 5 s solver cycle. */
+        if (r->aux == CMD_SOLVER && !ok && mj_bool(d, mj_get(d, 0, "applied"), -1) == 0)
+            solver_changed_ms = 0;
         if (ok && applied) S.commands_applied++; else S.commands_refused++;
         logj("command_ack", "\"ok\":%s,\"applied\":%s,\"message\":\"%s\"", ok ? "true" : "false", applied ? "true" : "false", msg);
         if (!ok && strstr(msg, "fenced")) { S.holds = 0; S.lease_lost++; logj("lease_lost", "\"outcome\":\"fenced\""); }

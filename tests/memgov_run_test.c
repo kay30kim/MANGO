@@ -254,8 +254,8 @@ static void at(char *out, const char *dir, const char *name) {
 }
 
 int main(int argc, char **argv) {
-    (void)argv;
-    if (argc != 1) { fprintf(stderr, "usage: memgov-run-test (as root, from the directory holding memgov-run)\n"); return 2; }
+    int solver_only = argc == 2 && !strcmp(argv[1], "--solver-only");
+    if (argc != 1 && !solver_only) { fprintf(stderr, "usage: memgov-run-test [--solver-only] (as root, from the directory holding memgov-run)\n"); return 2; }
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (geteuid() != 0 || !getcwd(bin, sizeof bin)) { fprintf(stderr, "run as root from the deployed test directory\n"); return 2; }
     if (access(MEMGOV_PATH, F_OK) == 0 || access("/dev/name/local/memgov-run", F_OK) == 0) {
@@ -269,6 +269,11 @@ int main(int argc, char **argv) {
     at(ai_log, data, "supervisor-kb/sup-ai.kb"); at(sup_log, data, "memgov-supervisor.log");
     printf("Test data: %s\n", data);
     atexit(emergency_stop);
+    if (solver_only) {
+        solver_case();
+        printf("SOLVER_TARGET_PASS checks=%u\n", checks);
+        return 0;
+    }
     char *help[] = {run_exe, "--help", NULL};
     check(wait_code(launch(help, "/dev/shmem/help.log"), 3000) == 0, "help without starting services");
     char *bad[] = {run_exe, "--unknown", NULL};
