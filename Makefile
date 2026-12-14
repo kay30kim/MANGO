@@ -35,6 +35,7 @@ QNX_STATIC := \
   memgov_rules_test:tests/memgov_rules_test.c \
   memgov_policy_test:tests/memgov_policy_test.c \
   memgov_integration_test:tests/memgov_integration_test.c \
+  memgov-status-bench:tests/memgov_status_bench.c \
   memgov-run-test:tests/memgov_run_test.c \
   memory_workload:src/workloads/memory_workload.c
 
