@@ -40,6 +40,8 @@ static void test_json(void) {
     CHECK(mj_str(&d, mj_get(&d, mj_at(&d, a, 2), "b"), s, sizeof s) && !strcmp(s, "x\"y\n"));
     CHECK(mj_get(&d, 0, "missing") < 0);
     CHECK(mj_get(&d, 0, "b") < 0);                       /* keys of nested objects are not top-level keys */
+    const char *nul = "\"set 3\\u0000extra\"";
+    CHECK(mj_parse(&d, nul, strlen(nul), t, 64) > 0 && !mj_str(&d, 0, s, sizeof s) && !s[0]);
     const char *good[] = { "{}", "[]", "{\"a\":[]}", " { \"a\" : [ 1 , { } , \"x\" ] } ", "[[[]]]", "\"s\"", "-1.5e3" };
     for (size_t i = 0; i < sizeof good / sizeof good[0]; ++i) CHECK(mj_parse(&d, good[i], strlen(good[i]), t, 64) > 0);
     /* malformed and hostile input is refused, never half-parsed */

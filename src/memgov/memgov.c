@@ -1273,7 +1273,9 @@ static void load_ruleset_file(uint64_t now) {
     text[len] = 0;
     static mgr_set next;
     char err[160];
-    if (len > MGR_TEXT_MAX || !mgr_parse_set(&next, text, 1, err, sizeof err)) {
+    int embedded_nul = memchr(text, 0, len) != NULL;
+    if (embedded_nul) snprintf(err, sizeof err, "embedded NUL");
+    if (len > MGR_TEXT_MAX || embedded_nul || !mgr_parse_set(&next, text, 1, err, sizeof err)) {
         char extra[320];
         jbuf ej = { extra, sizeof extra, 0, 0 };
         jb(&ej, "\"source\":\"file\",\"error\":");
@@ -1871,27 +1873,35 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         if (!devctl_in_ok(ctp, msg, offsetof(memgov_rules_load_t, text))) return EINVAL;
         memgov_rules_load_t *req = &((memgov_rules_msg_t *)data)->in;
         static char text[MEMGOV_RULES_TEXT + 1];
-        size_t len = req->len < MEMGOV_RULES_TEXT ? req->len : MEMGOV_RULES_TEXT;
+        size_t len = req->len;
+        if (len > MEMGOV_RULES_TEXT || req->flags) return EINVAL;
         if (!devctl_in_ok(ctp, msg, offsetof(memgov_rules_load_t, text) + len)) return EINVAL;
+        if (memchr(req->text, 0, len)) return EINVAL;
         memcpy(text, req->text, len);
         text[len] = 0;
         uint64_t epoch = req->epoch, nonce = req->nonce;
-        int err = 0;
+        int err = 0, duplicate = 0;
         char msgtxt[148] = "";
         static mgr_set next;
         if (!caller_allowed(ctp)) { err = EPERM; snprintf(msgtxt, sizeof msgtxt, "caller may not load rules"); }
-        else if (fenced_now(now) && !mg_lease_token_ok(&lease, epoch, nonce, now)) {
+        else if ((epoch || nonce) && !mg_lease_token_ok(&lease, epoch, nonce, now)) {
+            err = ESTALE;
+            snprintf(msgtxt, sizeof msgtxt, "stale ruleset lease token");
+        } else if (!epoch && lease.active && !mg_lease_expired(&lease, now)) {
             err = EBUSY;
-            snprintf(msgtxt, sizeof msgtxt, "fenced: only the lease holder (%s, epoch %llu) may load rules", lease.holder, (unsigned long long)lease.epoch);
+            snprintf(msgtxt, sizeof msgtxt, "only a fenced lease holder may load rules while a controller is active");
         } else if (!mgr_parse_set(&next, text, 0, msgtxt, sizeof msgtxt)) err = EINVAL;
-        else if (next.version <= rules.version && rules.nrules) {
+        else if (mgr_same_set(&next, &rules)) {
+            duplicate = 1;
+            snprintf(msgtxt, sizeof msgtxt, "already installed (idempotent)");
+        } else if (next.version <= rules.version) {
             err = ESTALE;
             snprintf(msgtxt, sizeof msgtxt, "set version %u is not newer than %u", next.version, rules.version);
         } else if (!mgr_activation_ok(&next, &rules, msgtxt, sizeof msgtxt)) err = EPERM;
         memgov_rules_reply_t *res = &((memgov_rules_msg_t *)data)->out;
         if (err) {
             decision_reject("rules", "load_rules", 0, msgtxt, err);
-        } else {
+        } else if (!duplicate) {
             rules_install(&next, fenced_now(now) ? lease.holder : "local", now);
             snprintf(msgtxt, sizeof msgtxt, "ruleset %u installed: %d rules", rules.version, rules.nrules);
         }

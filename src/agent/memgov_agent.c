@@ -566,7 +566,9 @@ static void kb_load(void) {
     kb_path(path, sizeof path, "ruleset.mgr");
     n = mgu_read_file(path, rtext, sizeof rtext);
     char err[160];
-    if (n > 0 && !mgr_parse_set(&kb_rules, rtext, 1, err, sizeof err)) { corrupt++; mgr_set_init(&kb_rules); }
+    if (n > 0 && (memchr(rtext, 0, (size_t)n) || !mgr_parse_set(&kb_rules, rtext, 1, err, sizeof err))) {
+        corrupt++; mgr_set_init(&kb_rules);
+    }
     if (corrupt) fprintf(stderr, "memgov-agent: %d knowledge file(s) failed their CRC check and were ignored\n", corrupt);
     logv("agent: knowledge loaded: %d fingerprints, %d profiles, %d rule stats, %d incidents, ruleset v%u (%d rules)\n", kb_nfp, kb_nprof, kb_nrs, kb_ninc,
          kb_rules.version, kb_rules.nrules);
@@ -1322,6 +1324,10 @@ static void handle_request(client_t *c, char *line, size_t len) {
     }
     if (!strcmp(type, "rules")) {
         if (observer) { send_ack(c, seq, EPERM, "an observer cannot deploy rules", NULL); return; }
+        if (!c->holds || mj_u64(&d, mj_get(&d, 0, "epoch"), 0) != c->epoch) {
+            send_ack(c, seq, ESTALE, "fenced: rules require the current session lease epoch", NULL);
+            return;
+        }
         static memgov_rules_msg_t m;
         static char text[MGR_TEXT_MAX + 2];
         int tt = mj_get(&d, 0, "text");
@@ -1330,13 +1336,15 @@ static void handle_request(client_t *c, char *line, size_t len) {
         static mgr_set parsed;
         char err[160];
         if (!mgr_parse_set(&parsed, text, 0, err, sizeof err)) { send_ack(c, seq, EINVAL, err, NULL); return; }
-        if (parsed.version == kb_rules.version && parsed.nrules == kb_rules.nrules) {
-            int same = 1;
-            for (int i = 0; i < parsed.nrules && same; ++i) same = parsed.r[i].hash == kb_rules.r[i].hash && parsed.r[i].mode == kb_rules.r[i].mode;
-            if (same) { send_ack(c, seq, 0, "already installed (idempotent)", "\"installed\":true"); return; }
+        /* Ensure the canonical representation, including CRC, fits the boot loader. Only the
+         * governor can authenticate a retry and compare it with the live (possibly demoted) set. */
+        size_t encoded = mgr_format_set(&parsed, m.in.text, sizeof m.in.text);
+        if (!encoded) {
+            send_ack(c, seq, EINVAL, "canonical ruleset exceeds the storage limit", NULL); return;
         }
         memset(&m, 0, sizeof m);
-        if (c->holds) { m.in.epoch = c->epoch; m.in.nonce = c->nonce; }
+        m.in.epoch = c->epoch;
+        m.in.nonce = c->nonce;
         size_t n = strlen(text);
         memcpy(m.in.text, text, n);
         m.in.len = (uint32_t)n;

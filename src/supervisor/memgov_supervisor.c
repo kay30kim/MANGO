@@ -591,6 +591,8 @@ static struct {
     /* target ruleset */
     uint32_t target_rules_version;
     int have_ruleset;
+    long long rules_probe_seq;
+    uint64_t rules_retry_ms;
     char *ruleset_text;
     int deploy_dirty, deploy_pending;
     uint64_t deploy_after_ms;
@@ -1172,8 +1174,21 @@ static int target_matches(void) {
     return 1;
 }
 
+/* A standby's old snapshot may predate operator edits or a demotion. Bind deployment to the
+ * latest successful probe and retry unavailable snapshots without blocking lease renewal. */
+static void refresh_ruleset(void) {
+    S.have_ruleset = 0;
+    S.rules_probe_seq = send_req(RQ_PROBE_RULESET, 0, "\"type\":\"probe\",\"probe\":\"ruleset\"");
+    S.rules_retry_ms = mgu_now_ms() + 5000;
+}
+
 static void deploy_step(void) {
-    if (!cfg.deploy || !S.deploy_dirty || S.deploy_pending || !S.holds || !S.have_ruleset) return;
+    if (!cfg.deploy || S.deploy_pending || !S.holds) return;
+    if (!S.have_ruleset) {
+        if (mgu_now_ms() >= S.rules_retry_ms) refresh_ruleset();
+        return;
+    }
+    if (!S.deploy_dirty) return;
     if (mgu_now_ms() < S.deploy_after_ms) return;
     if (target_matches()) { S.deploy_dirty = 0; return; }
     static mgr_set cur;
@@ -1211,7 +1226,7 @@ static void deploy_step(void) {
     }
     static char rq[24 * 1024];
     mw_init(&w, rq, sizeof rq);
-    mw(&w, "\"type\":\"rules\",\"text\":");
+    mw(&w, "\"type\":\"rules\",\"epoch\":%llu,\"text\":", (unsigned long long)S.epoch);
     mw_str(&w, text);
     if (w.overflow) return;
     send_req(RQ_RULES, (int)version, "%s", rq);
@@ -2237,23 +2252,32 @@ static void on_ack(const mj_doc *d) {
         uint32_t v = (uint32_t)mj_int(d, mj_get(d, rules, "version"), 0);
         if (v > S.target_rules_version) S.target_rules_version = v;
         logj("connected", "\"target\":\"%s\",\"session\":\"%s\",\"rules_version\":%u", S.target, S.session, v);
-        send_req(RQ_PROBE_RULESET, 0, "\"type\":\"probe\",\"probe\":\"ruleset\"");
+        refresh_ruleset();
         break;
     }
     case RQ_PROBE_RULESET: {
+        if (!ok || re != S.rules_probe_seq) break;
         int data = mj_get(d, 0, "data");
         int tt = mj_get(d, data, "text");
         if (tt >= 0) {
             size_t cap = (size_t)(d->t[tt].end - d->t[tt].start) + 1;
             char *text = malloc(cap);
-            if (text) { mj_str(d, tt, text, cap); free(S.ruleset_text); S.ruleset_text = text; S.have_ruleset = 1; }
             uint32_t v = (uint32_t)mj_int(d, mj_get(d, data, "version"), 0);
-            if (v > S.target_rules_version) S.target_rules_version = v;
             /* rules the target runs that this supervisor proposed: adopt their mode (the target may
              * have demoted one while we were away) */
             static mgr_set cur;
             char err[160];
-            if (S.ruleset_text && mgr_parse_set(&cur, S.ruleset_text, 0, err, sizeof err)) {
+            if (!text || !mj_str(d, tt, text, cap) || !mgr_parse_set(&cur, text, 1, err, sizeof err) ||
+                cur.version != v || v < S.target_rules_version) {
+                free(text);
+                logj("ruleset_rejected", "\"reason\":\"invalid or stale snapshot\"");
+                break;
+            }
+            free(S.ruleset_text);
+            S.ruleset_text = text;
+            S.target_rules_version = v;
+            S.have_ruleset = 1;
+            {
                 for (int i = 0; i < cur.nrules; ++i) {
                     cand_t *c = cand_find(cur.r[i].id);
                     if (c && c->version == cur.r[i].version && c->state == C_ACTIVE && cur.r[i].mode == MGR_SHADOW) {
@@ -2276,7 +2300,11 @@ static void on_ack(const mj_doc *d) {
         int had = S.holds;
         S.holds = ok && holds;
         if (S.holds) S.epoch = epoch;
-        if (S.holds && !had) { S.lease_gained++; logj("lease_gained", "\"outcome\":\"%s\",\"epoch\":%llu", outcome, (unsigned long long)epoch); S.deploy_dirty = 1; }
+        if (S.holds && !had) {
+            S.lease_gained++;
+            logj("lease_gained", "\"outcome\":\"%s\",\"epoch\":%llu", outcome, (unsigned long long)epoch);
+            if (cfg.deploy) refresh_ruleset();
+        }
         if (!S.holds && had) { S.lease_lost++; logj("lease_lost", "\"outcome\":\"%s\",\"message\":\"%s\"", outcome, msg); }
         if (!S.holds && !had && r->aux == 1) logj("lease_refused", "\"outcome\":\"%s\",\"message\":\"%s\"", outcome, msg);
         break;
@@ -2293,7 +2321,7 @@ static void on_ack(const mj_doc *d) {
         if (ok) {
             S.deployments++;
             S.target_rules_version = (uint32_t)mj_int(d, mj_get(d, 0, "set_version"), r->aux);
-            send_req(RQ_PROBE_RULESET, 0, "\"type\":\"probe\",\"probe\":\"ruleset\"");
+            refresh_ruleset();
             logj("deployed", "\"set_version\":%u,\"message\":\"%s\",\"persisted\":%s", S.target_rules_version, msg, mj_bool(d, mj_get(d, 0, "persisted"), 0) ? "true" : "false");
             kb_save();
         } else {
@@ -2345,7 +2373,8 @@ static void on_line(char *line) {
         mj_str(&d, mj_get(&d, 0, "kind"), kind, sizeof kind);
         logj("agent", "\"kind\":\"%s\"", kind);
         if (!strcmp(kind, "memgov_up") || !strcmp(kind, "memgov_down")) memset(&solver_state, 0, sizeof solver_state);
-        if (!strcmp(kind, "memgov_up")) send_req(RQ_PROBE_RULESET, 0, "\"type\":\"probe\",\"probe\":\"ruleset\"");
+        if (!strcmp(kind, "memgov_down")) S.have_ruleset = 0;
+        if (!strcmp(kind, "memgov_up")) refresh_ruleset();
     } else if (!strcmp(type, "error")) {
         char code[24], msg[160];
         mj_str(&d, mj_get(&d, 0, "code"), code, sizeof code);

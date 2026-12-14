@@ -246,8 +246,8 @@ typedef union { memgov_command_t in; memgov_result_t out; } memgov_command_msg_t
 #define DCMD_MEMGOV_COMMAND   __DIOTF(_DCMD_MISC, 0x4d, memgov_command_msg_t)
 
 /* DCMD_MEMGOV_RULES: replace the learned ruleset (text, memgov_rules.h syntax; atomic at the next
- * tick). While a fenced lease is held only its holder may do it (token); with no controller the
- * target's own agent may (root). A rule can only become active after it ran in shadow on this target
+ * tick). A supplied token must match a live fenced lease. An authorized local admin may send
+ * (0,0) only with no controller. A rule can only become active after it ran in shadow on this target
  * and fired there (or when memgov loaded it from its own ruleset file at start). */
 #define MEMGOV_RULES_TEXT 10240
 typedef struct {

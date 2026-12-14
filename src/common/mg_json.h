@@ -200,6 +200,8 @@ static inline int mj_str(const mj_doc *d, int tok, char *out, size_t n) {
                 c = v < 0x80 ? (char)v : '?';
             }
         }
+        /* A C string cannot represent an embedded NUL. Never accept just the prefix. */
+        if (!c) { out[0] = 0; return 0; }
         if (k + 1 >= n) { out[k] = 0; return 0; }
         out[k++] = c;
     }

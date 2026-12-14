@@ -1,4 +1,4 @@
-/* The 65 memgov integration checks (formerly in test-memgov.ps1). Run as root on a test
+/* The memgov integration checks (formerly in test-memgov.ps1). Run as root on a test
  * QNX target, from the directory containing the programs and test configs.
  * Uses a real qnxuser, kernel limits and two real reclaim clients; no SSH needed.
  */
@@ -11,6 +11,7 @@
 #include "../src/common/mg_json.h"
 #include "../src/common/mg_util.h"
 #include "../src/memgov/memgov_proc.h"
+#include "../src/memgov/memgov_api.h"
 
 typedef struct { char text[8192]; mj_tok tokens[512]; mj_doc doc; } Json;
 typedef struct { int valid, data_unlimited, freemem_unlimited, as_unlimited; uint64_t data, freemem, start; } Limits;
@@ -441,6 +442,51 @@ static int journaled(const char *text, const char *kind, const char *name) {
     return 0;
 }
 
+static int load_rules(int fd, uint64_t epoch, uint64_t nonce, const char *text, size_t len) {
+    memgov_rules_msg_t m = {0};
+    m.in.epoch = epoch;
+    m.in.nonce = nonce;
+    m.in.len = (uint32_t)len;
+    if (len <= sizeof m.in.text) memcpy(m.in.text, text, len);
+    int err = devctl(fd, DCMD_MEMGOV_RULES, &m, sizeof m, NULL);
+    return err ? err : m.out.result;
+}
+
+static void ruleset_checks(void) {
+    puts("\n== authenticated ruleset replacement on the live resource manager");
+    int fd = open(MEMGOV_PATH, O_RDONLY);
+    if (fd < 0) die("open memgov for ruleset checks");
+    memgov_lease2_msg_t lease = {0};
+    lease.in.ms = 5000;
+    lease.in.priority = 2;
+    strcpy(lease.in.holder, "rule-test");
+    int err = devctl(fd, DCMD_MEMGOV_LEASE2, &lease, sizeof lease, NULL);
+    uint64_t e = lease.out.epoch, n = lease.out.nonce;
+    check(!err && !lease.out.result && e && n, "fenced controller receives a complete token");
+    const char first[] = "set 1\nrule a v1 shadow operator when running(x) then note\n";
+    check(load_rules(fd, 0, 0, first, strlen(first)) == EBUSY, "local deployment blocked by a live controller");
+    check(!load_rules(fd, e, n, first, strlen(first)), "holder can install a shadow rule");
+    check(!load_rules(fd, e, n, first, strlen(first)), "same live ruleset is idempotent");
+    check(load_rules(fd, e, n, "set 1\n", 6) == ESTALE, "same version cannot change content");
+    check(!load_rules(fd, e, n, "set 2\n", 6) && load_rules(fd, e, n, first, strlen(first)) == ESTALE,
+          "empty ruleset retains its version against rollback");
+    memset(&lease, 0, sizeof lease);
+    lease.in.priority = 2;
+    lease.in.epoch = e;
+    lease.in.nonce = n;
+    check(!devctl(fd, DCMD_MEMGOV_LEASE2, &lease, sizeof lease, NULL) && !lease.out.result &&
+          load_rules(fd, e, n, "set 2\n", 6) == ESTALE && load_rules(fd, e, n, "set 3\n", 6) == ESTALE,
+          "released token cannot retry or deploy as a local administrator");
+    check(load_rules(fd, e, 0, "set 3\n", 6) == ESTALE && load_rules(fd, 0, n, "set 3\n", 6) == ESTALE,
+          "partial token cannot become a local deployment");
+    check(load_rules(fd, 0, 0, "set 3\n\0extra", 12) == EINVAL &&
+          load_rules(fd, 0, 0, "", MEMGOV_RULES_TEXT + 1) == EINVAL, "truncated rulesets rejected");
+    memgov_rules_status_t s;
+    check(!devctl(fd, DCMD_MEMGOV_RULES_STATUS, &s, sizeof s, NULL) && s.set_version == 2 && !s.nrules &&
+          !load_rules(fd, 0, 0, "set 3\n", 6), "failed updates leave live state intact and local administration available");
+    close(fd);
+}
+
 static void target_checks(void) {
     Json a, r;
     puts("\n== target unit tests, platform, hardening and shm orphan detection");
@@ -452,6 +498,7 @@ static void target_checks(void) {
     check(equal(&r, "detected", "bare-metal") || equal(&r, "detected", "qemu") || equal(&r, "detected", "vm"),
           "memgov-identify classifies the live QNX target platform");
     start_governor("memgov-cockpit.conf", 0);
+    ruleset_checks();
     pid_t reader = launch(0, "unblock.ndjson", "exec ./memgovctl stream 0"); nap(1000);
     kill(reader, SIGTERM); code = wait_child(reader, 2000);
     if (code < 0) stop(reader, SIGKILL);
@@ -536,5 +583,5 @@ int main(int argc, char **argv) {
     target_checks(); privilege_checks();
     cleanup();
     printf("\n%u passed, %u failed\n", passed, failed);
-    return failed || passed != 65 ? 1 : 0;
+    return failed || passed != 75 ? 1 : 0;
 }
