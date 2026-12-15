@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -4 100 104" width="160" height="166" role="img" aria-label="MANGO">
+  <title>MANGO</title>
+  <defs>
+    <clipPath id="mango"><path d="M58 14C80 16 92 38 88 60C84 82 66 96 44 94C24 92 10 78 12 60C14 46 24 40 32 32C40 24 44 13 58 14Z"/></clipPath>
+  </defs>
+  <g clip-path="url(#mango)">
+    <rect x="10" y="0" width="8" height="44" fill="#FFE1A8"/><rect x="10" y="46" width="8" height="54" fill="#FF9F1C"/>
+    <rect x="21" y="0" width="8" height="56" fill="#FFE1A8"/><rect x="21" y="58" width="8" height="42" fill="#FF9F1C"/>
+    <rect x="32" y="0" width="8" height="40" fill="#FFE1A8"/><rect x="32" y="42" width="8" height="58" fill="#FF9F1C"/>
+    <rect x="43" y="0" width="8" height="62" fill="#FFE1A8"/><rect x="43" y="64" width="8" height="36" fill="#FF9F1C"/>
+    <rect x="54" y="0" width="8" height="50" fill="#FFE1A8"/><rect x="54" y="52" width="8" height="48" fill="#FF9F1C"/>
+    <rect x="65" y="0" width="8" height="38" fill="#FFE1A8"/><rect x="65" y="40" width="8" height="60" fill="#FF9F1C"/>
+    <rect x="76" y="0" width="8" height="58" fill="#FFE1A8"/><rect x="76" y="60" width="8" height="40" fill="#FF9F1C"/>
+    <rect x="87" y="0" width="8" height="46" fill="#FFE1A8"/><rect x="87" y="48" width="8" height="52" fill="#FF9F1C"/>
+  </g>
+  <path d="M57 15L54 6" stroke="#6B4423" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+  <path d="M58 12C61 3 71 -1 84 2C80 11 69 15 58 12Z" fill="#2F9E44"/>
+</svg>

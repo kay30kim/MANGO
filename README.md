@@ -1,3 +1,5 @@
+<img src="docs/img/mango-mark.svg" width="96" alt="MANGO logo">
+
 # MANGO
 
 **Memory governance for QNX 8.0.**

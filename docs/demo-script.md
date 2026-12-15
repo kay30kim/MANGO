@@ -1,114 +1,52 @@
-# Demo Video Script & Visual Storyboard (2:43)
+# Demo video script (2:41)
 
-- **Format:** 1920×1080 @ 30 fps, **2:43 (`163 s`)** — strictly under the Devpost 3-minute limit.
-- **Animation Engine:** **Motion Canvas** in matte automotive cockpit style (**Polestar / Rivian HMI `#1B1C1F`**, zero neon glow, refined mineral pigments) driven directly by real 2 Hz bare-metal QNX 8.0 telemetry from `qnx-amd.local`.
-- **Design Rule:** **Visual-first storytelling.** Communicate with animated cost curves, physical RAM containers, side-by-side bare-metal traces, matte IPC choreography, tile hit-rate strips, and stop-status dots — **zero text walls, zero tables, zero bullet lists, zero burned-in captions** (separate word-timed `.srt` provided for YouTube CC).
-- **Consistent Process Color Palette (mineral matte, unchanged across every scene):**
-  - `#6AA378` Eucalyptus Green — `cluster` (60 Hz digital instrument cluster, `critical`)
-  - `#E28743` Cockpit Amber — `surround-view` (FMVSS 111 reversing camera, `critical`)
-  - `#8E7AB5` Mineral Lavender — `nav-maps` (elastic map tile cache, `normal`)
-  - `#5D8AA8` Petrol Blue — `assistant` (local voice assistant model, `normal`)
-  - `#7A7E87` Tungsten Slate — `ota-agent` (real OpenSSL 3 SHA-256 + Ed25519 + zlib OTA verifier, `background`)
-  - `#C85A53` Oxide Red — `fleet-sync` (unmodified third-party 710 MiB log uploader, `background`)
-- **Presenter Camera Placeholder:**
-  - **Beat 1 Hero (`0:00–0:35.4`):** Left half of screen, exact 16:9 (`840×473 px` at top-left `110, 314`).
-  - **Smooth Shrink (`0:35.4–0:36.9`):** Ease-in-out cubic transition to bottom-right corner PiP (`320×180 px` at `1560, 860`).
-  - **Beats 2–6 (`0:36.9–2:42`):** Pinned in bottom-right PiP; all charts and diagrams respect the bottom-right safe zone.
+1920×1080, 30 fps, 2:41 (161.4 s), under the 3-minute limit. Two presenters: Nicolas (Valparaíso) explains, Kay (Vancouver) calls, demonstrates and closes. The video is built in Remotion in a local workspace that is not part of this repository.
 
----
+**Style.** One light ground taken from the MANGO logo ([mark](img/mango-mark.svg)). Orange is MANGO and what it does; red is failure only; everything else is ink or grey. The voice explains and the picture shows: no slide titles, corner tags or footnotes; one caption style for the whole video. The demo scene replays the recorded bare-metal runs from their data files.
 
-## Beat 1 (`0:00 – 0:38`) — Hook & The Six Cockpit Processes (`b1_container.tsx`)
+## Script
 
-### What is spoken (English Voiceover — replace `Nico` with your own live voice when recording)
-> "Hi, I'm Nico. With RAM prices soaring, every extra gigabyte multiplies across millions of vehicles. So we built MANGO, an intelligent, AI-assisted memory middleware for QNX 8.0. On bare metal, we test six real cockpit processes in one fixed four-gigabyte container: critical cluster and reversing camera, elastic map cache and voice assistant, plus OpenSSL OTA and a third-party log uploader. Because QNX wires physical RAM immediately, overlapping peaks hit the ceiling and fail."
+Times are from the current cut with temporary synthetic voices; they shift slightly when the real voices are recorded.
 
-### What appears and animates on screen
-- **`0:00 – 0:02.5`:** Matte graphite `#1B1C1F` canvas fades in. On the left, the 16:9 **Presenter Hero** frame (`PRESENTER INTRO · 16:9`) sits beneath the minimal header `memgov · QNX 8.0`.
-- **`0:02.5 – 0:14.8`:** On the right, a crisp matte **RAM cost / fleet** chart draws an upward amber trend line across rising fleet bars, followed by the clean `memgov · AI Memory Middleware` badge.
-- **`0:14.8 – 0:21.4`:** The cost chart dissolves into an open-top vertical **4 GiB physical RAM container** with a dashed `4 GiB` ceiling line.
-- **`0:21.4 – 0:30.2`:** On the exact spoken cue for each process, six color-coded mineral blocks drop into the container while right-margin tier tags (`critical`, `normal`, `background`) reveal beside each group: `cluster` → `surround-view` → `nav-maps` → `assistant` → `ota-agent` → `fleet-sync`.
-- **`0:31.9 – 0:35.4`:** All six blocks expand simultaneously to their overlapping peak footprints. `fleet-sync` breaches the `4 GiB` ceiling, the ceiling turns oxide red, the top block physically rebounds, and a matte `ENOMEM` badge pops cleanly above.
-- **`0:35.4 – 0:37.7`:** The container fades out while the **Presenter Hero smoothly shrinks and glides into the bottom-right 16:9 PiP corner**.
+| Time | Who | Line | On screen |
+|---|---|---|---|
+| 0:00–0:14.6 | news | *Elon Musk:* "And I'd say my biggest concern actually is memory." *Sundar Pichai:* "We are constrained in those things in the short term." *Sam Altman:* "…the world's limited supply of DRAM…" *Michael Dell:* "But the demand is growing faster than the supply." *Jensen Huang:* "We are supply constrained." *Elon Musk:* "That's why you see your DDR prices going ballistic." | Six short news clips, name and caption on each. |
+| 0:17.2 | Kay | Hey Nicolas, have you seen the news? There's a RAM shortage! | A map of the Americas. Kay calls from Vancouver; the line reaches Valparaíso. |
+| 0:21.1 | Nicolas | Yeah, I know. But what if we're not short on RAM... just wasting it? | A ring pulses on whoever speaks. |
+| 0:24.9 | Kay | What do you mean? | |
+| 0:26.8 | Nicolas | Look inside a car's computer. The cluster, navigation, media and software updates each get a fixed slice of RAM, sized for the worst case. | One RAM bar split into four fixed slices. |
+| 0:36.3 | Nicolas | So memory sits idle in one slice, while the update next door runs out. | Most slices sit idle (hatched); the update grows into its wall and overflows in red: out of memory. |
+| 0:42.1 | Nicolas | That's why we built MANGO. It lends idle RAM to the apps that can use it, and takes it back before a critical app needs it. | The logo builds. The walls go: one shared pool. Memory is lent to the update in orange, then taken back when the cluster grows. |
+| 0:50.4 | Nicolas | MANGO is a native QNX resource manager, with no kernel changes. It sets limits with prlimit, so QNX itself refuses allocations beyond them. | Three layers: applications, MANGO (`/dev/memgov`), QNX microkernel (`procnto`). `prlimit()` sets caps on the apps; an allocation goes straight to `procnto`, not through MANGO, and is refused. |
+| 1:01.1 | Nicolas | When the driver shifts into reverse, the camera asks for memory first. MANGO holds the reply, tells navigation to release map tiles, measures what was freed, and only then says yes. | Message sequence between rear camera, MANGO and navigation: `devctl(DCMD_MEMGOV_REQUEST)` for 240 MiB, reply held, `MsgDeliverEvent`, map tiles released with `munmap()`, `devctl(DCMD_MEMGOV_RECLAIM_ACK)`, freed memory measured, `MsgReply`. |
+| 1:14.6 | Nicolas | On a host PC, MANGO Studio forecasts demand every five seconds and solves a mixed-integer program with HiGHS. | Host PC and QNX target: telemetry up, a forecast band, the policy sent down. |
+| 1:22.5 | Nicolas | In one recorded cycle: 24,640 possible policies. HiGHS proved its plan within half a percent of optimal, in 364 milliseconds. | Exactly 24,640 dots, narrowed down to one plan (a schematic of branch and cut); ≤ 0.5 % and 364 ms. |
+| 1:35.2 | Nicolas | Learned rules must pass replay and shadow tests. Then they run on the target alone: no host, no network, no cloud. | The recorded rule `when started(fleet-sync) then reclaim(nav-maps, 710 MiB)` passes replay and shadow and moves onto the target; host, network and cloud links are cut. |
+| 1:43.2 | Nicolas | And if a MANGO process crashes, a guard restores the original limits from a journal. | The governor crashes; the guard reads the journal in `/dev/shmem`; original limits restored. |
+| 1:48.5 | Nicolas | Kay, show them. | |
+| 1:50.1 | Kay | This is a recording from a real QNX 8 machine. Same cockpit test, run twice. | Two runs replayed from their files: RAM per process under the machine total. Top: watching only. Bottom: MANGO enforcing. |
+| 1:55.9 | Kay | A media indexer leaks while an update downloads. Watching only, free RAM runs out and the cluster drops frames. | Top: the leak fills memory, out of memory, frames lost count up. |
+| 2:05.1 | Kay | With MANGO enforcing, the leak is frozen in seconds, the update waits its turn, and every frame renders. | Bottom: the decisions MANGO applied at their recorded times (leak frozen 5.2 s, update held 26.2 s, map cache capped 34.5 s); frames lost stays 0. |
+| 2:12.8 | Kay | Frames lost to memory: 1,733 without MANGO. Zero with it. | 1,733 → 0 (3,600 frames per run, same test on bare-metal QNX 8.0). |
+| 2:18.7 | Kay | On an eight-minute delivery-van drive, a learned rule used 264 MiB less RAM than static partitions, and still finished all six uploads. | −264 MiB; mean RAM bars 3,236 vs 2,973 MiB; 6/6 uploads. |
+| 2:26.9 | Kay | We even killed MANGO's supervisor mid-drive. The rule kept running. | Drive timeline: the supervisor is killed at 200 s, the rule's line continues; 6/6 uploads, 6/6 rear-camera views on time. |
+| 2:32.5 | Kay | We don't need more RAM. We need to use the RAM we already ship. MANGO: do more with less RAM. | The logo builds bar by bar; "Do more with less RAM."; repository address. |
 
----
+## Where the numbers come from
 
-## Beat 2 (`0:38 – 1:05`) — Parallel Proof: Without `memgov` vs. With `memgov` (`b2_failures.tsx`)
+| Claim | Source |
+|---|---|
+| 1,733 → 0 frames lost, replay curves, decision times | Bare-metal runs `20261209-064037-cockpit-baseline` and `20261209-064158-cockpit-managed` in `sessions/baremetal-amd/baremetal-sessions.zip` (`system.csv`, `processes.csv`, `cluster.log`, `stream.ndjson`) |
+| Camera asks for 240 MiB | Surround view needs 251,449,344 B while reversing ([sdv-experiment.md](sdv-experiment.md)) |
+| `devctl(DCMD_MEMGOV_REQUEST)`, `MsgDeliverEvent`, `devctl(DCMD_MEMGOV_RECLAIM_ACK)`, `MsgReply` | [libmemgov.h](../src/libmemgov/libmemgov.h), [memgov.c](../src/memgov/memgov.c) |
+| Allocation refused by `procnto`; MANGO not in the allocation path | `prlimit` with `RLIMIT_FREEMEM` and `RLIMIT_DATA` ([qnx-review.md](qnx-review.md)) |
+| 24,640 policies, ≤ 0.5 % gap, 364 ms | Bare-metal session `20261214-060157-fallback-drill-managed`: `policy_sets` = 24,640 (5 × 11 × 7 × 8 × 8), solved in 363.91 ms, status optimal (session recorded locally, not in this repository) |
+| Rule `when started(fleet-sync) then reclaim(nav-maps, 710)` | [ruleset.mgr](sessions/sdv/sdv-20261212-150411-rules/kb/ruleset.mgr) |
+| −264 MiB (3,236.35 vs 2,972.63 MiB mean), 6/6 uploads | Delivery-van drive, static partitions vs learned rule ([sdv-experiment.md](sdv-experiment.md)) |
+| Supervisor killed at 200 s; 6/6 uploads, 6/6 rear-camera views | Run `sdv-20261212-180839-learn-disconnect-t200` |
 
-### What is spoken (English Voiceover)
-> "Watch the exact same bare-metal QNX drive side by side. Left, without memgov: the purple map cache fills to the ceiling, the red uploader locks RAM in critical pressure, and five of six uploads fail. Right, with memgov: the same four gigabytes breathe elastically. Zero critical episodes, warm map tiles, and all six uploads succeed on the first try."
+## Before submission
 
-### What appears and animates on screen
-- **Layout:** Single-line matte process color key across the top; two real bare-metal QNX 8.0 `StackedRamChart`s side by side (`Without memgov` from `uncoordinated_c2` left; `With memgov` from `rules_c2` right); Presenter PiP pinned bottom-right.
-- **`0:42 – 0:52`:** Left chart sweeps `0 → 80 s` with a crisp flat playhead cursor. Violet `nav-maps` floods to the 4 GiB ceiling, an oxide-red danger wash lights above the `LOW` line, and six circular **StopDots** appear underneath: **1 green `✓` and 5 red `✕`** (`uploads · 1 / 6`).
-- **`0:52 – 1:03`:** Right chart sweeps `0 → 80 s`. The same six workloads breathe elastically with **zero** critical pressure: `nav-maps` steps down smoothly ahead of `surround-view` and `fleet-sync`. Beneath the right chart, a 20-tile **TileStrip** lights **17 / 20 warm violet tiles**, followed by **6 / 6 eucalyptus green `✓` StopDots** (`uploads · 6 / 6 · 0 critical`).
-
----
-
-## Beat 3 (`1:05 – 1:35`) — Why It Works: Process Tiers, Policies & Verified Reclaim (`b3_memgov.tsx`)
-
-### What is spoken (English Voiceover)
-> "Why does it work with zero kernel changes? First, MANGO classifies processes by criticality and enforces kernel memory tiers inside procnto: background stops earliest, normal above it, keeping open headroom for critical tasks. Second, in reverse, the orange camera asks MANGO for room. MANGO pulses the purple cache, verifies its physical memory dropped, and grants that space in milliseconds."
-
-### What appears and animates on screen
-- **Top-left tag:** `QNX 8.0 · /dev/memgov`.
-- **Left half (`1:05 – 1:22`) — Process Criticality Tiers inside `procnto` (`RLIMIT_FREEMEM`):**
-  - Vertical `procnto` vessel draws two dashed ceilings (`background` oxide red lowest, `normal` lavender above) and an open matte eucalyptus headroom band (`critical`) at the top.
-  - Three colored dots rise from the bottom: coral (`fleet-sync`) bounces off `background`, lavender (`nav-maps`) bounces off `normal`, and amber (`surround-view`) rises freely into `critical` headroom.
-- **Right half (`1:22 – 1:35`) — Cooperative Verified Reclaim:**
-  - Compact amber `surround-view` block (top-left), matte `/dev/memgov` hub (center), and 6-slice violet `nav-maps` stack (top-right).
-  - Amber signal (`grant?`) travels `surround-view → /dev/memgov`; hub ripples and sends `SIGEV_PULSE` to `nav-maps`; top 2 cold slices detach upward and vanish; eucalyptus verification scan sweeps `nav-maps` (`✓ MAPINFO drop`); grant pulse returns and `surround-view` smoothly expands (`granted · ~15 ms`).
-
----
-
-## Beat 4 (`1:35 – 2:04`) — MILP Solver & AI Memory Prediction Behind a Safety Shield (`b4_optimizer_ai.tsx`)
-
-### What is spoken (English Voiceover)
-> "Third-party code like the red uploader never calls MANGO, so reactive recovery dumps the whole purple cache. Above the target, our MILP optimizer solver computes memory budgets while an AI layer learns recurring bursts to predict memory demand ahead of time. Every proposal hits a deterministic safety shield and shadow test: unsafe rules bounce off, while the verified rule frees cold tiles before the uploader allocates."
-
-### What appears and animates on screen
-- **Top stage (`1:35 – 1:44`) — Reactive Stop 2 Zoom (`memgov_c1`, `t = 30..64 s`):**
-  - Two matte curves draw (`nav-maps` lavender, `fleet-sync` oxide red). When `fleet-sync` hits `LOW`, `nav-maps` drops off a cliff (`1,873 → 131 MiB`), delaying the upload by 9 seconds.
-- **Bottom stage (`1:44 – 1:58`) — `MILP Solver` + `AI Predictor` → `Shield (shadow test)` → `QNX Target`:**
-  - `MILP Solver` (`memory budgets`, petrol blue) reveals first on cue, followed by `AI Predictor` (`burst forecast`, lavender), connecting into the amber hexagonal `Shield` (`shadow test`) and eucalyptus `QNX Target`.
-  - An unsafe proposal (`cap io-usb-otg`) hits the `Shield` and **ricochets downward off-screen**.
-  - A verified predictive rule (`trim nav-maps`) crosses cleanly **through** the `Shield` (turning it eucalyptus green) into `QNX Target`.
-- **Live Real-Data Morph (`1:58 – 2:04`):**
-  - The top chart smoothly morphs (`memgov_c1 → rules_c1`): green trigger line `rule · 40.7s` appears, the lavender curve **lifts cleanly out of the crash into a warm 1,039 MiB shelf**, the red upload slides 9 seconds earlier to finish on the first try, and **6 / 6 green StopDots** light up at top right.
-
----
-
-## Beat 5 (`2:04 – 2:27`) — Half a Gigabyte Less RAM & Offline Autonomy (`b5_stress_offline.tsx`)
-
-### What is spoken (English Voiceover)
-> "Now cut half a gigabyte of physical RAM. Static partitions crush the purple cache to almost nothing, while MANGO finishes every upload, OpenSSL update, and camera deadline on less hardware. Even on an unseen route when we kill the supervisor and AI agent mid-drive, the target's verified rule protects every remaining stop offline."
-
-### What appears and animates on screen
-- **Part 1 (`2:04 – 2:17`) — Live `−512 MiB` Hardware Cut:**
-  - Side-by-side `Static` vs `memgov` bare-metal charts physically lower both ceiling lines together (`4,114 → 3,602 MiB`, brass `−512 MiB` badge) while morphing into the real `−512 MiB` traces (`static_m512_c2` and `memgov_m512_c2`).
-  - Static's violet `TileStrip` collapses `6 → 1` lit tile; `memgov` stays resilient at `11` tiles with three clean eucalyptus checks: `✓ uploads`, `✓ OpenSSL`, `✓ camera`.
-- **Part 2 (`2:17 – 2:27`) — Unseen Route (Seed 99) + Mid-Drive `SIGKILL` (`disconnect_all`, `0..480 s`):**
-  - Full-width 8-minute bare-metal trace sweeps `0 → 200 s` (Stops 1 & 2 green).
-  - At **`t = 200 s`**, `supervisor + AI agent` is replaced by a matte oxide-red `✕ SIGKILL` badge and vertical `offline · t = 200 s` divider.
-  - Trace continues effortlessly across `200 → 480 s` with zero LOW pressure while Stops 3, 4, 5, and 6 light up green (`✓ ✓ ✓ ✓`).
-
----
-
-## Beat 6 (`2:27 – 2:43`) — Memorable Close (`b6_close.tsx`)
-
-### What is spoken (English Voiceover)
-> "RAM isn't getting cheaper, but memory management just got smarter. Don't buy another gigabyte. Govern the ones you already ship. MANGO for QNX 8.0."
-
-### What appears and animates on screen
-- **`2:27 – 2:36`:** Direct visual payoff of the opening hook: a matte `governed RAM` container smoothly expands its usable interior while an extra `+1 GiB $$$` memory module next to it receives a crisp oxide-red diagonal slash (`✕`).
-- **`2:36 – 2:43`:** Dissolves to the matte Polestar closing card: bold **`memgov`**, amber rule, **`for QNX 8.0`**, and tagline **`Govern the RAM you already ship.`** Presenter PiP fades cleanly with the title.
-
----
-
-## Reproducible Video Assets
-
-All video sources, telemetry preparation, Motion Canvas scenes, headless renderer, YouTube `.srt`, and presenter camera compositor live in the companion `videopresentacion/` project:
-- **Motion Canvas scenes:** `motion-canvas/src/scenes/b1_container.tsx` .. `b6_close.tsx`
-- **Interactive timeline editor:** `cd motion-canvas; npm start`
-- **Headless 1080p30 FFmpeg render:** `cd motion-canvas; node render.mjs` → `out/memgov-mc-1080p30.mp4`
-- **YouTube captions:** `out/memgov-mc.srt`
-- **Presenter camera overlay:** `.\overlay_mc_presenter.ps1 -PresenterVideo .\camera.mp4`
+1. Both presenters record their lines (same line IDs: C1–C3, N10–N19, K10–K16); the animation is re-timed to the recordings and the video rendered again.
+2. Optional: a presenter camera, shown picture-in-picture only once a real recording exists.
+3. Upload to YouTube as public and link it from [submission.md](submission.md).
