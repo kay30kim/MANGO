@@ -75,6 +75,12 @@ struct Shared : std::enable_shared_from_this<Shared> {
     std::mutex cmd_m;
     std::shared_ptr<sys::LineQueue> cmd;
     std::atomic<bool> optimizer_on{true}, dry_run{false}, stop{false}, scenario_running{false};
+    // A single browser job owns the target across both legs of a comparison.
+    std::mutex job_m;
+    bool job_active = false;
+    std::atomic<bool> cancel_job{false};
+    Value job = Value::object();
+    Value dashboard_status();
     std::mutex child_m;
     std::unique_ptr<sys::Child> child;
     std::mutex ctl_m;

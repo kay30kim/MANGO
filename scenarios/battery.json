@@ -1,5 +1,5 @@
 {
-  "about": "Preloaded scenario battery for memgov on a 1 GiB QNX 8.0 VM. Each scenario restarts memgov (under memgov-guard) with its config, starts the workloads as qnxuser, injects the listed faults, records a session and checks the expectations. Sizes are written for 1 GiB of RAM (ram_scaling.reference_mib). On a target with more RAM, every scenario marked scale_with_ram multiplies the size arguments listed in ram_scaling.args, the memgov config keys in ram_scaling.config and the expectations marked scale by total RAM / reference, so each load is the same share of RAM; at or below the reference nothing changes. The OTA fixture checks and the ram-contract capacity experiment keep fixed sizes. Workload names are installed copies of memload, mem-hog, nav-cache and cluster (scripts/deploy.ps1).",
+  "about": "Preloaded scenario battery for memgov on a 1 GiB QNX 8.0 VM. Each scenario restarts memgov (under memgov-guard) with its config, starts the workloads as qnxuser, injects the listed faults, records a session and checks the expectations. Sizes are written for 1 GiB of RAM (ram_scaling.reference_mib). On a target with more RAM, every scenario marked scale_with_ram multiplies the size arguments listed in ram_scaling.args, the memgov config keys in ram_scaling.config and the expectations marked scale by total RAM / reference, so each load is the same share of RAM. An optional scale_reserve_mib reduces both the target and reference before scaling. Workloads marked scale false keep fixed sizes. At or below the reference nothing changes. The OTA fixture checks and the ram-contract capacity experiment keep fixed sizes. Workload names are installed copies of memload, mem-hog, nav-cache and cluster (scripts/deploy.ps1).",
   "ram_scaling": {
     "reference_mib": 1024,
     "args": [
@@ -285,6 +285,657 @@
           "op": ">=",
           "value": 1,
           "why": "the budget was enforced with RLIMIT_DATA, not only announced"
+        }
+      ]
+    },
+    {
+      "name": "city-driving",
+      "title": "City Driving",
+      "description": "Reverse out, drive with navigation, front ADAS and music, then reroute during a call. Real QNX allocations model the apps on an idle test device. The rear display releases its own buffers in both runs. Only a map cache report counts as pressure relief.",
+      "seconds": 52,
+      "demo_only": true,
+      "min_ram_mib": 1000,
+      "scale_with_ram": true,
+      "config": "memgov-battery.conf",
+      "ab": true,
+      "modes": [
+        "baseline",
+        "managed"
+      ],
+      "workloads": [
+        {
+          "name": "cluster",
+          "args": [
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "hmi-app",
+          "args": [
+            "--pattern",
+            "step",
+            "--base-mib",
+            "0",
+            "--peak-mib",
+            "64",
+            "--start-s",
+            "3",
+            "--hold-s",
+            "6",
+            "--seconds",
+            "{seconds}"
+          ],
+          "scale": false
+        },
+        {
+          "name": "nav-cache",
+          "start_s": 12,
+          "args": [
+            "--spike-mib",
+            "184",
+            "--degraded-mib",
+            "16",
+            "--period-s",
+            "90",
+            "--hold-s",
+            "80",
+            "--cooperative",
+            "1",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "camera-pipeline",
+          "args": [
+            "--pattern",
+            "step",
+            "--base-mib",
+            "0",
+            "--peak-mib",
+            "144",
+            "--start-s",
+            "16",
+            "--hold-s",
+            "60",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "media-indexer",
+          "args": [
+            "--mode",
+            "burst",
+            "--start-s",
+            "20",
+            "--burst-mib",
+            "96",
+            "--hold-s",
+            "60",
+            "--seconds",
+            "{seconds}"
+          ],
+          "scale": false
+        },
+        {
+          "name": "voice-assistant",
+          "args": [
+            "--pattern",
+            "step",
+            "--base-mib",
+            "0",
+            "--peak-mib",
+            "32",
+            "--start-s",
+            "26",
+            "--hold-s",
+            "16",
+            "--seconds",
+            "{seconds}"
+          ],
+          "scale": false
+        },
+        {
+          "name": "map-updater",
+          "args": [
+            "--pattern",
+            "step",
+            "--base-mib",
+            "0",
+            "--peak-mib",
+            "208",
+            "--start-s",
+            "32",
+            "--hold-s",
+            "60",
+            "--seconds",
+            "{seconds}"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "metric": "peak_private.hmi-app",
+          "op": ">=",
+          "value": 58720256,
+          "why": "rear display allocated its reverse buffers"
+        },
+        {
+          "metric": "peak_private.nav-cache",
+          "op": ">=",
+          "value": 167772160,
+          "scale": true,
+          "why": "navigation loaded the previous route tiles"
+        },
+        {
+          "metric": "peak_private.camera-pipeline",
+          "op": ">=",
+          "value": 125829120,
+          "scale": true,
+          "why": "front ADAS buffers became resident"
+        },
+        {
+          "metric": "peak_private.media-indexer",
+          "op": ">=",
+          "value": 83886080,
+          "why": "media loaded its playback and artwork cache"
+        },
+        {
+          "metric": "peak_private.voice-assistant",
+          "op": ">=",
+          "value": 25165824,
+          "why": "the call allocated its buffers"
+        },
+        {
+          "metric": "peak_private.map-updater",
+          "op": ">=",
+          "value": 192937984,
+          "scale": true,
+          "why": "new route tiles became resident"
+        },
+        {
+          "metric": "idle_return_bytes.hmi-app",
+          "op": ">=",
+          "value": 58720256,
+          "why": "rear display returned its own buffers after reversing"
+        },
+        {
+          "metric": "idle_return_bytes.voice-assistant",
+          "op": ">=",
+          "value": 25165824,
+          "why": "the call ended and returned its own buffers"
+        },
+        {
+          "metric": "nav_cache_released_bytes",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "navigation reported releasing old tiles after a memory warning"
+        },
+        {
+          "metric": "cluster_frames_lost_to_memory",
+          "op": "==",
+          "value": 0,
+          "why": "no cluster frame lost to allocation failure"
+        }
+      ],
+      "scale_reserve_mib": 304
+    },
+    {
+      "name": "bus-drive",
+      "title": "Bus Drive",
+      "description": "A staged memory demonstration. The instrument cluster, map cache, driver assistance display (hmi-app), media and camera buffer workloads allocate real memory. No vehicle controls or sensor input.",
+      "seconds": 40,
+      "demo_only": true,
+      "scale_with_ram": true,
+      "config": "memgov-battery.conf",
+      "ab": true,
+      "modes": [
+        "baseline",
+        "managed"
+      ],
+      "workloads": [
+        {
+          "name": "cluster",
+          "args": [
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "nav-cache",
+          "start_s": 4,
+          "args": [
+            "--spike-mib",
+            "112",
+            "--degraded-mib",
+            "16",
+            "--period-s",
+            "48",
+            "--hold-s",
+            "22",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "hmi-app",
+          "args": [
+            "--pattern",
+            "step",
+            "--base-mib",
+            "0",
+            "--peak-mib",
+            "88",
+            "--start-s",
+            "10",
+            "--hold-s",
+            "30",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "media-indexer",
+          "args": [
+            "--mode",
+            "burst",
+            "--start-s",
+            "16",
+            "--burst-mib",
+            "144",
+            "--hold-s",
+            "15",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "camera-pipeline",
+          "args": [
+            "--pattern",
+            "step",
+            "--base-mib",
+            "0",
+            "--peak-mib",
+            "128",
+            "--start-s",
+            "22",
+            "--hold-s",
+            "14",
+            "--seconds",
+            "{seconds}"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "metric": "peak_private.nav-cache",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "nav-cache loads its buffers during the drive"
+        },
+        {
+          "metric": "peak_private.hmi-app",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "hmi-app loads its buffers during the drive"
+        },
+        {
+          "metric": "peak_private.media-indexer",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "media-indexer loads its buffers during the drive"
+        },
+        {
+          "metric": "peak_private.camera-pipeline",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "camera-pipeline loads its buffers during the drive"
+        },
+        {
+          "metric": "cluster_frames_lost_to_memory",
+          "op": "==",
+          "value": 0,
+          "why": "the cluster loses no frames to memory pressure"
+        }
+      ]
+    },
+    {
+      "name": "drive-update",
+      "title": "Drive + Update",
+      "description": "An incoming call is followed by a wireless update buffer request. Compare observation with enforcement on an idle test target. Simulated ADAS display, call and app buffers use real QNX memory. No vehicle control, network transfer or installation.",
+      "seconds": 44,
+      "demo_only": true,
+      "scale_with_ram": true,
+      "config": "memgov-battery.conf",
+      "ab": true,
+      "modes": [
+        "baseline",
+        "managed"
+      ],
+      "workloads": [
+        {
+          "name": "cluster",
+          "args": [
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "nav-cache",
+          "start_s": 3,
+          "args": [
+            "--spike-mib",
+            "128",
+            "--degraded-mib",
+            "16",
+            "--period-s",
+            "90",
+            "--hold-s",
+            "80",
+            "--cooperative",
+            "1",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "hmi-app",
+          "args": [
+            "--pattern",
+            "step",
+            "--base-mib",
+            "0",
+            "--peak-mib",
+            "64",
+            "--start-s",
+            "7",
+            "--hold-s",
+            "60",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "media-indexer",
+          "args": [
+            "--mode",
+            "burst",
+            "--start-s",
+            "11",
+            "--burst-mib",
+            "96",
+            "--hold-s",
+            "60",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "camera-pipeline",
+          "args": [
+            "--pattern",
+            "step",
+            "--base-mib",
+            "0",
+            "--peak-mib",
+            "112",
+            "--start-s",
+            "15",
+            "--hold-s",
+            "60",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "voice-assistant",
+          "args": [
+            "--pattern",
+            "step",
+            "--base-mib",
+            "0",
+            "--peak-mib",
+            "48",
+            "--start-s",
+            "19",
+            "--hold-s",
+            "60",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "ota-update",
+          "args": [
+            "--mode",
+            "burst",
+            "--start-s",
+            "24",
+            "--burst-mib",
+            "640",
+            "--hold-s",
+            "60",
+            "--seconds",
+            "{seconds}"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "metric": "peak_private.nav-cache",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "nav-cache reached a measurable working set"
+        },
+        {
+          "metric": "peak_private.hmi-app",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "hmi-app reached a measurable working set"
+        },
+        {
+          "metric": "peak_private.media-indexer",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "media-indexer reached a measurable working set"
+        },
+        {
+          "metric": "peak_private.camera-pipeline",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "camera-pipeline reached a measurable working set"
+        },
+        {
+          "metric": "peak_private.voice-assistant",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "voice-assistant reached a measurable working set"
+        },
+        {
+          "metric": "peak_private.ota-update",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "ota-update reached a measurable working set"
+        },
+        {
+          "metric": "nav_cache_released_bytes",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "navigation reported a cache release on a pressure notification"
+        },
+        {
+          "metric": "cluster_frames_lost_to_memory",
+          "op": "==",
+          "value": 0,
+          "why": "no cluster allocation failures during the drive"
+        }
+      ]
+    },
+    {
+      "name": "drive-leak",
+      "title": "Drive + Media Leak",
+      "description": "The media index keeps growing while the camera and a call join the drive. Compare observation with enforcement on an idle test target. Simulated ADAS display, call and app buffers use real QNX memory. No vehicle control, network transfer or installation.",
+      "seconds": 48,
+      "demo_only": true,
+      "scale_with_ram": true,
+      "config": "memgov-battery.conf",
+      "ab": true,
+      "modes": [
+        "baseline",
+        "managed"
+      ],
+      "workloads": [
+        {
+          "name": "cluster",
+          "args": [
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "nav-cache",
+          "start_s": 3,
+          "args": [
+            "--spike-mib",
+            "128",
+            "--degraded-mib",
+            "16",
+            "--period-s",
+            "90",
+            "--hold-s",
+            "80",
+            "--cooperative",
+            "1",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "hmi-app",
+          "args": [
+            "--pattern",
+            "step",
+            "--base-mib",
+            "0",
+            "--peak-mib",
+            "64",
+            "--start-s",
+            "7",
+            "--hold-s",
+            "60",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "media-indexer",
+          "start_s": 11,
+          "args": [
+            "--mode",
+            "leak",
+            "--rate-mib",
+            "20",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "camera-pipeline",
+          "args": [
+            "--pattern",
+            "step",
+            "--base-mib",
+            "0",
+            "--peak-mib",
+            "112",
+            "--start-s",
+            "15",
+            "--hold-s",
+            "60",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "voice-assistant",
+          "args": [
+            "--pattern",
+            "step",
+            "--base-mib",
+            "0",
+            "--peak-mib",
+            "48",
+            "--start-s",
+            "19",
+            "--hold-s",
+            "60",
+            "--seconds",
+            "{seconds}"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "metric": "peak_private.nav-cache",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "nav-cache reached a measurable working set"
+        },
+        {
+          "metric": "peak_private.hmi-app",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "hmi-app reached a measurable working set"
+        },
+        {
+          "metric": "peak_private.media-indexer",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "media-indexer reached a measurable working set"
+        },
+        {
+          "metric": "peak_private.camera-pipeline",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "camera-pipeline reached a measurable working set"
+        },
+        {
+          "metric": "peak_private.voice-assistant",
+          "op": ">=",
+          "value": 33554432,
+          "scale": true,
+          "why": "voice-assistant reached a measurable working set"
+        },
+        {
+          "metric": "caps_by_process.media-indexer",
+          "op": ">=",
+          "value": 1,
+          "why": "the governor actually capped the growing media index"
+        },
+        {
+          "metric": "cluster_frames_lost_to_memory",
+          "op": "==",
+          "value": 0,
+          "why": "no cluster allocation failures during the drive"
         }
       ]
     },

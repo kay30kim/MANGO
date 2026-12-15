@@ -623,11 +623,45 @@ static uint64_t next_nonce(void) {
 
 /* ---------- sampling ---------- */
 
+/* Optional read-only telemetry. Discover procnto's priority-zero idle threads
+ * once. Never infer idle time from the governor's own CPU clock. If access is
+ * restricted or a clock disappears, omit the field instead of reporting 0%. */
+static void emit_idle_clocks(jbuf *j) {
+    static int clocks[128], count = -1;
+    if (count < 0) {
+        count = 0;
+        const int cores = _syspage_ptr->num_cpu;
+        if (cores < 1 || cores > (int)(sizeof clocks / sizeof clocks[0])) return;
+        int fd = open("/proc/1/ctl", O_RDONLY);
+        if (fd == -1) return;
+        for (int tid = 1; tid <= cores * 4 + 16 && count < cores; ++tid) {
+            procfs_status info;
+            memset(&info, 0, sizeof info);
+            info.tid = tid;
+            if (devctl(fd, DCMD_PROC_TIDSTATUS, &info, sizeof info, NULL) != EOK ||
+                (int)info.tid != tid || info.priority != 0) continue;
+            int clock_id = ClockId(1, tid);
+            if (clock_id != -1) clocks[count++] = clock_id;
+        }
+        close(fd);
+        if (count != cores) count = 0;
+    }
+    if (!count) return;
+    uint64_t sum = 0;
+    for (int i = 0; i < count; ++i) {
+        struct timespec ts;
+        if (clock_gettime(clocks[i], &ts) != 0) return;
+        sum += (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
+    }
+    jb(j, ",\"system_cpu\":{\"cores\":%d,\"idle_ns\":%llu}", count, (unsigned long long)sum);
+}
+
 static void emit_sample(uint64_t now) {
     static char buf[LINE_CAP];
     jbuf j;
     record_begin(&j, buf, sizeof buf, "sample", now);
     int self = find_proc(getpid());
+    emit_idle_clocks(&j);
     jb(&j, ",\"total\":%llu,\"free\":%llu,\"level\":\"%s\",\"dry_run\":%s", (unsigned long long)st.total, (unsigned long long)st.free,
        mg_level_names[st.level], dry_run ? "true" : "false");
     jb(&j, ",\"tiers\":{\"normal\":%u,\"background\":%u}", cfg.tier[MG_NORMAL], cfg.tier[MG_BACKGROUND]);
