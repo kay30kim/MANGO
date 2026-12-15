@@ -27,6 +27,8 @@ A delivery van stops. Its log uploader starts compressing data and needs about 7
 - **Recover.** The [guard](src/memgov/memgov_guard.c) restarts a failed manager. A CRC-protected journal in `/dev/shmem` keeps the original limits until reboot.
 - **Optimize.** [Studio](host/memgov-studio/) forecasts demand every five seconds and solves a mixed-integer program with HiGHS (a tier per class, a budget per eligible process). One Studio session manages one target; memory is never moved between machines.
 
+![Deployment: one host PC with one Studio session per QNX target over industrial Ethernet, and an optional strategic AI model reached by each supervisor](docs/img/deployment.svg)
+
 Everything the target needs to protect critical applications runs locally. Studio, the Internet and a language model are optional. The model, if enabled, only diagnoses unresolved failures and proposes rules; it never sets limits ([details](docs/ai-strategic-only.md)). A live model call from the target is not yet verified; it is tested with mock and replay providers.
 
 ## Results
