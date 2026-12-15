@@ -19,19 +19,7 @@ A delivery van stops. Its log uploader starts compressing data and needs about 7
 
 ## How it works
 
-```
-  applications (critical / normal / background)
-        |  request, release, grant
-        v
-  /dev/memgov  --- prlimit: tiers and caps --->  procnto (kernel enforces)
-  resource manager  <--- free-RAM triggers ---
-        ^
-        |  policy under a fenced lease
-  memgov-supervisor + memgov-agent        (target: local solver, rule learning)
-        ^
-        |  telemetry up, commands down
-  Studio on a PC, optional                 (HiGHS MILP, recording, replay)
-```
+![memgov architecture: applications, /dev/memgov, procnto, guard, supervisor and the optional Studio](docs/img/architecture.svg)
 
 - **Enforce.** The [resource manager](src/memgov/memgov.c) uses `resmgr_attach`, a fixed-priority channel and `procmgr_value_notify_add`. It sets `RLIMIT_FREEMEM` tiers and `RLIMIT_DATA` caps with `prlimit`, so QNX itself refuses allocations beyond them.
 - **Reclaim, verified.** A [client](src/libmemgov/libmemgov.h) can ask for memory before allocating. memgov holds the reply, asks donors to release via `MsgDeliverEvent`, and credits the smaller of the reported release and the measured private-memory drop.
