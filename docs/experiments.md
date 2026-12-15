@@ -1,15 +1,11 @@
 # Experiments: learned rules, distributed supervision, network failure
 
 Every number in this document is an exact value computed from memgov's own telemetry by
-`memgov-learn-report`, or read from the supervisor's event log. Each run's raw data is kept under
-`measurements/learning/<run>/`, which is not committed. A run directory holds:
-
-* `stream.ndjson`: memgov's stream;
-* `supervisor.ndjson`: the supervisor's event log;
-* `scenario.log`: the workload's markers;
-* `kb/`: the knowledge base at the end;
-* `cpu.txt`: CPU times;
-* `report.md` and `report.json`: the report.
+`memgov-learn-report`, or read from the supervisor's event log. Compact, path-scrubbed evidence for
+every run below (`report.md`, `report.json`, `meta.json`, `summary.json`, `signals.ndjson`, and
+filtered `supervisor-events.ndjson`) is committed under
+[`docs/sessions/learning/`](sessions/learning/); full raw streams (`stream.ndjson`) are written
+locally to `measurements/learning/<run>/`.
 
 ## Setup
 
@@ -201,3 +197,100 @@ The validated rule lives in memgov and in the target's knowledge base, not in th
 losing the network changes nothing for the incidents that were already learned. Learning a new rule
 would wait until a supervisor is back. (The report's "fallback after" column for the `pc_lost`
 marker has no meaning: that marker has no target timestamp.)
+
+### E: target-side link process killed (`SIGKILL`, 3 repeats)
+
+[`learn-20261210-152820-E`](sessions/learning/learn-20261210-152820-E/): `memgov-supervisor` runs on
+the PC over SSH. Three times in a row, after `sup-pc` holds the fenced lease, the harness sends
+`SIGKILL` to `memgov-agent --link` on the target and records the signal time on QNX's monotonic clock
+(`memgov-agent --signal`).
+
+| repeat | signal | fallback after (ms) | memgov's reason |
+|---:|---|---:|---|
+| 1 | `SIGKILL` | **0.238** | lease released by sup-pc (primary) |
+| 2 | `SIGKILL` | **0.199** | lease released by sup-pc (primary) |
+| 3 | `SIGKILL` | **0.209** | lease released by sup-pc (primary) |
+
+When the link process dies, `memgov-agent` immediately sees EOF on its Unix socket and releases the
+fenced lease in **0.20–0.24 ms** (median **209 µs**). In all 3 repeats the PC supervisor reconnected
+and reacquired the fenced lease cleanly.
+
+### F: target-side link process stalled (`SIGSTOP`, 3 repeats)
+
+[`learn-20261210-152930-F`](sessions/learning/learn-20261210-152930-F/): same setup, but the harness
+sends `SIGSTOP` to `memgov-agent --link` (simulating a half-open / stalled network with no TCP FIN or
+RST). After 10 s the harness sends `SIGCONT`; the resumed stale link sees EOF and any late message
+is fenced by memgov's `(epoch, nonce)`.
+
+| repeat | signal | fallback after (ms) | memgov's reason |
+|---:|---|---:|---|
+| 1 | `SIGSTOP` | **2,761.8** | lease expired: no renewal from sup-pc for 3495 ms |
+| 2 | `SIGSTOP` | **3,175.8** | lease expired: no renewal from sup-pc for 3374 ms |
+| 3 | `SIGSTOP` | **3,251.9** | lease expired: no renewal from sup-pc for 3311 ms |
+
+memgov expires the 3,000 ms lease on its own 500 ms tick (2.76–3.25 s after the stall, depending on
+time since the last renewal), reverts remote policy changes, and fences the stalled controller.
+
+### Standalone Hedge planner (`plan=1 miner=0`, no learned rules)
+
+[`learn-20261210-153427-A-planner`](sessions/learning/learn-20261210-153427-A-planner/): Mode A on
+bare metal with the supervisor's standalone aggregate free-RAM Hedge forecaster enabled (`plan=1`)
+and the rule miner disabled (`miner=0`), 4 iterations.
+
+| it | min free MiB (%) | LOW ms | CRIT ms | by planner MiB | fails |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 1512 (21.2%) | 12000 | 0 | 0 | 0 |
+| 2 | 1464 (20.6%) | 12000 | 0 | 0 | 0 |
+| 3 | 1468 (20.6%) | 12000 | 0 | 0 | 0 |
+| 4 | 1677 (23.5%) | 11499 | 0 | 164 | 0 |
+
+In iteration 4 the aggregate trend planner proactively reclaimed 164 MiB (verified credited), lifting
+minimum free RAM by +213 MiB (20.6% → 23.5%), but still entered LOW for 11.5 s because a sudden
+1,024 MiB step happens faster than an aggregate free-RAM trend can predict. Comparing this directly
+with Mode A (`0 ms LOW`, `2,237 MiB` free) demonstrates why precursor-triggered learned rules
+(`when started(map-updater,5000) then reclaim(m*s,768)`) are required for step bursts.
+
+### AI gate end-to-end verification (`ai.provider=replay`, labelled `replay`)
+
+[`learn-20261210-153128-C-ai-replay`](sessions/learning/learn-20261210-153128-C-ai-replay/): Mode C
+with `miner=0` and `ai.provider=replay` feeding [`tests/fixtures/ai-replay.ndjson`](../tests/fixtures/ai-replay.ndjson)
+(explicitly labelled `replay`, never live model output), 3 iterations:
+
+* **Incident 1 (`novel: true`):** `ai_gate` consulted the provider once (`consults: 1`). Round 1
+  requested 2 typed probes (`history`, `profiles`), executed by `memgov-agent` on the laptop.
+* **Round 2 proposed 2 rules:**
+  * `ai-1-1`: `when growth(map-updater,2000) > 256 then reclaim(m*s,512) cooldown 60` → passed
+    grammar, static safety, and replay (1/1 incidents), deployed to live QNX `memgov` as **shadow**
+    (`ruleset 1 installed`, persisted to target KB).
+  * `ai-1-2`: `when level >= low then freeze(io-*)` → **rejected by static safety**
+    (`"action target io-* matches io-usb-otg, which is protected"` — a live QNX USB driver on the
+    laptop).
+* **Incidents 2–3 (`novel: false`):** `ai-1-1` fired in shadow during iteration 2 with `lead_ms: 0`
+  (`during_incident`, too late to prevent LOW, so it was **not** promoted to active), and `ai_gate`
+  skipped 2 redundant AI consultations (`gate_skips: 2`, `reason: "explained_deterministically"`).
+
+### Learning from demand profiles (delivery-van drive)
+
+The incident miner above learns from what memgov-agent snapshots when an incident opens. In the
+delivery-van drive ([sdv-experiment.md](sdv-experiment.md)) the incidents last 10 to 30 ms, so the
+2 Hz snapshot shows their aftermath, not their cause. memgov-supervisor therefore also profiles
+every program start: the peak private memory in the following 30 s, and which elastic processes
+held reclaimable memory at that moment. From these profiles it mined
+`when started(fleet-sync,5000) then reclaim(nav-maps,710)`, which went through replay (2/2
+incidents), shadow (stop 4) and promotion in run `sdv-20261212-145438-learn`. Loaded from the
+start, it removed every refused allocation of the uploader (22 → 0) and 3 of the 4 pressure
+episodes. Evidence: [sessions/sdv/](sessions/sdv/).
+
+### Committed evidence index
+
+| Run | Mode | Evidence |
+|---|---|---|
+| `learn-20261209-152031-plain` | Baseline (memgov alone) | [sessions/learning/learn-20261209-152031-plain/](sessions/learning/learn-20261209-152031-plain/) |
+| `learn-20261209-151007-A-noplan-r2` | Mode A (on-target learning) | [sessions/learning/learn-20261209-151007-A-noplan-r2/](sessions/learning/learn-20261209-151007-A-noplan-r2/) |
+| `learn-20261209-153001-rules` | Autonomous ruleset (offline) | [sessions/learning/learn-20261209-153001-rules/](sessions/learning/learn-20261209-153001-rules/) |
+| `learn-20261209-153946-C` | Mode C (distributed over SSH) | [sessions/learning/learn-20261209-153946-C/](sessions/learning/learn-20261209-153946-C/) |
+| `learn-20261209-154924-D` | Mode D (PC killed after it 4) | [sessions/learning/learn-20261209-154924-D/](sessions/learning/learn-20261209-154924-D/) |
+| `learn-20261210-152820-E` | Mode E (`SIGKILL` link, 3 repeats) | [sessions/learning/learn-20261210-152820-E/](sessions/learning/learn-20261210-152820-E/) |
+| `learn-20261210-152930-F` | Mode F (`SIGSTOP` link, 3 repeats) | [sessions/learning/learn-20261210-152930-F/](sessions/learning/learn-20261210-152930-F/) |
+| `learn-20261210-153427-A-planner` | Mode A standalone Hedge planner (`plan=1 miner=0`) | [sessions/learning/learn-20261210-153427-A-planner/](sessions/learning/learn-20261210-153427-A-planner/) |
+| `learn-20261210-153128-C-ai-replay` | Mode C AI gate replay (`ai.provider=replay`) | [sessions/learning/learn-20261210-153128-C-ai-replay/](sessions/learning/learn-20261210-153128-C-ai-replay/) |

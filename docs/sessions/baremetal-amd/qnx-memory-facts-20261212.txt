@@ -1,0 +1,41 @@
+# src/probes/qnx_memory_facts_probe.c on bare-metal QNX 8.0 (AMD Ryzen 5 3500U laptop, 7,122 MiB), run as root on an idle target, 2026-12-12
+# QNX qnx-amd 8.0.0 2026/10/30-09:10:05EDT x86pc x86_64
+RESULT identity: pid=140324887 uid=0 page_size=4096 page_count=7468675072
+RESULT vmstat_keys: prefixed_rlimit_data=present unprefixed_map_shared=absent
+RESULT vmstat_units: rlimit_data_rise_for_4MiB_bytes=4194304 (values are pages x 4096)
+RESULT freeze_accounting: threads=8 private_mem=13385728 map_private=13385728 rlimit_data=12288 gap_private_minus_rlimit_data=13373440
+RESULT freeze_cap_private_plus_1MiB: new_8MiB=succeeded then_4MiB=succeeded
+RESULT freeze_cap_rlimit_data_plus_1MiB: new_512KiB=succeeded new_2MiB=Not enough memory
+RESULT shared_data_cap: existing_shm_writable=yes new_shm_8MiB=succeeded new_private_8MiB=Not enough memory thread_2MiB_stack=succeeded ftruncate_unmapped_16MiB=succeeded free_drop=0 map_size_growth=10485760
+RESULT shared_as_cap_above: existing_shm_writable=yes new_shm_8MiB=Not enough memory new_private_8MiB=Not enough memory thread_2MiB_stack=succeeded ftruncate_unmapped_16MiB=succeeded free_drop=0 map_size_growth=2097152
+RESULT shared_as_cap_below: existing_shm_writable=yes new_shm_8MiB=Not enough memory new_private_8MiB=Not enough memory thread_2MiB_stack=Resource temporarily unavailable ftruncate_unmapped_16MiB=succeeded free_drop=0 map_size_growth=0
+RESULT mapinfo_shm_anon: size=16777216 map_shared=yes dev_ino_match_fstat=yes mappings=19
+RESULT ability_drop: procmgr_ability=succeeded setgid=succeeded setuid=succeeded uid=1000 euid=1000
+RESULT ability_prlimit_root_peer: get_data=succeeded cap_data=succeeded restore_data=succeeded cap_as=succeeded set_freemem=succeeded
+RESULT ability_observe_root_peer: private_mem=succeeded proc_ctl_open=succeeded proc_info=succeeded vmstat=succeeded
+RESULT ability_actions: event_process_create=succeeded kill_0_root_peer=succeeded fork=Operation not permitted
+RESULT mallopt_returns: MALLOC_ARENA_CACHE_MAXSZ=0 M_TRIM_THRESHOLD=1 M_MMAP_THRESHOLD=1
+RESULT heap_pinned_tail: allocated=17039360 kept_after_freeing_16383_of_16384=8650752 fordblks=8664848 arena=8668048 after_last_free=65536
+RESULT madv_discard: rc=0 private_drop=0 free_gain=0 content_after=1
+RESULT sc_rct_mem: -1
+RESULT shmem_rename: Function not implemented
+RESULT proc_vm_stats_size: first_read=465 second_read=0
+RESULT cost_us: procmgr_value_current=3.50 proc_vm_stats=15.89 proc_pid_vmstat=44.46 mapinfo=24.47 proc_info=15.12 shmem_open_pwrite4k_close=20.97
+RESULT done
+
+# map_private vs as_stats.rlimit_data (KiB) of the system processes running at the time: pid map_private rlimit_data name
+90125 34792 24764 sbin/io-sock
+24588 7712 7204 sbin/devb-umass
+24587 4680 3144 sbin/io-usb-otg
+20488 2208 356 usr/sbin/random
+90127 1972 340 sbin/devf-ram
+141602835 1828 752 usr/libexec/sshd-session
+20489 1760 304 sbin/pci-server
+141590546 1568 492 usr/libexec/sshd-session
+71688218 1504 444 usr/sbin/sshd
+159760 1504 444 usr/sbin/sshd
+438294 936 148 usr/sbin/mdnsd
+122897 908 276 sbin/dhcpcd
+
+# heap_pinned_tail from the first run of the same day (the kept amount varies with arena layout):
+RESULT heap_pinned_tail: allocated=17039360 kept_after_freeing_16383_of_16384=17039360 fordblks=17053456 arena=17056656 after_last_free=65536

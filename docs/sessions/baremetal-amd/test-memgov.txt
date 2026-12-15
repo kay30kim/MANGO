@@ -1,4 +1,3 @@
-﻿
 == engine unit tests on the target
 PASS  policy engine tests pass on QNX
 
@@ -28,7 +27,7 @@ PASS  memgov keeps sampling without any host connected
 PASS  memgov exits cleanly and restores limits
 PASS  /dev/memgov is gone
 PASS  released leaker can allocate again
-pages_free=0x1a30a6 (6.546GB)
+pages_free=0x1a1dc8 (6.528GB)
 
 == control lease (fallback when the host controller stops)
 PASS  lease is granted and the controller can change a tier
@@ -44,7 +43,7 @@ PASS  the next memgov clears the stale limits before it starts
 PASS  guard detects a hung memgov (SIGSTOP) and restarts it
 PASS  guard restarts a killed memgov (SIGKILL)
 PASS  stopping the guard stops memgov cleanly
-pages_free=0x1a2fb8 (6.545GB)
+pages_free=0x1a1dd3 (6.528GB)
 
 == budgets and DCMD_MEMGOV_POLICY (needs scripts\deploy.ps1 for ota-adaptive and its fixture)
 PASS  a budget-aware process learns its 2 MiB budget from memgov
@@ -53,7 +52,7 @@ PASS  without memgov the same program buffers the whole image (no budget, same C
 
 == limit ownership: original limits, process identity, torn journal
 PASS  test processes start with their own soft data limits (400 MiB, 32 MiB) and a readable start time
-PASS  the 64 MiB budget caps the process that had 400 MiB
+PASS  the 64 MiB budget caps the process that had 400 MiB (minus the .bss/stack gap)
 PASS  a stricter limit the process already had (32 MiB) is kept, not loosened to the budget
 PASS  a clean stop puts back the original 400 MiB (not unlimited) and the original tier
 PASS  and leaves the stricter 32 MiB limit as it was
@@ -64,16 +63,39 @@ PASS  stopping the guard leaves the original 400 MiB
 PASS  a journal entry with another start time is not touched (PID reuse)
 PASS  the same entry with the right start time is restored (to the journaled 100 MiB original)
 PASS  a torn journal is reported unreadable and nothing is touched
-pages_free=0x1a2f85 (6.545GB)
+pages_free=0x1a1db2 (6.528GB)
 
 == admission and verified reclaim (DCMD_MEMGOV_REQUEST, MEMGOV_EVENT_RECLAIM)
-   grant.reserve_pct=90 (7123 MiB RAM, 6704 MiB free)
+   grant.reserve_pct=89 (7123 MiB RAM, 6686 MiB free)
 PASS  a request beyond the headroom makes memgov ask the idle service for memory
 PASS  the release is verified: credited = min(acknowledged, private-memory drop) > 0
 PASS  the request is granted after the verified release, above the reserve
 PASS  the grant raises the 16 MiB budget for the busy phase
 PASS  the service gives the grant back after its busy phase and is back under its budget
 PASS  the requester did all its work with the full working set
-pages_free=0x1a2f42 (6.545GB)
+pages_free=0x1a06b8 (6.505GB)
 
-48 passed, 0 failed
+== hardening, target platform, rules/agent tests, shm orphan detection
+PASS  learned-rule engine tests pass on QNX
+PASS  agent investigator & KB tests pass on QNX
+PASS  memgov-identify classifies the live QNX target platform
+PASS  io_unblock replies EINTR immediately when a blocked stream reader is signaled
+PASS  memgovctl fault resume-memgov unfreezes a SIGSTOPd memgov without opening /dev/memgov
+PASS  expired-lease takeover reverts old remote tier before granting the new lease
+PASS  memgov-agent detects an unmapped /dev/shmem orphan via DCMD_PROC_MAPINFO
+PASS  memgov dispatch channel uses _NTO_CHF_FIXED_PRIORITY (no priority inversion)
+PASS  memgov locks unused root abilities via QNX procmgr_ability()
+
+== least privilege: memgov as uid 1000 governs a root process (procmgr_ability allowlist)
+PASS  memgov -u runs as uid 1000 with the locked non-root ability allowlist
+PASS  as uid 1000 it still freezes a leaking root process (RLIMIT_PEER) and journals it
+PASS  the leak freeze also caps RLIMIT_AS (thread stacks, shared memory) and journals it
+PASS  the RLIMIT_DATA value leaves out what PRIVATE_MEM counts but RLIMIT_DATA does not (data_gap)
+PASS  the frozen root leaker stops growing
+PASS  a clean stop as uid 1000 restores DATA, FREEMEM and AS on the root process
+
+== memgov-guard gives up: the static RLIMIT_FREEMEM tiers stay (layer 1 keeps protecting)
+PASS  after giving up the guard keeps the tiers and lifts only the per-process caps
+PASS  a memgov started later still restores the kept tiers from the journal
+
+65 passed, 0 failed

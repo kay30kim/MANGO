@@ -16,6 +16,7 @@
 #define MEMGOV_INVEST_H
 
 #include <stdint.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -81,6 +82,21 @@ static inline void mgi_add_ev(mgi_finding *f, const char *k, int64_t v) {
     f->ev[f->nev++].value = v;
 }
 
+/* One counter of a /proc/<pid>/vmstat text in bytes. QNX 8.0 prints "as_stats.<key>=0x<pages> (...)";
+ * there is no unprefixed map_shared= line (verified on bare metal). -1 when the key is absent. */
+static inline int64_t mgi_vmstat_value(const char *text, const char *key, long page_size) {
+    char want[48];
+    int wl = snprintf(want, sizeof want, "as_stats.%s=", key);
+    if (wl <= 0 || (size_t)wl >= sizeof want) return -1;
+    for (const char *line = text; line && *line; ) {
+        while (*line == ' ') line++;
+        if (!strncmp(line, want, (size_t)wl)) return (int64_t)strtoull(line + wl, NULL, 0) * (int64_t)page_size;
+        line = strchr(line, '\n');
+        if (line) line++;
+    }
+    return -1;
+}
+
 static inline int64_t mgi_growth(const mgi_proc *p) { return (int64_t)p->priv_now - (int64_t)p->priv_before; }
 
 /* Investigates one incident. Deterministic: the same input always gives the same finding. */
@@ -124,8 +140,10 @@ static inline void mgi_investigate(const mgi_input *in, mgi_finding *f) {
     } else if (in->orphan_bytes >= (int64_t)(16 * MGI_MIB)) score[MGI_SHM_ORPHAN] = (uint64_t)in->orphan_bytes / 2;  /* old orphans: a standing cost */
     for (int i = 0; i < in->nprocs; ++i) {
         const mgi_proc *p = &in->p[i];
-        if (p->heap_free >= (int64_t)(16 * MGI_MIB) && (uint64_t)p->heap_free * 10 >= p->priv_now * 3)
-            if ((uint64_t)p->heap_free > score[MGI_FRAGMENTATION]) score[MGI_FRAGMENTATION] = (uint64_t)p->heap_free / 2;
+        if (p->heap_free >= (int64_t)(16 * MGI_MIB) && (uint64_t)p->heap_free * 10 >= p->priv_now * 3) {
+            uint64_t fscore = (uint64_t)p->heap_free / 2;
+            if (fscore > score[MGI_FRAGMENTATION]) score[MGI_FRAGMENTATION] = fscore;
+        }
     }
     int64_t attributed = (int64_t)(score[MGI_BURST] + score[MGI_LEAK] + score[MGI_AGGREGATE]) + (shm_growth > 0 ? shm_growth : 0);
     if (res_growth >= (int64_t)(32 * MGI_MIB) && (uint64_t)res_growth * 10 >= base * 3 && attributed < (int64_t)demand)

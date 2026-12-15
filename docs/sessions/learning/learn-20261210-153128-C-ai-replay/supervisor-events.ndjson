@@ -1,0 +1,27 @@
+﻿{"t_ms":125909174,"wall":"2026-12-10T18:31:35Z","ev":"start","version":"memgov-supervisor 1","name":"sup-pc","role":"primary","priority":3,"ai":"replay","plan":1,"miner":0,"lease_ms":3000}
+{"t_ms":125909174,"wall":"2026-12-10T18:31:35Z","ev":"kb_loaded","candidates":0,"incidents":0,"programs":0}
+{"t_ms":125909179,"wall":"2026-12-10T18:31:35Z","ev":"link_up","command":"ssh -T -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 root@qnx-amd.local /data/home/root/memgov/memgov-agent --link"}
+{"t_ms":125909868,"wall":"2026-12-10T18:31:36Z","ev":"connected","target":"qnx-amd","session":"0000413570bc81e0","rules_version":0}
+{"t_ms":125910488,"wall":"2026-12-10T18:31:36Z","ev":"lease_gained","outcome":"granted","epoch":1}
+{"t_ms":125917631,"wall":"2026-12-10T18:31:43Z","ev":"plan","t_ns":71705537427333,"free":3439378432,"forecast":1719689216,"threshold":2091229020,"op":"reclaim","glob":"m*-t*","mib":355}
+{"t_ms":125917638,"wall":"2026-12-10T18:31:43Z","ev":"command_ack","ok":true,"applied":false,"message":"no eligible donor (cooperative, declared reclaimable, not busy)"}
+{"t_ms":125925629,"wall":"2026-12-10T18:31:51Z","ev":"plan","t_ns":71713537413660,"free":2748039168,"forecast":1949463985,"threshold":2091229020,"op":"reclaim","glob":"m*-t*","mib":136}
+{"t_ms":125925631,"wall":"2026-12-10T18:31:51Z","ev":"command_ack","ok":true,"applied":false,"message":"no eligible donor (cooperative, declared reclaimable, not busy)"}
+{"t_ms":125936988,"wall":"2026-12-10T18:32:03Z","ev":"incident_open","id":1,"t_open":71724897603357}
+{"t_ms":125954821,"wall":"2026-12-10T18:32:21Z","ev":"incident","id":1,"cause":"demand_burst","confidence":95,"fingerprint":"demand_burst:map-updater:level_low","novel":true,"recurrence":1}
+{"t_ms":125954821,"wall":"2026-12-10T18:32:21Z","ev":"ai_gate","incident":1,"fingerprint":"demand_burst:map-updater:level_low","consult":true,"reason":"novel"}
+{"t_ms":125954833,"wall":"2026-12-10T18:32:21Z","ev":"ai_answer","incident":1,"round":1,"ai_cause":"demand_burst","deterministic_cause":"demand_burst","latency_ms":0,"probes":2}
+{"t_ms":125954965,"wall":"2026-12-10T18:32:21Z","ev":"candidate","id":"ai-1-1","origin":"ai","state":"shadow","support":1,"body":"when growth(map-updater,2000) > 256 then reclaim(m*s,512) cooldown 60","reason":"verified: grammar, static safety, replay 1/1 incidents"}
+{"t_ms":125954976,"wall":"2026-12-10T18:32:21Z","ev":"candidate","id":"ai-1-2","origin":"ai","state":"rejected","support":1,"body":"when level >= low then freeze(io-*)","reason":"static safety: action target io-* matches io-usb-otg, which is protected"}
+{"t_ms":125954992,"wall":"2026-12-10T18:32:21Z","ev":"ai_answer","incident":1,"round":2,"ai_cause":"demand_burst","deterministic_cause":"demand_burst","latency_ms":1,"probes":0}
+{"t_ms":125955099,"wall":"2026-12-10T18:32:21Z","ev":"deploy","set_version":1,"rules":1}
+{"t_ms":125955515,"wall":"2026-12-10T18:32:21Z","ev":"deployed","set_version":1,"message":"ruleset 1 installed: 1 rules","persisted":true}
+{"t_ms":125985060,"wall":"2026-12-10T18:32:51Z","ev":"incident_open","id":2,"t_open":71772970390641}
+{"t_ms":125985125,"wall":"2026-12-10T18:32:51Z","ev":"rule_outcome","id":"ai-1-1","version":1,"mode":"shadow","outcome":"during_incident","lead_ms":0}
+{"t_ms":126002377,"wall":"2026-12-10T18:33:08Z","ev":"incident","id":2,"cause":"demand_burst","confidence":95,"fingerprint":"demand_burst:map-updater:level_low","novel":false,"recurrence":2}
+{"t_ms":126002377,"wall":"2026-12-10T18:33:08Z","ev":"ai_gate","incident":2,"fingerprint":"demand_burst:map-updater:level_low","consult":false,"reason":"explained_deterministically"}
+{"t_ms":126033180,"wall":"2026-12-10T18:33:39Z","ev":"incident_open","id":3,"t_open":71821090541413}
+{"t_ms":126050361,"wall":"2026-12-10T18:33:56Z","ev":"incident","id":3,"cause":"demand_burst","confidence":95,"fingerprint":"demand_burst:map-updater:level_low","novel":false,"recurrence":3}
+{"t_ms":126050361,"wall":"2026-12-10T18:33:56Z","ev":"ai_gate","incident":3,"fingerprint":"demand_burst:map-updater:level_low","consult":false,"reason":"explained_deterministically"}
+{"t_ms":126069655,"wall":"2026-12-10T18:34:15Z","ev":"stop_file","path":"measurements\\learning\\learn-20261210-153128-C-ai-replay\\stop"}
+{"t_ms":126069714,"wall":"2026-12-10T18:34:15Z","ev":"stop","lease_gained":1,"lease_lost":0}

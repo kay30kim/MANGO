@@ -40,6 +40,7 @@
 #include <unistd.h>
 #include <devctl.h>
 #include <sys/mman.h>
+#include <sys/neutrino.h>
 #include <sys/procfs.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -50,6 +51,7 @@
 #include "../common/mg_json.h"
 #include "../common/mg_util.h"
 #include "memgov_invest.h"
+#include "memgov_failure_log.h"
 
 #define AGENT_VERSION   "memgov-agent 1"
 #define PROTO_VERSION   1
@@ -169,6 +171,7 @@ static void client_reset(client_t *c) {
     free(c->q);
     memset(c, 0, sizeof *c);
     c->fd = -1;
+    c->last_seq = -1;
 }
 
 /* Queues one line for a client. Telemetry is dropped first when the client falls behind; if even an
@@ -246,6 +249,8 @@ static int mg_fd = -1;
 
 static int memgov_fd(void) {
     if (mg_fd >= 0) return mg_fd;
+    uint64_t to = 1500ull * 1000000ull;
+    TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, NULL, &to, NULL);
     mg_fd = open(MEMGOV_PATH, O_RDWR);
     return mg_fd;
 }
@@ -253,8 +258,10 @@ static int memgov_fd(void) {
 static int memgov_devctl(int dcmd, void *data, size_t n) {
     int fd = memgov_fd();
     if (fd < 0) return ENOENT;
+    uint64_t to = 1500ull * 1000000ull;
+    TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, NULL, &to, NULL);
     int err = devctl(fd, dcmd, data, n, NULL);
-    if (err == EBADF || err == ENOENT || err == ESRCH) { close(mg_fd); mg_fd = -1; }
+    if (err == EBADF || err == ENOENT || err == ESRCH || err == ETIMEDOUT) { close(mg_fd); mg_fd = -1; }
     return err;
 }
 
@@ -353,18 +360,14 @@ static int scan_mappers_ex(int *failed) {
 static int scan_failed;
 static int scan_mappers(void) { return scan_mappers_ex(&scan_failed); }
 
-/* Key=value numbers from /proc/<pid>/vmstat (map_shared, anon, ...). Returns -1 when unreadable. */
+/* One as_stats counter of /proc/<pid>/vmstat in bytes (map_shared, map_private, rlimit_data, ...).
+ * Returns -1 when unreadable. */
 static int64_t vmstat_field(int pid, const char *key) {
     char path[64], buf[2048];
     snprintf(path, sizeof path, "/proc/%d/vmstat", pid);
     long n = mgu_read_file(path, buf, sizeof buf);
     if (n <= 0) return -1;
-    size_t kl = strlen(key);
-    for (char *line = strtok(buf, "\n"); line; line = strtok(NULL, "\n")) {
-        while (*line == ' ') line++;
-        if (!strncmp(line, key, kl) && line[kl] == '=') return (int64_t)strtoull(line + kl + 1, NULL, 0);
-    }
-    return -1;
+    return mgi_vmstat_value(buf, key, sysconf(_SC_PAGESIZE));
 }
 
 typedef struct { uint64_t t; vmstats_t vm; uint64_t priv_sum, shm_total; int64_t residual; } acct_t;
@@ -564,7 +567,9 @@ static void kb_load(void) {
     kb_path(path, sizeof path, "ruleset.mgr");
     n = mgu_read_file(path, rtext, sizeof rtext);
     char err[160];
-    if (n > 0 && !mgr_parse_set(&kb_rules, rtext, 1, err, sizeof err)) { corrupt++; mgr_set_init(&kb_rules); }
+    if (n > 0 && (memchr(rtext, 0, (size_t)n) || !mgr_parse_set(&kb_rules, rtext, 1, err, sizeof err))) {
+        corrupt++; mgr_set_init(&kb_rules);
+    }
     if (corrupt) fprintf(stderr, "memgov-agent: %d knowledge file(s) failed their CRC check and were ignored\n", corrupt);
     logv("agent: knowledge loaded: %d fingerprints, %d profiles, %d rule stats, %d incidents, ruleset v%u (%d rules)\n", kb_nfp, kb_nprof, kb_nrs, kb_ninc,
          kb_rules.version, kb_rules.nrules);
@@ -652,6 +657,7 @@ typedef struct {
     uint64_t free_before, free_min;
     uint64_t time_low_ns, time_crit_ns, last_sample_t;
     int decisions, caps, terms, denied, contig;
+    mgf_log failure_log;
     int priv_n, before_n;
     aproc at_min[HIST_PROCS];       /* every process as it was at the worst point (it may exit before the close) */
     struct { int pid; uint64_t priv; } before[HIST_PROCS];   /* 10 s before the incident opened */
@@ -668,9 +674,19 @@ static incident_t inc;
 
 static const char *trigger_kind(int t) { return mgi_trigger_names[t]; }
 
+static int cmp_aproc_priv_desc(const void *a, const void *b) {
+    uint64_t pa = ((const aproc *)a)->priv, pb = ((const aproc *)b)->priv;
+    return pa < pb ? 1 : pa > pb ? -1 : 0;
+}
+
 static void incident_snapshot_min(void) {
-    inc.priv_n = 0;
-    for (int i = 0; i < ntrack && inc.priv_n < HIST_PROCS; ++i) inc.at_min[inc.priv_n++] = track[i];
+    /* Copy and sort descending by private RAM so top memory consumers are never dropped when >HIST_PROCS exist. */
+    static aproc sorted[MAX_TRACK];
+    int n = ntrack < MAX_TRACK ? ntrack : MAX_TRACK;
+    memcpy(sorted, track, (size_t)n * sizeof sorted[0]);
+    if (n > 1) qsort(sorted, (size_t)n, sizeof sorted[0], cmp_aproc_priv_desc);
+    inc.priv_n = n < HIST_PROCS ? n : HIST_PROCS;
+    for (int i = 0; i < inc.priv_n; ++i) inc.at_min[i] = sorted[i];
 }
 
 static void incident_open(int trigger, uint64_t t) {
@@ -738,7 +754,7 @@ static void incident_open(int trigger, uint64_t t) {
     broadcast(buf, w.len, 1, 0);
 }
 
-static void incident_close(uint64_t t) {
+static void incident_close(uint64_t t, int recovered) {
     mgi_input in;
     memset(&in, 0, sizeof in);
     in.trigger = inc.trigger;
@@ -759,7 +775,7 @@ static void incident_close(uint64_t t) {
         p->priv_before = inc.before_n ? 0 : a->priv;
         for (int j = 0; j < inc.before_n; ++j) if (inc.before[j].pid == a->pid) { p->priv_before = inc.before[j].priv; break; }
         p->age_ms = a->named_t && inc.t_free_min >= a->named_t ? (inc.t_free_min - a->named_t) / 1000000ull : UINT64_MAX;
-        p->map_shared = -1;
+        p->map_shared = vmstat_field(a->pid, "map_shared");    /* -1 once the process is gone */
         p->heap_free = a->heap_free;
         p->heap_arena = a->heap_arena;
         p->reclaimable = a->reclaimable;
@@ -799,6 +815,9 @@ static void incident_close(uint64_t t) {
        (unsigned long long)((t - inc.t_open) / 1000000ull), mg_level_names[inc.peak_level], (unsigned long long)(inc.time_low_ns / 1000000ull),
        (unsigned long long)(inc.time_crit_ns / 1000000ull), (unsigned long long)inc.free_before, (unsigned long long)inc.free_min, (unsigned long long)last_total,
        inc.decisions, inc.caps, inc.terms, inc.denied, inc.evidence_ms, inc.investigate_ms, inc.rules_before);
+    mw(&w, "\"recovered\":%s,\"contig_failures\":%d,\"failure_log\":", recovered ? "true" : "false", inc.contig);
+    mgf_json(&inc.failure_log, &w);
+    mw(&w, ",");
     mw(&w, "\"finding\":{\"cause\":\"%s\",\"confidence\":%d,\"fingerprint\":", mgi_cause_names[f.cause], f.confidence);
     mw_str(&w, f.fingerprint);
     mw(&w, ",\"recurrence\":%d,\"novel\":%s,\"summary\":", seen_before + 1, novel ? "true" : "false");
@@ -833,7 +852,8 @@ static void incident_close(uint64_t t) {
         mw_init(&w, rec, sizeof rec);
         mw(&w, "{\"id\":%llu,\"trigger\":\"%s\",\"finding\":{\"cause\":\"%s\",\"fingerprint\":", (unsigned long long)inc.id, trigger_kind(inc.trigger), mgi_cause_names[f.cause]);
         mw_str(&w, f.fingerprint);
-        mw(&w, ",\"recurrence\":%d,\"novel\":%s},\"truncated\":true}", seen_before + 1, novel ? "true" : "false");
+        mw(&w, ",\"recurrence\":%d,\"novel\":%s},\"truncated\":true,\"recovered\":%s,\"grants_denied\":%d,\"terminations\":%d,\"contig_failures\":%d}",
+            seen_before + 1, novel ? "true" : "false", recovered ? "true" : "false", inc.denied, inc.terms, inc.contig);
     }
     kb_add_incident(rec);
     kb_dirty = 1;
@@ -933,7 +953,7 @@ static void on_sample(const mj_doc *d) {
         if (level == MG_OK) { if (!inc.t_ok_since) inc.t_ok_since = t; } else inc.t_ok_since = 0;
         uint64_t quiet = 5000000000ull;
         int ok_long = inc.t_ok_since && t - inc.t_ok_since >= quiet && t - inc.t_last_trigger >= quiet;
-        if (ok_long || t - inc.t_open > 120000000000ull) incident_close(t);
+        if (ok_long || t - inc.t_open > 120000000000ull) incident_close(t, ok_long);
     }
     outcome_tick(t);
 }
@@ -975,13 +995,15 @@ static void on_record(const char *line, size_t len) {
             incident_open(MGI_T_TERMINATE, t);
             inc.terms++;
         }
+        if (inc.open) mgf_capture(&inc.failure_log, &d, t);
         return;
     }
     if (strcmp(type, "event") != 0) return;
     mj_str(&d, mj_get(&d, 0, "kind"), kind, sizeof kind);
     if (!strcmp(kind, "grant_denied")) { incident_open(MGI_T_GRANT_DENIED, t); inc.denied++; }
     else if (!strcmp(kind, "contig_alloc_fail")) { incident_open(MGI_T_CONTIG, t); inc.contig++; }
-    else if (!strcmp(kind, "rule_fired") || !strcmp(kind, "rule_would_fire")) {
+    if (inc.open) mgf_capture(&inc.failure_log, &d, t);
+    if (!strcmp(kind, "rule_fired") || !strcmp(kind, "rule_would_fire")) {
         char id[24];
         mj_str(&d, mj_get(&d, 0, "rule"), id, sizeof id);
         uint32_t ver = (uint32_t)mj_int(&d, mj_get(&d, 0, "version"), 0);
@@ -1177,12 +1199,12 @@ static void status_json(mw_buf *w) {
     mw(w, ",\"ms_left\":%u},\"fallbacks\":%u}", s.lease_ms_left, s.fallbacks);
 }
 
-static int lease_call(client_t *c, uint32_t ms, int release, const char *mode, char *msg, size_t msgn, int *outcome) {
+static int lease_call(client_t *c, uint32_t ms, int release, int fresh, const char *mode, char *msg, size_t msgn, int *outcome) {
     memgov_lease2_msg_t m;
     memset(&m, 0, sizeof m);
     m.in.ms = release ? 0 : ms;
     m.in.priority = (uint32_t)c->priority;
-    if (c->holds) { m.in.epoch = c->epoch; m.in.nonce = c->nonce; }
+    if (c->holds && !fresh) { m.in.epoch = c->epoch; m.in.nonce = c->nonce; }
     snprintf(m.in.holder, sizeof m.in.holder, "%s", c->controller);
     snprintf(m.in.mode, sizeof m.in.mode, "%s", mode && mode[0] ? mode : c->role);
     int err = memgov_devctl(DCMD_MEMGOV_LEASE2, &m, sizeof m);
@@ -1245,7 +1267,7 @@ static void handle_request(client_t *c, char *line, size_t len) {
     int observer = !strcmp(c->role, "observer");
     if (!strcmp(type, "ping")) { send_ack(c, seq, 0, "pong", NULL); return; }
     if (!strcmp(type, "bye")) {
-        if (c->holds) { int oc; lease_call(c, 0, 1, NULL, msg, sizeof msg, &oc); }
+        if (c->holds) { int oc; lease_call(c, 0, 1, 0, NULL, msg, sizeof msg, &oc); }
         send_ack(c, seq, 0, "bye", NULL);
         return;
     }
@@ -1256,11 +1278,11 @@ static void handle_request(client_t *c, char *line, size_t len) {
         mj_str(&d, mj_get(&d, 0, "mode"), mode, sizeof mode);
         uint32_t ms = (uint32_t)mj_int(&d, mj_get(&d, 0, "ms"), 3000);
         int release = !strcmp(op, "release");
-        if (!strcmp(op, "acquire")) { c->holds = 0; c->epoch = c->nonce = 0; }      /* a fresh acquisition */
-        else if (!release && strcmp(op, "renew")) { send_ack(c, seq, EINVAL, "op must be acquire, renew or release", NULL); return; }
-        else if (!c->holds) { send_ack(c, seq, ESTALE, "this session holds no lease", "\"outcome\":\"stale\""); return; }
+        int fresh = !strcmp(op, "acquire");
+        if (!fresh && !release && strcmp(op, "renew")) { send_ack(c, seq, EINVAL, "op must be acquire, renew or release", NULL); return; }
+        if (!fresh && !c->holds) { send_ack(c, seq, ESTALE, "this session holds no lease", "\"outcome\":\"stale\""); return; }
         int outcome = -1;
-        int err = lease_call(c, ms, release, mode, msg, sizeof msg, &outcome);
+        int err = lease_call(c, ms, release, fresh, mode, msg, sizeof msg, &outcome);
         char extra[160];
         snprintf(extra, sizeof extra, "\"outcome\":\"%s\",\"epoch\":%llu,\"holds\":%s", outcome >= 0 && outcome < 6 ? mg_l2_names[outcome] : "error",
                  (unsigned long long)c->epoch, c->holds ? "true" : "false");
@@ -1310,6 +1332,10 @@ static void handle_request(client_t *c, char *line, size_t len) {
     }
     if (!strcmp(type, "rules")) {
         if (observer) { send_ack(c, seq, EPERM, "an observer cannot deploy rules", NULL); return; }
+        if (!c->holds || mj_u64(&d, mj_get(&d, 0, "epoch"), 0) != c->epoch) {
+            send_ack(c, seq, ESTALE, "fenced: rules require the current session lease epoch", NULL);
+            return;
+        }
         static memgov_rules_msg_t m;
         static char text[MGR_TEXT_MAX + 2];
         int tt = mj_get(&d, 0, "text");
@@ -1318,13 +1344,15 @@ static void handle_request(client_t *c, char *line, size_t len) {
         static mgr_set parsed;
         char err[160];
         if (!mgr_parse_set(&parsed, text, 0, err, sizeof err)) { send_ack(c, seq, EINVAL, err, NULL); return; }
-        if (parsed.version == kb_rules.version && parsed.nrules == kb_rules.nrules) {
-            int same = 1;
-            for (int i = 0; i < parsed.nrules && same; ++i) same = parsed.r[i].hash == kb_rules.r[i].hash && parsed.r[i].mode == kb_rules.r[i].mode;
-            if (same) { send_ack(c, seq, 0, "already installed (idempotent)", "\"installed\":true"); return; }
+        /* Ensure the canonical representation, including CRC, fits the boot loader. Only the
+         * governor can authenticate a retry and compare it with the live (possibly demoted) set. */
+        size_t encoded = mgr_format_set(&parsed, m.in.text, sizeof m.in.text);
+        if (!encoded) {
+            send_ack(c, seq, EINVAL, "canonical ruleset exceeds the storage limit", NULL); return;
         }
         memset(&m, 0, sizeof m);
-        if (c->holds) { m.in.epoch = c->epoch; m.in.nonce = c->nonce; }
+        m.in.epoch = c->epoch;
+        m.in.nonce = c->nonce;
         size_t n = strlen(text);
         memcpy(m.in.text, text, n);
         m.in.len = (uint32_t)n;
@@ -1354,7 +1382,9 @@ static void handle_request(client_t *c, char *line, size_t len) {
         mw_buf w;
         mw_init(&w, extra, sizeof extra);
         uint64_t c0 = mgu_now_ns();
-        mw(&w, "\"probe\":\"%s\",\"data\":{", probe);
+        mw(&w, "\"probe\":");
+        mw_str(&w, probe);
+        mw(&w, ",\"data\":{");
         probe_json(probe, glob, seconds, nmax, &w);
         mw(&w, "},\"cost_us\":%llu", (unsigned long long)((mgu_now_ns() - c0) / 1000));
         if (w.overflow) { send_ack(c, seq, E2BIG, "probe result too large", NULL); return; }
@@ -1379,7 +1409,7 @@ static void client_close(client_t *c) {
     if (c->holds) {
         char msg[128];
         int oc;
-        lease_call(c, 0, 1, NULL, msg, sizeof msg, &oc);
+        lease_call(c, 0, 1, 0, NULL, msg, sizeof msg, &oc);
         logv("agent: %s disconnected while holding the lease: released (%s)\n", c->controller, msg);
     }
     close(c->fd);
@@ -1453,6 +1483,10 @@ static void heartbeat(void) {
         if (err) mw(&w, ",\"memgov\":false");
         else {
             s.lease_holder[sizeof s.lease_holder - 1] = 0;
+            /* Reconcile cached client lease state against live memgov status (catches expiry/preemption). */
+            if (c->holds && (!s.lease_active || strcmp(s.lease_holder, c->controller) != 0)) {
+                c->holds = 0; c->epoch = 0; c->nonce = 0;
+            }
             mw(&w, ",\"memgov\":true,\"level\":\"%s\",\"free\":%llu,\"total\":%llu,\"lease\":{\"active\":%s,\"holder\":", mg_level_names[s.level < 3 ? s.level : 0],
                (unsigned long long)s.free_bytes, (unsigned long long)s.total_bytes, s.lease_active ? "true" : "false");
             mw_str(&w, s.lease_active ? s.lease_holder : "");
@@ -1487,7 +1521,8 @@ static int daemon_main(void) {
     signal(SIGINT, on_signal);
     signal(SIGPIPE, SIG_IGN);
     signal(SIGHUP, SIG_IGN);
-    gethostname(hostname_, sizeof hostname_);
+    gethostname(hostname_, sizeof hostname_ - 1);
+    hostname_[sizeof hostname_ - 1] = 0;
     for (int i = 0; i < MAX_CLIENTS; ++i) client_reset(&clients[i]);
     mkdir(kb_dir, 0700);
     kb_load();
@@ -1537,7 +1572,7 @@ static int daemon_main(void) {
                 mgu_lines_init(&c->in, c->inbuf, IN_LINE_MAX);
                 fcntl(fd, F_SETFL, O_NONBLOCK);
                 mgu_hex64(mgu_now_ns() ^ ((uint64_t)slot << 56) ^ (uint64_t)fd, c->session);
-                c->last_seq = 0;
+                c->last_seq = -1;
             } else {
                 client_t *c = &clients[map[k]];
                 if (pf[k].revents & (POLLIN | POLLHUP | POLLERR)) {
@@ -1626,9 +1661,12 @@ static int probe_main(const char *probe, const char *glob) {
                 ssize_t n = read(fd, buf, sizeof buf - 1);
                 if (n <= 0) break;
                 buf[n] = 0;
-                if (strstr(buf, "\"type\":\"sample\"")) {
-                    char *nl = strchr(buf, '\n');
-                    on_record(buf, nl ? (size_t)(nl - buf) : (size_t)n);
+                char *found = strstr(buf, "\"type\":\"sample\"");
+                if (found) {
+                    char *start = found;
+                    while (start > buf && start[-1] != '\n') start--;
+                    char *nl = strchr(start, '\n');
+                    on_record(start, nl ? (size_t)(nl - start) : strlen(start));
                     break;
                 }
             }
@@ -1640,7 +1678,9 @@ static int probe_main(const char *probe, const char *glob) {
     mw_buf w;
     mw_init(&w, out, sizeof out);
     uint64_t c0 = mgu_now_ns();
-    mw(&w, "{\"probe\":\"%s\",\"tracked\":%d,", probe, ntrack);
+    mw(&w, "{\"probe\":");
+    mw_str(&w, probe);
+    mw(&w, ",\"tracked\":%d,", ntrack);
     probe_json(probe, glob ? glob : "", 10, 4, &w);
     mw(&w, ",\"cost_us\":%llu}\n", (unsigned long long)((mgu_now_ns() - c0) / 1000));
     fputs(w.overflow ? "{\"error\":\"too large\"}\n" : out, stdout);

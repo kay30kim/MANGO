@@ -3,7 +3,7 @@
 
 static unsigned checks;
 #define CHECK(c) do { ++checks; if (!(c)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); exit(1); } } while (0)
-static int near(double a, double b) { return fabs(a-b) <= fmax(1e-6, fabs(b)*1e-9); }
+static int close_to(double a, double b) { return fabs(a-b) <= fmax(1e-6, fabs(b)*1e-9); }
 
 static mgs_proc process(int pid, const char *name, int cls, int kind, double base, double rate) {
     mgs_proc p = {.pid=pid, .cls=cls, .start=55};
@@ -24,7 +24,7 @@ static mgs_observation observation(unsigned free_mib, unsigned tn, unsigned tb) 
     return o;
 }
 static void golden_cases(void) {
-    /* Exact unrounded results from the unchanged Rust optimize()/simulate(). */
+    /* Exact unrounded results from the studio's optimize()/simulate(), recorded before its C++ port (then Rust). */
     const double before[] = {7.5, 511.5, 46500, 16200};
     const double after[] = {4, 43.2, 9305.75, 16200};
     const double min_free[] = {800.0*MG_MIB, 153.6*MG_MIB, 128.0*MG_MIB, 60.0*MG_MIB};
@@ -48,8 +48,8 @@ static void golden_cases(void) {
         for (int i = 0; i < n; ++i) m[i] = mgs_fit(&p[i]);
         mgs_observation o = observation(free_mib[k], k < 2 ? 900 : 950, k < 2 ? 750 : 850);
         mgs_result r = mgs_optimize(&o, m, n, 0);
-        CHECK(near(r.before.cost, before[k]) && near(r.after.cost, after[k]));
-        CHECK(near(r.after.min_free, min_free[k]) && r.after.deficit[0] == 0);
+        CHECK(close_to(r.before.cost, before[k]) && close_to(r.after.cost, after[k]));
+        CHECK(close_to(r.after.min_free, min_free[k]) && r.after.deficit[0] == 0);
         CHECK(r.best.tier[0] == tn[k] && r.best.tier[1] == 850 && r.best.ncap == 0);
         CHECK(r.candidates == (k == 1 ? 60u : 30u));
         CHECK(mgs_improves(&r) == (k == 1 || k == 2));
@@ -60,11 +60,11 @@ static void model_and_guards(void) {
     CHECK(mgs_fit(&p).slope == 0); /* step fills are not trends */
     p = process(1,"leak",MG_BACKGROUND,1,10,20);
     mgs_model m = mgs_fit(&p);
-    CHECK(near(m.slope,20.0*MG_MIB) && m.freezable);
+    CHECK(close_to(m.slope,20.0*MG_MIB) && m.freezable);
     p = process(7,"hmi-app",MG_NORMAL,3,250,5);
     p.cap = 300*MG_MIB; p.remote = 1;
     m = mgs_fit(&p);
-    CHECK(near(m.slope,5.0*MG_MIB) && !m.freezable);
+    CHECK(close_to(m.slope,5.0*MG_MIB) && !m.freezable);
     mgs_observation o = observation(300,900,750);
     mgs_plan plan = {.tier={900,750}, .ncap=1, .caps={{7,301*MG_MIB}}};
     CHECK(mgs_valid(&o,&m,1,&plan));
@@ -115,7 +115,7 @@ static void telemetry(void) {
     static mgs_state s;
     for (int i = 1; i <= 12; ++i) CHECK(feed(&s,(uint64_t)i*1000000000ull,44,proc_json,"false",1));
     CHECK(s.samples == 6 && s.n == 1 && s.procs[0].n == 12);
-    CHECK(near(s.obs.reserve,(1024*0.15+16)*MG_MIB));
+    CHECK(close_to(s.obs.reserve,(1024*0.15+16)*MG_MIB));
     CHECK(!feed(&s,12100000000ull,44,proc_json,"false",1) && s.procs[0].n == 12);
     CHECK(feed(&s,13000000000ull,45,proc_json,"false",1) && s.samples == 1 && s.procs[0].n == 1);
     CHECK(feed(&s,18000000000ull,45,proc_json,"false",1) && s.samples == 1); /* gap */

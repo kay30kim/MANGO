@@ -1,0 +1,3 @@
+{"t_ms":24771370,"wall":"2026-12-14T00:57:16Z","ev":"solver_command","op":"set_cap","pid":18714644,"cls":"background","name_crc":2650559952,"start_ns":1797209757057603877,"expected_cap":0,"cap":49242112,"basis_t_ns":24770965308296}
+{"t_ms":24771370,"wall":"2026-12-14T00:57:16Z","ev":"command_ack","ok":false,"applied":false,"message":"cap preflight rejected: Invalid argument"}
+FAIL: C solver contains real growth through the agent and QNX RLIMIT_DATA

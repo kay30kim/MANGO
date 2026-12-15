@@ -250,7 +250,11 @@ static inline int mgr_parse_rule(mgr_set *s, const char *line, mgr_rule *r, char
     mgr_ws(&c);
     if (!c.bad && *c.p && *c.p != '\r' && *c.p != '\n') mgr_fail(&c, "unexpected text");
     if (c.bad) return 0;
-    char canon[MGR_LINE];
+    char canon[MGR_LINE + 1];
+    if (mgr_format_rule(s, r, canon, sizeof canon, 1) >= MGR_LINE) {
+        snprintf(err, errn, "canonical rule too long");
+        return 0;
+    }
     size_t len = mgr_format_rule(s, r, canon, sizeof canon, 0);
     r->hash = mg_crc32(canon, len);
     return 1;
@@ -312,7 +316,7 @@ static inline int mgr_parse_set(mgr_set *out, const char *text, int require_crc,
     size_t total = strlen(text);
     if (total > MGR_TEXT_MAX) { snprintf(err, errn, "ruleset larger than %d bytes", MGR_TEXT_MAX); return 0; }
     const char *p = text;
-    int lineno = 0, crc_seen = 0;
+    int lineno = 0, crc_seen = 0, version_seen = 0;
     while (*p) {
         const char *start = p;
         const char *nl = strchr(p, '\n');
@@ -329,6 +333,9 @@ static inline int mgr_parse_set(mgr_set *out, const char *text, int require_crc,
         if (crc_seen && *q) { snprintf(err, errn, "line %d: text after the crc32 line", lineno); return 0; }
         if (!*q || *q == '#') continue;
         if (!strncmp(q, "crc32 ", 6)) {
+            if (strlen(q + 6) != 8 || strspn(q + 6, "0123456789abcdefABCDEF") != 8) {
+                snprintf(err, errn, "line %d: bad crc32", lineno); return 0;
+            }
             unsigned long want = strtoul(q + 6, NULL, 16);
             uint32_t got = mg_crc32(text, (size_t)(start - text));
             if ((uint32_t)want != got) { snprintf(err, errn, "crc32 mismatch: file says %08lx, content is %08x", want, got); return 0; }
@@ -336,6 +343,10 @@ static inline int mgr_parse_set(mgr_set *out, const char *text, int require_crc,
             continue;
         }
         if (!strncmp(q, "set ", 4)) {
+            if (version_seen || s.nrules || q[4] < '0' || q[4] > '9') {
+                snprintf(err, errn, "line %d: expected one initial set version", lineno); return 0;
+            }
+            version_seen = 1;
             char *end;
             unsigned long v = strtoul(q + 4, &end, 10);
             if (*end || v > 1000000000ul) { snprintf(err, errn, "line %d: bad set version", lineno); return 0; }
@@ -350,6 +361,7 @@ static inline int mgr_parse_set(mgr_set *out, const char *text, int require_crc,
             if (!strcmp(s.r[i].id, r.id)) { snprintf(err, errn, "line %d: duplicate rule id %s", lineno, r.id); return 0; }
         s.r[s.nrules++] = r;
     }
+    if (!version_seen) { snprintf(err, errn, "missing set version"); return 0; }
     if (require_crc && !crc_seen) { snprintf(err, errn, "missing crc32 line"); return 0; }
     *out = s;
     return 1;
@@ -452,6 +464,22 @@ static inline int mgr_note_credit(mgr_rule *r, uint64_t credited, char *why, siz
     return 0;
 }
 
+/* Hashes are a quick filter. Only the same canonical rule inherits evidence or authority. */
+static inline int mgr_same_rule(const mgr_set *a, const mgr_rule *r, const mgr_set *b, const mgr_rule *o) {
+    if (r->hash != o->hash || r->version != o->version || strcmp(r->id, o->id)) return 0;
+    char left[MGR_LINE], right[MGR_LINE];
+    mgr_format_rule(a, r, left, sizeof left, 0);
+    mgr_format_rule(b, o, right, sizeof right, 0);
+    return !strcmp(left, right);
+}
+
+static inline int mgr_same_set(const mgr_set *a, const mgr_set *b) {
+    if (a->version != b->version || a->nrules != b->nrules) return 0;
+    for (int i = 0; i < a->nrules; ++i)
+        if (a->r[i].mode != b->r[i].mode || !mgr_same_rule(a, &a->r[i], b, &b->r[i])) return 0;
+    return 1;
+}
+
 /* A new set replaces the old one atomically; rules with the same id, version and text keep their
  * counters (and so their shadow history). */
 static inline void mgr_adopt_counters(mgr_set *next, const mgr_set *old) {
@@ -459,7 +487,7 @@ static inline void mgr_adopt_counters(mgr_set *next, const mgr_set *old) {
         for (int j = 0; j < old->nrules; ++j) {
             const mgr_rule *o = &old->r[j];
             mgr_rule *r = &next->r[i];
-            if (strcmp(o->id, r->id) || o->version != r->version || o->hash != r->hash) continue;
+            if (!mgr_same_rule(next, r, old, o)) continue;
             r->last_fire_ns = o->last_fire_ns;
             r->evals = o->evals; r->fires = o->fires; r->shadow_fires = o->shadow_fires;
             r->demotions = o->demotions; r->zero_credit = o->zero_credit;
@@ -477,7 +505,7 @@ static inline int mgr_activation_ok(const mgr_set *next, const mgr_set *old, cha
         int ok = 0;
         for (int j = 0; j < old->nrules && !ok; ++j) {
             const mgr_rule *o = &old->r[j];
-            if (strcmp(o->id, r->id) || o->version != r->version || o->hash != r->hash) continue;
+            if (!mgr_same_rule(next, r, old, o)) continue;
             ok = o->mode == MGR_ACTIVE || (o->mode == MGR_SHADOW && o->shadow_fires >= 1 && !o->demotions);
         }
         if (!ok) {

@@ -1,0 +1,356 @@
+{
+  "assistant": {
+    "checksum": 12622057370141599488,
+    "cold": 0,
+    "failed": 0,
+    "loaded_seconds": 478.6,
+    "loads": 0,
+    "questions": 12,
+    "reclaimed_mib": 0.0,
+    "ttft_max_ms": 190,
+    "ttft_ms": [
+      171,
+      143,
+      187,
+      140,
+      190,
+      143,
+      172,
+      174,
+      181,
+      140,
+      170,
+      148
+    ],
+    "ttft_p50_ms": 171
+  },
+  "carveout_mib": 3026,
+  "cluster": {
+    "alloc_fail": 0.0,
+    "frames": 28675.0,
+    "late": 2.0,
+    "missed": 2.0
+  },
+  "cycles": 6.0,
+  "fleet_sync": {
+    "attempts": 6,
+    "crc32": [
+      180604530,
+      2524650961,
+      1353844885,
+      351908511,
+      3501944498,
+      1677334649
+    ],
+    "legs": 6,
+    "mem_errors": 0,
+    "total_ms": [
+      23941,
+      24957,
+      24264,
+      24839,
+      24003,
+      24150
+    ],
+    "uploaded": 6
+  },
+  "floor_pct": 0,
+  "memgov": {
+    "background_freezes": 10,
+    "cpu_percent_of_one_core": 0.08862077850741976,
+    "cpu_s": 0.425192425,
+    "event_kinds": {
+      "process_create": 71,
+      "process_death": 77,
+      "process_exec": 28,
+      "report": 960,
+      "unsubscribe": 2
+    },
+    "freeze_detail": [
+      {
+        "cap_bytes": 35192832,
+        "event": "frozen",
+        "name": "ota-agent",
+        "t_s": 122.681056046
+      },
+      {
+        "cap_bytes": 745353216,
+        "event": "frozen",
+        "name": "fleet-sync",
+        "t_s": 122.681075422
+      },
+      {
+        "event": "released",
+        "frozen_ms": 22132,
+        "name": "ota-agent",
+        "t_s": 144.81313532
+      },
+      {
+        "event": "released",
+        "frozen_ms": 22132,
+        "name": "fleet-sync",
+        "t_s": 144.813151931
+      },
+      {
+        "cap_bytes": 35192832,
+        "event": "frozen",
+        "name": "ota-agent",
+        "t_s": 202.634937308
+      },
+      {
+        "cap_bytes": 745353216,
+        "event": "frozen",
+        "name": "fleet-sync",
+        "t_s": 202.634951144
+      },
+      {
+        "event": "released",
+        "frozen_ms": 21486,
+        "name": "ota-agent",
+        "t_s": 224.121082181
+      },
+      {
+        "event": "released",
+        "frozen_ms": 21486,
+        "name": "fleet-sync",
+        "t_s": 224.121122828
+      },
+      {
+        "cap_bytes": 35192832,
+        "event": "frozen",
+        "name": "ota-agent",
+        "t_s": 282.667047943
+      },
+      {
+        "cap_bytes": 745353216,
+        "event": "frozen",
+        "name": "fleet-sync",
+        "t_s": 282.667063042
+      },
+      {
+        "event": "released",
+        "frozen_ms": 22039,
+        "name": "ota-agent",
+        "t_s": 304.70608117
+      },
+      {
+        "event": "released",
+        "frozen_ms": 22039,
+        "name": "fleet-sync",
+        "t_s": 304.706097661
+      },
+      {
+        "cap_bytes": 35192832,
+        "event": "frozen",
+        "name": "ota-agent",
+        "t_s": 362.673334564
+      },
+      {
+        "cap_bytes": 745353216,
+        "event": "frozen",
+        "name": "fleet-sync",
+        "t_s": 362.673349953
+      },
+      {
+        "event": "released",
+        "frozen_ms": 21203,
+        "name": "fleet-sync",
+        "t_s": 383.876686291
+      },
+      {
+        "event": "released",
+        "frozen_ms": 40038,
+        "name": "ota-agent",
+        "t_s": 402.712084519
+      },
+      {
+        "cap_bytes": 35192832,
+        "event": "frozen",
+        "name": "ota-agent",
+        "t_s": 442.680366891
+      },
+      {
+        "cap_bytes": 745353216,
+        "event": "frozen",
+        "name": "fleet-sync",
+        "t_s": 442.680390395
+      },
+      {
+        "event": "released",
+        "frozen_ms": 21351,
+        "name": "fleet-sync",
+        "t_s": 464.031859456
+      }
+    ],
+    "freeze_targets": {
+      "fleet-sync": 5,
+      "ota-agent": 5
+    },
+    "grant_credited_mib": 0.0,
+    "grant_wait_ms_max": 0,
+    "grants": 0,
+    "grants_denied": 0,
+    "grants_detail": [],
+    "private_peak_mib": 3.46875,
+    "proactive_asked_mib": -0.0,
+    "proactive_credited_mib": -0.0,
+    "proactive_detail": [],
+    "reclaim_asked_mib": {},
+    "rule_events": [],
+    "rules_fired": 0,
+    "rules_would_fire": 0
+  },
+  "memory": {
+    "assistant_idle_resident_mib_s": 493477.9350913043,
+    "below_critical_s": 0.0,
+    "below_low_s": 109.00045735899998,
+    "carveout_mean_mib": 3008.773437499997,
+    "critical_episodes": 0,
+    "domain_mean_mib": 4113.910156249998,
+    "free_mean_mib": 877.1087076120829,
+    "free_min_mib": 322.83203125,
+    "per_service": {
+      "assistant": {
+        "mean_mib": 1054.958955432087,
+        "peak_mib": 1056.54296875
+      },
+      "cluster": {
+        "mean_mib": 12.539062499999995,
+        "peak_mib": 12.5390625
+      },
+      "fleet-sync": {
+        "mean_mib": 193.4539030648354,
+        "peak_mib": 709.82421875
+      },
+      "nav-maps": {
+        "mean_mib": 1188.4099489332643,
+        "peak_mib": 1219.64453125
+      },
+      "ota-agent": {
+        "mean_mib": 32.42493353558936,
+        "peak_mib": 32.5625
+      },
+      "surround-view": {
+        "mean_mib": 272.39062500000017,
+        "peak_mib": 272.390625
+      }
+    },
+    "pressure_critical_s": 0.0,
+    "pressure_detail": [
+      {
+        "cycle": 1.0,
+        "duration_ms": 22132.083432000003,
+        "free_min_bytes": 342716416,
+        "offset_s": 42.681034004,
+        "start_s": 122.681034004
+      },
+      {
+        "cycle": 2.0,
+        "duration_ms": 21486.125636999986,
+        "free_min_bytes": 342720512,
+        "offset_s": 42.634920166,
+        "start_s": 202.634920166
+      },
+      {
+        "cycle": 3.0,
+        "duration_ms": 22039.03346699997,
+        "free_min_bytes": 342712320,
+        "offset_s": 42.667030090000026,
+        "start_s": 282.66703009
+      },
+      {
+        "cycle": 4.0,
+        "duration_ms": 21203.357186999994,
+        "free_min_bytes": 342720512,
+        "offset_s": 42.6733165,
+        "start_s": 362.6733165
+      },
+      {
+        "cycle": 5.0,
+        "duration_ms": 21351.50084099996,
+        "free_min_bytes": 342708224,
+        "offset_s": 42.680342395000025,
+        "start_s": 442.680342395
+      }
+    ],
+    "pressure_episodes": 5,
+    "pressure_low_or_worse_s": 108.21210056399991,
+    "samples": 960,
+    "samples_below_low_episodes": 5,
+    "seconds": 479.788636662,
+    "surround_view_idle_resident_mib_s": 106174.75093980493,
+    "used_mean_mib": 6245.574886137914,
+    "used_peak_mib": 6799.8515625,
+    "workloads_gib_s": 1290.4521811805155,
+    "workloads_mean_mib": 2754.1774284657763,
+    "workloads_peak_mib": 3303.50390625
+  },
+  "nav_maps": {
+    "accesses": 64328,
+    "alloc_fails": 0,
+    "decode_ms": 95762,
+    "hit_percent": 66.28,
+    "late_frames": 0,
+    "mean_cache_mib": 1185.974946975708,
+    "misses": 21692,
+    "peak_cache_mib": 1216.0,
+    "released_on_request_mib": 0.0,
+    "replan_max_ms": 3933,
+    "replan_p50_ms": 2785,
+    "replan_p95_ms": 3590,
+    "replans": 48,
+    "route_hit_percent": 29.86,
+    "trimmed_mib": 0.0,
+    "trims": 0
+  },
+  "ota_agent": {
+    "peak_staged_mib": 32.0,
+    "segment_crc32": [
+      2785561161,
+      1495912066,
+      1648293639,
+      3751752344,
+      1747893465,
+      2247909663,
+      978467975,
+      4038227667,
+      1409844589,
+      970052072,
+      4230646037,
+      757551535
+    ],
+    "segments": 12,
+    "staging_mib": 32,
+    "stall_ms": 0,
+    "written_bytes": 3388997632
+  },
+  "policy": "static",
+  "run": "sdv-20261212-153100-static-r2",
+  "static_nav_mib": 1216,
+  "surround_view": {
+    "admit_wait_ms": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "alloc_fails": 0,
+    "checksum": 1715061751238088962,
+    "fmvss_ok": 6,
+    "frames": 2700,
+    "late": 0,
+    "manoeuvres": 6,
+    "ttff_max_ms": 28,
+    "ttff_ms": [
+      19,
+      14,
+      12,
+      28,
+      23,
+      20
+    ]
+  },
+  "total_bytes": 7468675072
+}

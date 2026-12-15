@@ -5,7 +5,7 @@
 #   rules   memgov alone with the learned ruleset of an earlier run (-Kb): autonomous, offline
 #   A       memgov + memgov-agent + memgov-supervisor, all on the target, no network, no AI
 #   C       memgov + memgov-agent on the target, memgov-supervisor on this PC over SSH, no AI
-#   B       like C with ai.provider=openai (needs OPENAI_API_KEY in this PC's environment)
+#   B       like C with ai.provider=api (OpenAI by default: needs OPENAI_API_KEY in this PC's environment)
 #   D       like C, but after -CutAfter iterations the PC side is killed: the target goes on alone
 #   E, F    link failures without a workload, -Repeat times: E kills the target-side link process,
 #           F stops it (SIGSTOP, a stalled link); measures how fast memgov falls back
@@ -130,7 +130,7 @@ function Stop-HostSupervisor($p, [switch]$Kill) {
 
 if ($Mode -eq 'A') {
     $extra = $SupervisorArgs
-    Invoke-Target 'root' "cd $Dir; (nohup ./memgov-supervisor name=sup-target kb_dir=$kbDir/sup 'link=$Dir/memgov-agent --link' log=$tDir/supervisor.ndjson run_s=$runS stop_file=$tDir/stop 'plan.donors=m*-t*' $extra > $tDir/summary.json 2> $tDir/supervisor.err < /dev/null &); sleep 2; tail -3 $tDir/supervisor.ndjson" | ForEach-Object { Note "  $_" }
+    Invoke-Target 'root' "cd $Dir; (nohup ./memgov-supervisor name=sup-target kb_dir=$kbDir/sup 'link=unix:$Dir/agent.sock' log=$tDir/supervisor.ndjson run_s=$runS stop_file=$tDir/stop 'plan.donors=m*-t*' $extra > $tDir/summary.json 2> $tDir/supervisor.err < /dev/null &); sleep 2; tail -3 $tDir/supervisor.ndjson" | ForEach-Object { Note "  $_" }
 } elseif ($Mode -in @('B', 'C', 'D', 'E', 'F')) {
     $extra = if ($Mode -eq 'B') { 'ai.provider=openai' } else { '' }
     $hostSup = Start-HostSupervisor $extra

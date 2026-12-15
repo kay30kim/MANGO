@@ -10,7 +10,7 @@
  * previous one, so a save torn by a crash leaves the previous record readable. A slot is
  *     MGSTATE <version> <seq> <body bytes> <crc32 of body>\n<body>
  * and each body line is one limit:
- *     <pid> <start_ns> <data|freemem> <applied> <original|inf> <name>
+ *     <pid> <start_ns> <data|freemem|as> <applied> <original|inf> <name>
  * applied:  the soft limit memgov set.
  * original: the soft limit the process had before memgov first changed it ("inf" = unlimited).
  * start_ns: when the process started (0 if unknown), so a reused PID is never touched.
@@ -28,19 +28,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MG_STATE_VERSION 3
+#define MG_STATE_VERSION 4
 #define MG_STATE_SLOT    65536
-#define MG_STATE_MAX     512                /* entries: 256 processes x 2 limits */
+#define MG_STATE_MAX     768                /* entries: 256 processes x 3 limits */
 #define MG_STATE_NAME    48
 #define MG_LIM_INF       UINT64_MAX         /* unlimited, whatever RLIM_INFINITY is on the target */
 
-enum { MG_LIM_DATA = 0, MG_LIM_FREEMEM = 1 };
-static const char *const mg_lim_names[2] __attribute__((unused)) = { "data", "freemem" };
+enum { MG_LIM_DATA = 0, MG_LIM_FREEMEM = 1, MG_LIM_AS = 2, MG_LIM_KINDS = 3 };
+static const char *const mg_lim_names[MG_LIM_KINDS] __attribute__((unused)) = { "data", "freemem", "as" };
 
 typedef struct {
     int pid;
     uint64_t start_ns;
-    int kind;                       /* MG_LIM_DATA or MG_LIM_FREEMEM */
+    int kind;                       /* MG_LIM_DATA, MG_LIM_FREEMEM or MG_LIM_AS */
     uint64_t applied;               /* soft limit memgov set */
     uint64_t orig;                  /* soft limit before memgov (MG_LIM_INF = unlimited) */
     char name[MG_STATE_NAME];
@@ -66,7 +66,7 @@ static inline size_t mg_state_format(char *buf, size_t cap, uint64_t seq, const 
         if (e[i].orig == MG_LIM_INF) snprintf(orig, sizeof orig, "inf");
         else snprintf(orig, sizeof orig, "%llu", (unsigned long long)e[i].orig);
         int r = snprintf(body + len, sizeof body - len, "%d %llu %s %llu %s %s\n", e[i].pid, (unsigned long long)e[i].start_ns,
-                         mg_lim_names[e[i].kind & 1], (unsigned long long)e[i].applied, orig, e[i].name[0] ? e[i].name : "?");
+                         mg_lim_names[e[i].kind >= 0 && e[i].kind < MG_LIM_KINDS ? e[i].kind : 0], (unsigned long long)e[i].applied, orig, e[i].name[0] ? e[i].name : "?");
         if (r < 0 || (size_t)r >= sizeof body - len) return 0;
         len += (size_t)r;
     }
@@ -113,6 +113,7 @@ static inline int mg_state_parse_slot(const char *slot, size_t len, uint64_t *se
         e->start_ns = start;
         if (strcmp(kind, "data") == 0) e->kind = MG_LIM_DATA;
         else if (strcmp(kind, "freemem") == 0) e->kind = MG_LIM_FREEMEM;
+        else if (strcmp(kind, "as") == 0) e->kind = MG_LIM_AS;
         else return -2;
         e->applied = applied;
         if (strcmp(orig, "inf") == 0) e->orig = MG_LIM_INF;

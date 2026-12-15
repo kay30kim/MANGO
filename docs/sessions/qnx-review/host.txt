@@ -1,0 +1,11 @@
+memgov_policy_test : MEMGOV_POLICY_TEST_PASS
+memgov_rules_test : MEMGOV_RULES_TEST_PASS
+memgov_agent_test : MEMGOV_AGENT_TEST_PASS
+memgov_platform_test : MEMGOV_PLATFORM_TEST_PASS
+memgov_ai_modes_test : MEMGOV_AI_MODES_TEST_PASS
+memgov_solver_test : SOLVER_PASS checks=92
+memgov_advisor_test : MEMGOV_ADVISOR_TEST_PASS checks=45
+bounded_cache_test : BOUNDED_CACHE_UNIT_PASS
+buffer_pool_test : BUFFER_POOL_UNIT_PASS
+workload_telemetry_test : TELEMETRY_UNIT_PASS
+studio_test : 72 passed, 0 failed

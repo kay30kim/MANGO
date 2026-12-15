@@ -1,0 +1,9 @@
+@@E carveout_ready 5
+@@E drive_start policy=static cycles=6 carveout_mib=3026 floor_pct=0
+@@E cycle=0 arrive
+@@E cycle=1 arrive
+@@E cycle=2 arrive
+@@E cycle=3 arrive
+@@E cycle=4 arrive
+@@E cycle=5 arrive
+@@E done

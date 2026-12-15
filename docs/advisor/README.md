@@ -1,14 +1,10 @@
-# AI advisor (OpenAI) on the fallback ladder
+# Optional External AI Advisor (OpenAI) & Verification Gate
 
-This directory covers PC-side Studio/Python experiments. For local C control and
-the optional QNX rule advisor, see the [standalone runtime](../standalone.md).
+For local C control and the optional QNX rule advisor, see the [standalone runtime](../standalone.md).
 
-The top rung of memgov's planning ladder is an OpenAI model. It never controls QNX directly. It
-receives a measured QNX observation and the MILP solver's plan, and proposes a plan. That proposal is
-validated against a strict contract, re-scored by the same simulation on fresh measurements, and
-applied only if it beats the solver and passes every guard; a degradation restores the rules. The
-solver below it, memgov's rules below that and plain QNX at the bottom are unchanged
-([architecture](../architecture.md)).
+**Historical experiments.** Studio's tactical LLM advisor was retired after the measured comparisons found no benefit over the MILP. The current optional AI runs exclusively in the QNX supervisor, diagnoses unresolved failures, remembers bounded evidence and proposes improvements and verified candidate rules. See [current architecture and validation](../ai-strategic-only.md).
+
+The historical lab below evaluated a previous guarded tactical path. Its numerical results and limitations apply to the recorded build, not to the current runtime.
 
 These experiments build that rung step by step, each on real QNX guests:
 
@@ -21,7 +17,7 @@ These experiments build that rung step by step, each on real QNX guests:
 | Multi-application advisor | One guarded policy for three applications, critical application protected, whole-policy rollback | 16/16 fault-drill checks, 12/12 real-API checks; the real proposal tied the solver | [multi-app-advisor.md](multi-app-advisor.md) |
 | Multi-application benchmark | 30 jobs: steady, burst and pressure profiles and three 10-minute soaks | 29/30 jobs and 9/10 groups valid; 480,600 requests; all 10 OpenAI proposals valid, none applied | [multi-app-benchmark.md](multi-app-benchmark.md), [stability-validation.md](stability-validation.md), [evidence](../evidence/multi-benchmark/) |
 | Cache workload | The C cache service (`src/workloads/memory_workload.c`) on memgov budgets and verified reclaim | 15/15 integration checks | [cache-memgov.md](cache-memgov.md) |
-| Memory-control reproduction | Budgets and reclaim on the map/media services, rerun with this toolchain | 6.98x less private RAM for the same OTA input; the 500 µs mean service-time target failed (1,057–1,535 µs) | [memory-control-verification.md](memory-control-verification.md) |
+| Memory-control reproduction | Budgets and reclaim on the map/media services, rerun with this toolchain | 6.98x less private RAM for the same OTA input; the 500 µs mean service-time target failed (904.2–1,392.8 µs) | [memory-control-verification.md](memory-control-verification.md) |
 
 ## Bottom line
 
@@ -33,20 +29,11 @@ been applied in a measured comparison. Still open:
 - the two RPC timeouts in the hybrid soak of the 2026-12-08 campaign;
 - the 500 µs mean service-time target of the memory-control reproduction.
 
-## Run
+## What remains runnable
 
-Python 3 on the host. `OPENAI_API_KEY` is optional: every runner has a mode without API calls, and
-Studio never calls a paid API by itself. Set the key with `scripts\advisor\set-openai-key.ps1`, which
-checks it against the API and never writes it to a project file.
+The historical Python harness and C++ tactical advisor are retired. The earlier pages preserve their original commands for reproducibility from Git history. The current Studio verifies archived raw evidence and evaluates forecasts without actuating from ML:
 
-```powershell
-scripts\manual\start-manual-studio.ps1             # Studio with an "Ask AI once" button (see ../manual-demo.md)
-scripts\advisor\run-live-advisor.ps1 -FaultDrill   # live advisor, synthetic candidates, no API
-scripts\advisor\run-multi-advisor.ps1              # three applications under one policy
-scripts\advisor\benchmark-advisor.ps1 -Apps multi        # rules vs solver vs solver + OpenAI, repeated
-python tests\test_live_advisor.py                  # one of the 13 host test files (151 tests, no VM, no API)
-```
+- memgov-studio verify-evidence docs/evidence/multi-benchmark/20261207-233235-4d05d6.zip
+- memgov-studio forecast-bench <session directories>
 
-These runners boot their own diskless QNX guests in QEMU from a separate boot template
-(`..\qnx-hello-vm`). The one-command demonstration in the [README](../../README.md#quick-start) does
-not need it.
+See [standalone runtime](../standalone.md) for the current strategic provider configuration. The latest advisor tests use mocked providers, not real LLM outputs.

@@ -16,6 +16,8 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <malloc.h>
+#include <sched.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -59,9 +61,15 @@ static inline int memgov_connect(memgov_client_t *c, const char *name) {
     if (c->chid == -1) return -1;
     c->coid = ConnectAttach(0, 0, c->chid, _NTO_SIDE_CHANNEL, _NTO_COF_CLOEXEC);
     if (c->coid == -1) { int e = errno; memgov_disconnect(c); errno = e; return -1; }
-    int fd = open(MEMGOV_PATH, O_RDWR);
+    int fd = open(MEMGOV_PATH, O_RDWR | O_CLOEXEC);
     if (fd == -1) { int e = errno; memgov_disconnect(c); errno = e; return -1; }
-    SIGEV_PULSE_INIT(&c->event, c->coid, SIGEV_PULSE_PRIO_INHERIT, MEMGOV_PULSE_CODE, 0);
+    /* Explicit pulse priority (capped at caller's priority, max 20) prevents priority inversion:
+     * background subscribers must never inherit memgov's high dispatch priority above critical tasks. */
+    struct sched_param sp;
+    short pprio = 10;
+    if (sched_getparam(0, &sp) == 0 && sp.sched_priority > 0)
+        pprio = (short)(sp.sched_priority > 20 ? 20 : sp.sched_priority);
+    SIGEV_PULSE_INIT(&c->event, c->coid, pprio, MEMGOV_PULSE_CODE, 0);
     SIGEV_MAKE_UPDATEABLE(&c->event);
     if (MsgRegisterEvent(&c->event, fd) == -1) { int e = errno; close(fd); memgov_disconnect(c); errno = e; return -1; }
     c->fd = fd;
@@ -99,12 +107,22 @@ static inline int memgov_wait(memgov_client_t *c, unsigned timeout_ms) {
  * needed. Returns 0, or -1 if memgov is not running. A budget-aware process sizes its working set
  * from cap_bytes (or budget_bytes) minus private_bytes. */
 static inline int memgov_my_policy(memgov_policy_t *out) {
-    int fd = open(MEMGOV_PATH, O_RDONLY);
+    int fd = open(MEMGOV_PATH, O_RDONLY | O_CLOEXEC);
     if (fd == -1) return -1;
     int err = devctl(fd, DCMD_MEMGOV_POLICY, out, sizeof *out, NULL);
     close(fd);
     if (err != EOK) { errno = err; return -1; }
     return 0;
+}
+
+/* The caller's own malloc arena (mallinfo()): bytes the heap holds and how many of them are free inside
+ * it. On QNX 8.0 one live block can pin a whole arena (16,383 of 16,384 1 KiB blocks freed kept the
+ * memory, measured on bare metal): no limit fixes that. Sent as the REPORT items "heap_free" and
+ * "heap_arena", memgov-agent's investigator tells heap fragmentation from a leak. */
+static inline void memgov_heap_usage(int64_t *free_bytes, int64_t *arena_bytes) {
+    struct mallinfo mi = mallinfo();
+    *free_bytes = (int64_t)mi.fordblks;
+    *arena_bytes = (int64_t)mi.arena;
 }
 
 static inline int memgov_report(memgov_client_t *c, uint64_t released, int count, const char *const *keys, const int64_t *values) {
@@ -124,11 +142,12 @@ static inline int memgov_report(memgov_client_t *c, uint64_t released, int count
 }
 
 /* Admission: ask for `bytes` more than held now, at least min_bytes useful (DCMD_MEMGOV_REQUEST).
- * Blocks until memgov answers (at most about timeout_ms). Returns 0 with *out filled when granted
+ * Blocks until memgov answers. timeout_ms is the server's reclaim window.
+ * IPC, server stalls and tick granularity can extend this call. Returns 0 with *out filled when granted
  * (out->granted_bytes may be less than asked), or -1 with errno (EAGAIN: not enough RAM could be
  * made free in time; ENOENT: memgov is not running). bytes = 0 gives back a grant. */
 static inline int memgov_request(uint64_t bytes, uint64_t min_bytes, unsigned timeout_ms, unsigned hold_ms, memgov_grant_t *out) {
-    int fd = open(MEMGOV_PATH, O_RDWR);
+    int fd = open(MEMGOV_PATH, O_RDWR | O_CLOEXEC);
     if (fd == -1) return -1;
     memgov_request_msg_t m;
     memset(&m, 0, sizeof m);

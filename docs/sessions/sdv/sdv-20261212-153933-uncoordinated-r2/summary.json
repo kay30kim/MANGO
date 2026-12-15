@@ -1,0 +1,283 @@
+{
+  "assistant": {
+    "checksum": 12622057370141599488,
+    "cold": 1,
+    "failed": 0,
+    "loaded_seconds": 459.9,
+    "loads": 1,
+    "questions": 12,
+    "reclaimed_mib": 0.0,
+    "ttft_max_ms": 1565,
+    "ttft_ms": [
+      1565,
+      178,
+      193,
+      171,
+      156,
+      142,
+      148,
+      159,
+      170,
+      198,
+      149,
+      144
+    ],
+    "ttft_p50_ms": 170
+  },
+  "carveout_mib": 3026,
+  "cluster": {
+    "alloc_fail": 0.0,
+    "frames": 27697.0,
+    "late": 9.0,
+    "missed": 9.0
+  },
+  "cycles": 6.0,
+  "fleet_sync": {
+    "attempts": 59,
+    "crc32": [
+      180604530,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "legs": 6,
+    "mem_errors": 58,
+    "total_ms": [
+      23928,
+      31263,
+      30114,
+      32779,
+      31859,
+      32035
+    ],
+    "uploaded": 1
+  },
+  "floor_pct": 0,
+  "memgov": {
+    "background_freezes": 9,
+    "cpu_percent_of_one_core": 0.09496666671877457,
+    "cpu_s": 0.455477384,
+    "event_kinds": {
+      "process_create": 71,
+      "process_death": 77,
+      "process_exec": 27,
+      "report": 960,
+      "unsubscribe": 2
+    },
+    "freeze_detail": [
+      {
+        "cap_bytes": 745353216,
+        "event": "frozen",
+        "name": "fleet-sync",
+        "t_s": 50.961905585
+      },
+      {
+        "event": "released",
+        "frozen_ms": 7059,
+        "name": "fleet-sync",
+        "t_s": 58.021721743
+      },
+      {
+        "cap_bytes": 4784128,
+        "event": "frozen",
+        "name": "ota-agent",
+        "t_s": 115.88293422
+      },
+      {
+        "cap_bytes": 4194304,
+        "event": "frozen",
+        "name": "fleet-sync",
+        "t_s": 120.383354945
+      },
+      {
+        "cap_bytes": 2135576576,
+        "event": "frozen",
+        "name": "nav-maps",
+        "t_s": 123.048291272
+      },
+      {
+        "cap_bytes": 1108914176,
+        "event": "frozen",
+        "name": "assistant",
+        "t_s": 123.048305849
+      },
+      {
+        "cap_bytes": 4194304,
+        "event": "frozen",
+        "name": "fleet-sync",
+        "t_s": 200.383155422
+      },
+      {
+        "cap_bytes": 4194304,
+        "event": "frozen",
+        "name": "fleet-sync",
+        "t_s": 280.382980015
+      },
+      {
+        "cap_bytes": 4194304,
+        "event": "frozen",
+        "name": "fleet-sync",
+        "t_s": 360.383307997
+      },
+      {
+        "cap_bytes": 4194304,
+        "event": "frozen",
+        "name": "fleet-sync",
+        "t_s": 440.88329413
+      }
+    ],
+    "freeze_targets": {
+      "assistant": 1,
+      "fleet-sync": 6,
+      "nav-maps": 1,
+      "ota-agent": 1
+    },
+    "grant_credited_mib": 0.0,
+    "grant_wait_ms_max": 0,
+    "grants": 0,
+    "grants_denied": 0,
+    "grants_detail": [],
+    "private_peak_mib": 3.46875,
+    "proactive_asked_mib": -0.0,
+    "proactive_credited_mib": -0.0,
+    "proactive_detail": [],
+    "reclaim_asked_mib": {},
+    "rule_events": [],
+    "rules_fired": 0,
+    "rules_would_fire": 0
+  },
+  "memory": {
+    "assistant_idle_resident_mib_s": 477693.51781729073,
+    "below_critical_s": 116.502739804,
+    "below_low_s": 335.11689975600007,
+    "carveout_mean_mib": 3008.773437500003,
+    "critical_episodes": 11,
+    "domain_mean_mib": 4113.910156249998,
+    "free_mean_mib": 478.0714516303787,
+    "free_min_mib": 0.6640625,
+    "per_service": {
+      "assistant": {
+        "mean_mib": 1011.2235666836038,
+        "peak_mib": 1056.54296875
+      },
+      "cluster": {
+        "mean_mib": 12.539062499999998,
+        "peak_mib": 12.5390625
+      },
+      "fleet-sync": {
+        "mean_mib": 33.87817824378539,
+        "peak_mib": 709.82421875
+      },
+      "nav-maps": {
+        "mean_mib": 1868.4255600026358,
+        "peak_mib": 2051.64453125
+      },
+      "ota-agent": {
+        "mean_mib": 143.70132163743665,
+        "peak_mib": 256.5625
+      },
+      "surround-view": {
+        "mean_mib": 77.54141054169044,
+        "peak_mib": 272.390625
+      }
+    },
+    "pressure_critical_s": 142.583036738,
+    "pressure_detail": [
+      {
+        "cycle": 0.0,
+        "duration_ms": 7059.823180999999,
+        "free_min_bytes": 447197184,
+        "offset_s": 50.961885036,
+        "start_s": 50.961885036
+      },
+      {
+        "cycle": 1.0,
+        "duration_ms": 383840.389411,
+        "free_min_bytes": 140480512,
+        "offset_s": 16.159610588999996,
+        "start_s": 96.159610589
+      }
+    ],
+    "pressure_episodes": 2,
+    "pressure_low_or_worse_s": 390.900212592,
+    "samples": 960,
+    "samples_below_low_episodes": 16,
+    "seconds": 479.618164707,
+    "surround_view_idle_resident_mib_s": 12674.718879688875,
+    "used_mean_mib": 6644.612142119624,
+    "used_peak_mib": 7122.01953125,
+    "workloads_gib_s": 1474.127552851742,
+    "workloads_mean_mib": 3147.3090996091555,
+    "workloads_peak_mib": 3620.73046875
+  },
+  "nav_maps": {
+    "accesses": 64042,
+    "alloc_fails": 0,
+    "decode_ms": 7935,
+    "hit_percent": 97.15,
+    "late_frames": 0,
+    "mean_cache_mib": 1865.8538618087769,
+    "misses": 1824,
+    "peak_cache_mib": 2048.0,
+    "released_on_request_mib": 0.0,
+    "replan_max_ms": 2229,
+    "replan_p50_ms": 19,
+    "replan_p95_ms": 1324,
+    "replans": 48,
+    "route_hit_percent": 94.25,
+    "trimmed_mib": 0.0,
+    "trims": 0
+  },
+  "ota_agent": {
+    "peak_staged_mib": 256.0,
+    "segment_crc32": [
+      2785561161,
+      1495912066,
+      1648293639,
+      3751752344,
+      1747893465,
+      2247909663,
+      978467975,
+      4038227667,
+      1409844589,
+      970052072,
+      4230646037,
+      757551535
+    ],
+    "segments": 12,
+    "staging_mib": 256,
+    "stall_ms": 4442,
+    "written_bytes": 3221225472
+  },
+  "policy": "uncoordinated",
+  "run": "sdv-20261212-153933-uncoordinated-r2",
+  "static_nav_mib": null,
+  "surround_view": {
+    "admit_wait_ms": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "alloc_fails": 0,
+    "checksum": 15456461800185420450,
+    "fmvss_ok": 6,
+    "frames": 2685,
+    "late": 0,
+    "manoeuvres": 6,
+    "ttff_max_ms": 121,
+    "ttff_ms": [
+      121,
+      112,
+      105,
+      88,
+      97,
+      113
+    ]
+  },
+  "total_bytes": 7468675072
+}

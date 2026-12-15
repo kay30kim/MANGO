@@ -1,0 +1,15 @@
+[14:46:06] run sdv-20261212-144605-memgov on qnx-amd.local (policy memgov, knowledge base kb-sdv-20261212-144605-memgov)
+[14:46:11] RAM 7122 MiB, free 6698 MiB before the run; carve-out 3026 MiB
+[14:46:15]   {"type":"hello","version":5,"t_ns":241777263756599,"total":7468675072,"free":7018921984,"level":"ok","seq":45,"tracked":28,"subscribers":0,"tiers":{"normal":980,"background":970},"dry_run":false,"interval_ms":500,"memgov_pid":104742935,"lease":{"active":false,"holder":"","mode":"","ms_left":0},"fallbacks":0,"platform":{"probe":"memgov-identify 1","detected":"bare-metal","reasons":["CPUID reports no hypervisor and the PCI server lists a physical host bridge with no virtual device: two independent sources agree"],"indicators":[{"source":"cpuid","kind":"no-virtualization","text":"no hypervisor-present bit (absence of evidence, not proof)"},{"source":"pci","kind":"physical","text":"host bridge at 00:00.0 from AMD (1022), not a chipset QEMU emulates; 26 devices, none virtual"}],"evidence":{"cpuid":{"available":true,"vendor":"AuthenticAMD","brand":"AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx","family":23,"model":24,"stepping":1,"hypervisor_bit":false,"hypervisor_leaf_read":false,"hypervisor_signature":""},"pci":{"available":true,"error":"","devices":26,"host_bridge_vendor":"1022","queries":[{"id":"1b36:*","count":0,"first":""},{"id":"1234:1111","count":0,"first":""},{"id":"1af4:*","count":0,"first":""},{"id":"8086:29c0","count":0,"first":""},{"id":"8086:1237","count":0,"first":""},{"id":"80ee:*","count":0,"first":""},{"id":"15ad:*","count":0,"first":""},{"id":"1414:*","count":0,"first":""},{"id":"5853:*","count":0,"first":""},{"id":"1ab8:*","count":0,"first":""}]},"syspage":{"cpu":"AMD G86 F23M24S1","cpus":8},"context":{"hostname":"qnx-amd","ram_bytes":7468675072,"note":"context only: never used to classify"}}}}
+[14:46:15]   ruleset: none
+[14:46:15] drive: 6 cycles of 80 s, workloads in mode memgov, nav floor 8 %
+[14:54:21]   @@E carveout_ready 5
+[14:54:21]   @@E drive_start policy=memgov cycles=6 carveout_mib=3026 floor_pct=8
+[14:54:21]   @@E cycle=0 arrive
+[14:54:21]   @@E cycle=1 arrive
+[14:54:21]   @@E cycle=2 arrive
+[14:54:21]   @@E cycle=3 arrive
+[14:54:21]   @@E cycle=4 arrive
+[14:54:21]   @@E cycle=5 arrive
+[14:54:21]   @@E done
+[14:54:38] results in measurements\sdv\sdv-20261212-144605-memgov

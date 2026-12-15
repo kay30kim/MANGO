@@ -1,0 +1,2 @@
+memgov: dry-run on /dev/memgov, 500 ms sampling, 7468675072 bytes RAM, 28 processes
+memgov: stopped

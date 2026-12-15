@@ -42,6 +42,11 @@ The commands below are the original build record. The current smoke test is
     python scripts/validate_image.py
     python scripts/virtual_test.py
 
+On 2026-12-12 the four Python steps became `scripts/configure.ps1`, `scripts/audit_elf.ps1`,
+`scripts/validate_image.ps1` and `scripts/virtual_test.ps1`, run by `build-image.ps1 -Build -Validate
+-Virtual`. On the recorded BSP archive and image, configure, audit and validate produce the same files and
+reports as the Python steps, byte for byte, and the QEMU check passes (11 of 11).
+
 The installed BSP top-level install target builds and installs sources, including startup-x86. The generic UEFI target packages the chosen configuration. The vendor disk_image target also references BIOS, SMMU and Intel-board images. The project uses the vendor QNX image tools directly for a UEFI-only medium. It uses an MBR ESP of type 0xEF and a Power-Safe partition of type 0xB3. Compiled board startup calls init_raminfo_uefi, init_smp and init_intrinfo. ACPI discovery and interrupt routing on the Ryzen firmware still need target evidence.
 
 All four active PCI_HW_MODULE assignments use /lib/dll/pci/pci_hw-AMD_x86.so, including shell exports and PCI server configuration. The image includes its versioned implementation. No startup source changes were necessary. Generic USB, serial, network and DHCP drivers come from the BSP. The stock internal block-driver startup and automatic board customization were removed. qconn is available on demand. SSH uses a persistent unique host key, the operator public key and the unprivileged qnxuser account.

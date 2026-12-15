@@ -15,6 +15,8 @@
 #   scripts\target.ps1 start  [-Name n] [-MemoryMiB 2048] [-Cpus 2] [-Port 0] [-IdentityFile key] [-ImageRepo dir]
 #   scripts\target.ps1 stop   -Name n [-RemoveDisk]
 #   scripts\target.ps1 status
+#   scripts\target.ps1 connect|shell|studio -Name n             (a guest started here)
+#   scripts\target.ps1 connect|shell|studio -HostAddress host   (any QNX target reached over SSH)
 # "start" prints the commands to reach the guest, for example:
 #   $env:MEMGOV_SSH_CONFIG = '<dir>\ssh_config'; scripts\test-memgov.ps1 -HostAddress memgov-<name> -NoBuild
 # Dot-sourced, it provides Start-QemuTarget, Wait-QemuTarget, Restart-QemuTarget, Stop-QemuTarget,
@@ -28,10 +30,9 @@ param(
     [string]$IdentityFile = '',
     [string]$ImageRepo = '',
     [switch]$RemoveDisk,
-    [ValidateSet('image','manual','ssh')][string]$Backend = 'image',
+    [ValidateSet('image','ssh')][string]$Backend = 'image',
     [string]$HostAddress, [string]$SshConfig, [string]$User = 'root',
-    [string]$SessionFile, [string]$PythonExe,
-    [switch]$Headless, [switch]$NoBuild, [switch]$NoApi, [switch]$NoBrowser, [switch]$Observe
+    [switch]$NoBrowser, [switch]$Observe
 )
 
 $script:QemuRoot = Split-Path $PSScriptRoot -Parent
@@ -227,28 +228,6 @@ function Use-QemuTarget($t) {
 if ($MyInvocation.InvocationName -ne '.') {
     $ErrorActionPreference = 'Stop'
     if ($HostAddress) { $Backend = 'ssh' }
-    if ($Backend -eq 'manual') {
-        $options = @{}
-        if ($SessionFile) { $options.SessionFile = $SessionFile }
-        if ($PythonExe) { $options.PythonExe = $PythonExe }
-        switch ($Action) {
-            { $_ -in 'start','stop' } {
-                $options.NoBuild = $NoBuild; $options.Headless = $Headless; $options.Stop = ($Action -eq 'stop')
-                $options.RamMiB = $MemoryMiB
-                if ($Port) { $options.Port = $Port }
-                if ($IdentityFile) { $options.Identity = $IdentityFile }
-                & (Join-Path $PSScriptRoot 'manual/start-manual-qnx.ps1') @options
-            }
-            { $_ -in 'shell','studio' } {
-                $options.Shell = ($Action -eq 'shell'); $options.NoBuild = $NoBuild
-                $options.Observe = $Observe; $options.NoBrowser = $NoBrowser; $options.NoApi = $NoApi
-                & (Join-Path $PSScriptRoot 'manual/start-manual-studio.ps1') @options
-            }
-            default { throw 'Manual sessions support start, stop, shell and studio.' }
-        }
-        if ($LASTEXITCODE -ne 0) { throw "Manual target command failed with exit code $LASTEXITCODE." }
-        return
-    }
     if ($Backend -eq 'ssh' -or $Action -in 'connect','shell','studio') {
         if ($Action -notin 'connect','shell','studio','status') { throw 'An existing QNX target supports connect, status, shell and studio; boot it separately.' }
         if ($Backend -eq 'image') {
@@ -263,8 +242,8 @@ if ($MyInvocation.InvocationName -ne '.') {
         if ($Port) { $connection += @('-p', "$Port") }
         if ($IdentityFile) { $connection += @('-i', (Resolve-Path -LiteralPath $IdentityFile).Path) }
         if ($Action -eq 'studio') {
-            $studio = Join-Path $script:QemuRoot 'host/memgov-studio/target/release/memgov-studio.exe'
-            if (!(Test-Path -LiteralPath $studio)) { throw 'Build Studio first; see the Studio build instructions in README.md.' }
+            $studio = Join-Path $script:QemuRoot '.build\studio\memgov-studio.exe'
+            if (!(Test-Path -LiteralPath $studio)) { throw 'Build the studio first: scripts\build-host.ps1' }
             $studioOptions = @('live','--host',$address,'--user',$User)
             if ($Port) { $studioOptions += @('--port', "$Port") }
             if ($IdentityFile) { $studioOptions += @('--identity', (Resolve-Path -LiteralPath $IdentityFile).Path) }
@@ -311,6 +290,6 @@ if ($MyInvocation.InvocationName -ne '.') {
                 }
             }
         }
-        default { Write-Host 'usage: scripts\target.ps1 start|stop|status|connect|shell|studio [-Backend image|manual|ssh] [-HostAddress host] [-Name n] [-MemoryMiB 2048] [-Cpus 2] [-Port 0] [-IdentityFile key] [-ImageRepo dir] [-RemoveDisk]' }
+        default { Write-Host 'usage: scripts\target.ps1 start|stop|status|connect|shell|studio [-HostAddress host] [-Name n] [-MemoryMiB 2048] [-Cpus 2] [-Port 0] [-IdentityFile key] [-ImageRepo dir] [-RemoveDisk]' }
     }
 }

@@ -9,7 +9,8 @@
  * Then it kills memgov if needed, puts back the original limit of every process listed in memgov's
  * journal (only where memgov's value is still in force on the same process: same PID, program and
  * start time; memgov_proc.h), so no process stays frozen by a dead policy, and restarts memgov with a
- * note saying what happened. After too many restarts in a short window it stays in plain mode without memgov.
+ * note saying what happened. After too many restarts in a short window it stays in plain mode without
+ * memgov, keeping memgov's RLIMIT_FREEMEM tiers: procnto goes on protecting critical processes.
  *
  * A clean exit of memgov (status 0, e.g. `slay memgov`) ends the guard too. SIGTERM to the guard is
  * passed on to memgov, which then restores its limits itself.
@@ -33,6 +34,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/dispatch.h>
 #include <sys/neutrino.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -49,13 +51,14 @@ static volatile sig_atomic_t stop_requested;
 static pid_t child = -1;
 static unsigned restarts;
 static char last_reason[160] = "";
-static int last_cleared;
+static int last_cleared, last_kept;
 static double last_recovery_ms;
 
 /* probe thread state */
 static _Atomic uint64_t probe_started_ns, probe_done_ns, probe_seq, probe_seq_changed_ns;
 static _Atomic int probe_result;          /* 0 ok, else errno of the last probe */
 static _Atomic int probe_enabled;
+static _Atomic uint32_t probe_epoch;      /* bumped across restarts so stale probe results are discarded */
 
 static uint64_t now_ns(void) {
     struct timespec ts;
@@ -72,8 +75,8 @@ static void write_status(const char *state) {
     char line[512];
     int n = snprintf(line, sizeof line,
                      "{\"type\":\"guard\",\"t_ns\":%llu,\"guard_pid\":%d,\"memgov_pid\":%d,\"state\":\"%s\",\"restarts\":%u,"
-                     "\"last_reason\":\"%s\",\"last_cleared\":%d,\"last_recovery_ms\":%.1f}\n",
-                     (unsigned long long)now_ns(), (int)getpid(), (int)child, state, restarts, last_reason, last_cleared, last_recovery_ms);
+                     "\"last_reason\":\"%s\",\"last_cleared\":%d,\"tiers_kept\":%d,\"last_recovery_ms\":%.1f}\n",
+                     (unsigned long long)now_ns(), (int)getpid(), (int)child, state, restarts, last_reason, last_cleared, last_kept, last_recovery_ms);
     fputs(line, stdout);
     fflush(stdout);
     if (!status_path || n <= 0) return;
@@ -83,12 +86,19 @@ static void write_status(const char *state) {
     close(fd);
 }
 
-/* Restores the original limits journaled by a dead memgov (memgov_proc.h). Returns how many. */
-static int clear_stale_limits(void) {
-    mg_recovery r = mg_recover_journal(state_path);
+/* Restores the original limits journaled by a dead memgov (memgov_proc.h). Returns how many.
+ * keep_tiers: memgov will not be restarted, so its RLIMIT_FREEMEM tiers stay in force as the static
+ * kernel protection (layer 1); only the per-process caps (RLIMIT_DATA, RLIMIT_AS) are taken away. */
+static int clear_stale_limits(int keep_tiers) {
+    if (!*state_path) return 0;
+    name_attach_t *lock = name_attach(NULL, MG_OWNER_NAME, 0);
+    if (!lock) { perror("memgov-guard: cannot claim recovery ownership"); return 0; }
+    mg_recovery r = mg_recover_journal(state_path, keep_tiers);
+    name_detach(lock, 0);
     if (r.found || r.damaged || r.unreadable)
-        fprintf(stdout, "memgov-guard: journal: %d limits, %d restored, %d process gone, %d changed since, %d failed, %d damaged slots%s\n",
-                r.found, r.restored, r.gone, r.changed, r.failed, r.damaged, r.unreadable ? ", unreadable: nothing touched" : "");
+        fprintf(stdout, "memgov-guard: journal: %d limits, %d restored, %d process gone, %d changed since, %d failed, %d damaged slots, %d tiers kept%s\n",
+                r.found, r.restored, r.gone, r.changed, r.failed, r.damaged, r.kept, r.unreadable ? ", unreadable: nothing touched" : "");
+    last_kept = r.kept;
     return r.restored;
 }
 
@@ -97,15 +107,35 @@ static int clear_stale_limits(void) {
 static void *probe_thread(void *arg) {
     (void)arg;
     int fd = -1;
+    uint32_t fd_epoch = 0;
     while (!stop_requested) {
         if (!atomic_load(&probe_enabled)) { if (fd != -1) { close(fd); fd = -1; } sleep_ms(50); continue; }
-        if (fd == -1 && (fd = open(MEMGOV_PATH, O_RDONLY)) == -1) { atomic_store(&probe_result, errno); sleep_ms(period_ms); continue; }
-        memgov_status_t s;
+        uint32_t ep = atomic_load(&probe_epoch);
+        if (fd != -1 && fd_epoch != ep) { close(fd); fd = -1; }
         uint64_t timeout = (uint64_t)hang_ms * 1000000ull;
+        if (fd == -1) {
+            /* Arm watchdog timestamp BEFORE open() so a hang inside _IO_CONNECT is caught. */
+            atomic_store(&probe_started_ns, now_ns());
+            TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, NULL, &timeout, NULL);
+            fd = open(MEMGOV_PATH, O_RDONLY);
+            if (fd == -1) {
+                uint64_t t_err = now_ns();
+                if (ep == atomic_load(&probe_epoch)) {
+                    atomic_store(&probe_done_ns, t_err);
+                    atomic_store(&probe_result, errno);
+                }
+                sleep_ms(period_ms);
+                continue;
+            }
+            fd_epoch = ep;
+        }
+        memgov_status_t s;
         atomic_store(&probe_started_ns, now_ns());
         TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, NULL, &timeout, NULL);
         int err = devctl(fd, DCMD_MEMGOV_STATUS, &s, sizeof s, NULL);
         uint64_t t = now_ns();
+        /* Discard results if main() restarted memgov while this probe was in flight. */
+        if (ep != atomic_load(&probe_epoch)) { close(fd); fd = -1; continue; }
         atomic_store(&probe_done_ns, t);
         atomic_store(&probe_result, err);
         if (err == EOK) {
@@ -116,6 +146,7 @@ static void *probe_thread(void *arg) {
         }
         sleep_ms(period_ms);
     }
+    if (fd != -1) close(fd);
     return NULL;
 }
 
@@ -139,9 +170,12 @@ static int wait_ready(unsigned ms) {
     while (now_ns() < until) {
         int status;
         if (waitpid(child, &status, WNOHANG) == child) { child = -1; return 0; }
+        uint64_t to = 500ull * 1000000ull;
+        TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, NULL, &to, NULL);
         int fd = open(MEMGOV_PATH, O_RDONLY);
         if (fd != -1) {
             memgov_status_t s;
+            TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, NULL, &to, NULL);
             int err = devctl(fd, DCMD_MEMGOV_STATUS, &s, sizeof s, NULL);
             close(fd);
             if (err == EOK && s.pid == child) return 1;
@@ -177,12 +211,23 @@ int main(int argc, char **argv) {
     signal(SIGHUP, SIG_IGN);
     signal(SIGPIPE, SIG_IGN);
 
-    int stale = clear_stale_limits();          /* a memgov from before the guard may have died too */
-    if (stale) { last_cleared = stale; snprintf(last_reason, sizeof last_reason, "stale limits from an earlier memgov"); }
+    /* The child recovers after acquiring exclusive ownership. A second guard
+     * must never undo limits belonging to a still-running resource manager. */
     child = spawn_memgov(mg_argv, NULL);
-    if (child == -1 || !wait_ready(5000)) { fprintf(stderr, "memgov-guard: memgov did not start\n"); return 1; }
+    if (child == -1 || !wait_ready(5000)) {
+        if (child != -1) { kill(child, SIGKILL); waitpid(child, NULL, 0); child = -1; }
+        fprintf(stderr, "memgov-guard: memgov did not start\n");
+        return 1;
+    }
     pthread_t tid;
-    if (pthread_create(&tid, NULL, probe_thread, NULL) != 0) { perror("memgov-guard: thread"); return 1; }
+    int error = pthread_create(&tid, NULL, probe_thread, NULL);
+    if (error) {
+        fprintf(stderr, "memgov-guard: thread: %s\n", strerror(error));
+        kill(child, SIGKILL);
+        while (waitpid(child, NULL, 0) == -1 && errno == EINTR) {}
+        clear_stale_limits(0);
+        return 1;
+    }
     atomic_store(&probe_seq_changed_ns, now_ns());
     atomic_store(&probe_enabled, 1);
     write_status("watching");
@@ -224,16 +269,18 @@ int main(int argc, char **argv) {
         if (!reason[0]) continue;
 
         /* Recover: memgov out of the way, every limit it left behind cleared. */
+        atomic_fetch_add(&probe_epoch, 1);
         atomic_store(&probe_enabled, 0);
         uint64_t detect = now_ns();
         if (hung && child != -1) { kill(child, SIGKILL); waitpid(child, &status, 0); child = -1; }
-        last_cleared = clear_stale_limits();
+        if (now_ns() - window_start > (uint64_t)window_s * 1000000000ull) { window_start = now_ns(); window_restarts = 0; }
+        int giving_up = window_restarts >= max_restarts;
+        last_cleared = clear_stale_limits(giving_up);
         last_recovery_ms = (double)(now_ns() - detect) / 1e6;
         snprintf(last_reason, sizeof last_reason, "%s", reason);
         write_status("plain");
-        if (now_ns() - window_start > (uint64_t)window_s * 1000000000ull) { window_start = now_ns(); window_restarts = 0; }
-        if (window_restarts >= max_restarts) {
-            printf("memgov-guard: %u restarts within %u s; staying in plain mode (no memgov, no limits)\n", window_restarts, window_s);
+        if (giving_up) {
+            printf("memgov-guard: %u restarts within %u s; staying in plain mode: no memgov, %d static RLIMIT_FREEMEM tiers kept\n", window_restarts, window_s, last_kept);
             write_status("gave_up");
             continue;
         }
@@ -241,13 +288,18 @@ int main(int argc, char **argv) {
         snprintf(note, sizeof note, "restarted by memgov-guard: %s; cleared %d stale limits in %.1f ms", reason, last_cleared, last_recovery_ms);
         sleep_ms(200);
         child = spawn_memgov(mg_argv, note);
-        if (child == -1 || !wait_ready(5000)) { child = -1; write_status("gave_up"); continue; }
+        if (child == -1 || !wait_ready(5000)) {
+            if (child != -1) { kill(child, SIGKILL); waitpid(child, NULL, 0); child = -1; }
+            write_status("gave_up");
+            continue;
+        }
         restarts++;
         window_restarts++;
         atomic_store(&probe_result, 0);
         atomic_store(&probe_started_ns, 0);
         atomic_store(&probe_done_ns, 0);
         atomic_store(&probe_seq_changed_ns, now_ns());
+        atomic_fetch_add(&probe_epoch, 1);
         atomic_store(&probe_enabled, 1);
         write_status("watching");
     }
@@ -258,7 +310,7 @@ int main(int argc, char **argv) {
             if (waitpid(child, &status, WNOHANG) == child) { child = -1; break; }
             sleep_ms(50);
         }
-        if (child != -1) { kill(child, SIGKILL); waitpid(child, NULL, 0); clear_stale_limits(); child = -1; }
+        if (child != -1) { kill(child, SIGKILL); waitpid(child, NULL, 0); clear_stale_limits(0); child = -1; }
         write_status("stopped");
     }
     if (status_path) unlink(status_path);

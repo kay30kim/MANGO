@@ -1,6 +1,7 @@
 @echo off
 setlocal
-call "%USERPROFILE%\qnx800\qnxsdp-env.bat" >nul || exit /b 1
+if not defined QNX_SDP_DIR set "QNX_SDP_DIR=%USERPROFILE%\qnx800"
+call "%QNX_SDP_DIR%\qnxsdp-env.bat" >nul || exit /b 1
 cd /d "%~dp0..\bsp\images\generic-uefi" || exit /b 1
 make x86_64-generic-uefi.efi || exit /b 1
 mkfatfsimg ../../../config/part_uefi_boot.build part_uefi_boot.img || exit /b 1

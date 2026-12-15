@@ -1,0 +1,66 @@
+PASS: capture limit before C solver test
+PASS: standalone C solver starts without the studio or an advisor
+PASS: C solver contains real growth through the agent and QNX RLIMIT_DATA
+PASS: solver computation keeps lease renewal running
+PASS: fenced test controller preempts the solver
+PASS: preemption removes solver caps
+PASS: read fresh command timestamp
+PASS: cap command rejects an old fencing token
+PASS: cap command rejects stale telemetry
+PASS: cap command rejects reused process identity
+PASS: cap command rejects a changed executable
+PASS: cap command rejects a changed policy
+PASS: cap command rejects a limit below current usage
+PASS: cap command leaves protected or unmanaged services alone
+PASS: fresh fenced command enforces the requested cap
+PASS: test controller releases its lease
+PASS: lease release restores the exact original limit
+PASS: launcher exits with expected status
+PASS: memgov resource removed after stop
+PASS: no owned services left running
+PASS: owned agent socket removed
+SOLVER_TARGET_PASS checks=21
+PASS: capture limit before C solver test
+PASS: standalone C solver starts without the studio or an advisor
+PASS: C solver contains real growth through the agent and QNX RLIMIT_DATA
+PASS: solver computation keeps lease renewal running
+PASS: fenced test controller preempts the solver
+PASS: preemption removes solver caps
+PASS: read fresh command timestamp
+PASS: cap command rejects an old fencing token
+PASS: cap command rejects stale telemetry
+PASS: cap command rejects reused process identity
+PASS: cap command rejects a changed executable
+PASS: cap command rejects a changed policy
+PASS: cap command rejects a limit below current usage
+PASS: cap command leaves protected or unmanaged services alone
+PASS: fresh fenced command enforces the requested cap
+PASS: test controller releases its lease
+PASS: lease release restores the exact original limit
+PASS: launcher exits with expected status
+PASS: memgov resource removed after stop
+PASS: no owned services left running
+PASS: owned agent socket removed
+SOLVER_TARGET_PASS checks=21
+PASS: capture limit before C solver test
+PASS: standalone C solver starts without the studio or an advisor
+PASS: C solver contains real growth through the agent and QNX RLIMIT_DATA
+PASS: solver computation keeps lease renewal running
+PASS: fenced test controller preempts the solver
+PASS: preemption removes solver caps
+PASS: read fresh command timestamp
+PASS: cap command rejects an old fencing token
+PASS: cap command rejects stale telemetry
+PASS: cap command rejects reused process identity
+PASS: cap command rejects a changed executable
+PASS: cap command rejects a changed policy
+PASS: cap command rejects a limit below current usage
+PASS: cap command leaves protected or unmanaged services alone
+PASS: fresh fenced command enforces the requested cap
+PASS: test controller releases its lease
+PASS: lease release restores the exact original limit
+PASS: launcher exits with expected status
+PASS: memgov resource removed after stop
+PASS: no owned services left running
+PASS: owned agent socket removed
+SOLVER_TARGET_PASS checks=21

@@ -1,0 +1,4 @@
+# memgov ruleset (memgov_rules.h)
+set 2
+rule m-fleet-syncd v1 active miner when started(fleet-sync,5000) then reclaim(nav-maps,710) cooldown 39
+crc32 0227c17c

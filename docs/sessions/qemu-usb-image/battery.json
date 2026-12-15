@@ -8,7 +8,7 @@
     "ram_scale": 1.99,
     "results": [],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261209-071056-cockpit-baseline",
+    "session": "20261209-071056-cockpit-baseline",
     "total_bytes": 2146549760
   },
   {
@@ -61,7 +61,7 @@
       }
     ],
     "round": 1,
-    "session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261209-071214-cockpit-managed",
+    "session": "20261209-071214-cockpit-managed",
     "total_bytes": 2146549760
   }
 ]

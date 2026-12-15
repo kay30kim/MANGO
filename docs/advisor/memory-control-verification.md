@@ -1,5 +1,10 @@
 # Memory control verification on local QNX
 
+> **Retired harness.** The Python runners, wrappers and tests named on this page were removed on
+> 2026-12-12, when the repository was consolidated to C and C++; their commands below record how this
+> run was made, and the code is in the git history. What carries on (the OpenAI advisor in the studio,
+> `memgov-studio verify-evidence`) is listed in [README.md](README.md#what-remains-runnable).
+
 This verification reproduces memory budgets and verified
 idle-cache reclamation. It does not connect an AI advisor or establish the minimum
 RAM needed on real hardware.

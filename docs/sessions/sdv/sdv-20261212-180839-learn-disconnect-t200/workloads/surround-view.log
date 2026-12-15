@@ -1,0 +1,8 @@
+surround-view: mode memgov, active set 251449344 bytes (cameras 74649600, luts 14745600, output 11059200, model 83886080, activations 67108864), idle 32 MiB, memgov connected
+@@V t_ns=254193743030238 cycle=0 ttff_ms=133 fmvss_ok=1 admit_wait_ms=15 alloc_fails=0 frames=447 late=0
+@@V t_ns=254273741495618 cycle=1 ttff_ms=133 fmvss_ok=1 admit_wait_ms=10 alloc_fails=0 frames=447 late=0
+@@V t_ns=254353739137664 cycle=2 ttff_ms=132 fmvss_ok=1 admit_wait_ms=11 alloc_fails=0 frames=447 late=0
+@@V t_ns=254433732340779 cycle=3 ttff_ms=123 fmvss_ok=1 admit_wait_ms=0 alloc_fails=0 frames=447 late=0
+@@V t_ns=254513725945030 cycle=4 ttff_ms=120 fmvss_ok=1 admit_wait_ms=10 alloc_fails=0 frames=447 late=0
+@@V t_ns=254593738283935 cycle=5 ttff_ms=136 fmvss_ok=1 admit_wait_ms=9 alloc_fails=0 frames=447 late=0
+{"service":"surround-view","mode":"memgov","manoeuvres":6,"fmvss_ok":6,"ttff_p50_ms":133,"ttff_max_ms":136,"frames":2682,"late":0,"alloc_fails":0,"static_ok":1,"active_bytes":251449344,"checksum":10774782977164836590,"ttff_ms":[133,133,132,123,120,136],"admit_wait_ms":[15,10,11,0,10,9],"memgov_connected":true,"admits":6,"admit_denied":0,"admit_granted_bytes":1508696064,"admit_credited_bytes":975175680,"admit_wait_ms_total":55,"admit_wait_ms_max":15,"reclaim_asks":0,"reclaim_released_bytes":0,"reclaim_refused":0,"trims":0,"trimmed_bytes":0}

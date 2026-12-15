@@ -36,6 +36,9 @@ $Programs = [ordered]@{
     'memgov-agent'       = 'src\agent\memgov_agent.c'
     'memgov-supervisor'  = 'src\supervisor\memgov_supervisor.c'
     'memgov-run'         = 'src\runtime\memgov_run.c'
+    'mango'              = 'src\runtime\memgov_run.c'
+    'memgov-session'     = 'src\tools\memgov_session_main.c'
+    'memgov_session_test' = 'tests\memgov_session_test.c'
     'memgov_rules_test'  = 'tests\memgov_rules_test.c'
     'memgov_agent_test'  = 'tests\memgov_agent_test.c'
     'memload'            = 'src\demo\memload.c'
@@ -46,19 +49,27 @@ $Programs = [ordered]@{
     'mem-hog'            = 'src\demo\mem_hog.c'
     'memgov_policy_test' = 'tests\memgov_policy_test.c'
     'memgov_integration_test' = 'tests\memgov_integration_test.c'
+    'memgov-status-bench' = 'tests\memgov_status_bench.c'
+    'memgov-run-test'    = 'tests\memgov_run_test.c'
+    'memgov-advisor-test' = 'tests\memgov_advisor_test.c'
     'memory_workload'    = 'src\workloads\memory_workload.c'
+    'surround-view'      = 'src\sdv\surround_view.c'
+    'nav-maps'           = 'src\sdv\nav_maps.c'
+    'assistant'          = 'src\sdv\assistant.c'
+    'fleet-sync'         = 'src\sdv\fleet_sync.c'
+    'ota-agent'          = 'src\sdv\ota_agent.c'
 }
 # Extra libraries some programs link. The BSD socket API lives in libsocket on QNX and the SDP ships
 # it only as a shared library (every target image has /lib/libsocket.so.4 for sshd), so those
 # programs are linked dynamically; everything else stays static.
-$Libs = @{ 'memgov-agent' = '-lsocket'; 'memgov-supervisor' = '-lm'; 'memgov_agent_test' = '-lm'; 'memgov-identify' = '-lpci' }
+$Libs = @{ 'memgov-agent' = '-lsocket'; 'memgov-session' = '-lsocket'; 'memgov_session_test' = '-lsocket'; 'memgov-supervisor' = '-lsocket -lm'; 'memgov_agent_test' = '-lm'; 'memgov-advisor-test' = '-lsocket -lm'; 'memgov-identify' = '-lpci'; 'surround-view' = '-lm'; 'fleet-sync' = '-llzma'; 'ota-agent' = '-lcrypto -lz' }
 # libpci (the QNX PCI server's client library) is also shared-only; memgov itself stays static and
 # runs memgov-identify once at start.
-$Dynamic = @('memgov-agent', 'memgov-identify')
+$Dynamic = @('memgov-session', 'memgov_session_test', 'memgov-agent', 'memgov-supervisor', 'memgov-advisor-test', 'memgov-identify', 'fleet-sync', 'ota-agent')
 $selected = @($Target | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($Standalone) {
     if ($selected) { throw '-Standalone builds the complete runtime; do not combine it with -Target.' }
-    $selected = @('memgov-run', 'memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov-agent', 'memgov-supervisor', 'memory_workload')
+    $selected = @('mango', 'memgov-session', 'memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov-agent', 'memgov-supervisor', 'memory_workload')
 }
 if ($selected) {
     $unknown = @($selected | Where-Object { -not $Programs.Contains($_) })
@@ -75,6 +86,7 @@ foreach ($name in $Programs.Keys) {
     $exe = Join-Path $Out $name
     $compiler = 'qcc'
     $flags = $Common
+    if ($name -eq 'mango') { $flags += ' -DMANGO_STANDALONE' }
     if ($name -in $Dynamic) { $flags = $Common.Replace(' -static', '') }
     $extraLibs = if ($Libs.ContainsKey($name)) { " " + $Libs[$name] } else { "" }
     $lines += "echo + $compiler $flags $($Programs[$name]) -o $OutRel\$name$extraLibs"
@@ -92,11 +104,15 @@ $ErrorActionPreference = 'Stop'
 if ($code -ne 0) { throw 'QNX build failed' }
 Write-Output "Built into $Out"
 if ($Standalone) {
-    $bundle = Join-Path $Root ".build\standalone-$Arch"
+    $bundle = Join-Path $Root ".build\standalone-$Arch\mango"
     New-Item -ItemType Directory -Force $bundle | Out-Null
     foreach ($name in $selected) { Copy-Item -LiteralPath (Join-Path $Out $name) -Destination $bundle -Force }
     foreach ($name in @('memgov-standalone.conf', 'memgov-supervisor.conf')) {
         Copy-Item -LiteralPath (Join-Path $Root "config\$name") -Destination $bundle -Force
     }
-    Write-Output "Standalone bundle: $bundle (on QNX: chmod +x memgov* memory_workload; ./memgov-run)"
+    $web = New-Item -ItemType Directory -Force (Join-Path $bundle 'web')
+    # Brand the standalone screen while leaving the shared development UI unchanged.
+    $page = [IO.File]::ReadAllText((Join-Path $Root 'host/memgov-studio/web/index.html'))
+    [IO.File]::WriteAllText((Join-Path $web.FullName 'index.html'), $page.Replace('>memgov studio<', '>MANGO Studio<'))
+    Write-Output "Standalone bundle: $bundle (on QNX: ./mango)"
 }

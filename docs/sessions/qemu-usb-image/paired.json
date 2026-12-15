@@ -54,9 +54,9 @@
         ],
         "delta": 57.601464621691306,
         "factor": 2.7968135955534272,
-        "managed_session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261209-071214-cockpit-managed",
+        "managed_session": "20261209-071214-cockpit-managed",
         "managed_value": 89.65902738960312,
-        "reference_session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261209-071056-cockpit-baseline",
+        "reference_session": "20261209-071056-cockpit-baseline",
         "reference_value": 32.05756276791182,
         "round": 1
       }

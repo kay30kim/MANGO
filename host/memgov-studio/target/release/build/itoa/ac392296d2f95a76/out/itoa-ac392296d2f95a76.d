@@ -1,0 +1,8 @@
+C:\Users\chaeh\Desktop\Kay\QNX-AI-Adaptive-Memory-Manager\host\memgov-studio\target\release\build\itoa/ac392296d2f95a76\out\itoa-ac392296d2f95a76.d: C:\Users\chaeh\Desktop\Kay\QNX-AI-Adaptive-Memory-Manager\.build\rust\cargo\registry\src\index.crates.io-1949cf8c6b5b557f\itoa-1.0.19\src\lib.rs C:\Users\chaeh\Desktop\Kay\QNX-AI-Adaptive-Memory-Manager\.build\rust\cargo\registry\src\index.crates.io-1949cf8c6b5b557f\itoa-1.0.19\src\u128_ext.rs
+
+C:\Users\chaeh\Desktop\Kay\QNX-AI-Adaptive-Memory-Manager\host\memgov-studio\target\release\build\itoa/ac392296d2f95a76\out\libitoa-ac392296d2f95a76.rlib: C:\Users\chaeh\Desktop\Kay\QNX-AI-Adaptive-Memory-Manager\.build\rust\cargo\registry\src\index.crates.io-1949cf8c6b5b557f\itoa-1.0.19\src\lib.rs C:\Users\chaeh\Desktop\Kay\QNX-AI-Adaptive-Memory-Manager\.build\rust\cargo\registry\src\index.crates.io-1949cf8c6b5b557f\itoa-1.0.19\src\u128_ext.rs
+
+C:\Users\chaeh\Desktop\Kay\QNX-AI-Adaptive-Memory-Manager\host\memgov-studio\target\release\build\itoa/ac392296d2f95a76\out\libitoa-ac392296d2f95a76.rmeta: C:\Users\chaeh\Desktop\Kay\QNX-AI-Adaptive-Memory-Manager\.build\rust\cargo\registry\src\index.crates.io-1949cf8c6b5b557f\itoa-1.0.19\src\lib.rs C:\Users\chaeh\Desktop\Kay\QNX-AI-Adaptive-Memory-Manager\.build\rust\cargo\registry\src\index.crates.io-1949cf8c6b5b557f\itoa-1.0.19\src\u128_ext.rs
+
+C:\Users\chaeh\Desktop\Kay\QNX-AI-Adaptive-Memory-Manager\.build\rust\cargo\registry\src\index.crates.io-1949cf8c6b5b557f\itoa-1.0.19\src\lib.rs:
+C:\Users\chaeh\Desktop\Kay\QNX-AI-Adaptive-Memory-Manager\.build\rust\cargo\registry\src\index.crates.io-1949cf8c6b5b557f\itoa-1.0.19\src\u128_ext.rs:

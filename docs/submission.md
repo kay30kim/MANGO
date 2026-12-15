@@ -2,115 +2,72 @@
 
 Deadline: **December 15, 2026, 2:00 pm Eastern Time** (Official Rules §1).
 
+[Test inventory and timings](test-inventory.md) · [Track the remaining submission tasks](engineering-plan.md#hackathon-checklist) ? [Review the drive recordings](sessions/sdv/) ? [Check the cockpit stress test](sessions/baremetal-amd/cockpit-report.md)
+
 ## Category
 
 The form takes exactly one category. A project can also win one bonus prize and the Community Choice prize.
 
 | Category | Fit | Notes |
 |---|---|---|
-| **Automotive & Mobility** (recommended) | memgov is a runtime component for software-defined vehicles, and the demo is a digital cockpit | The strongest "Potential Impact" case: a credible, specific problem in QNX's main market |
-| Developer Tooling & Host Tools | memgov studio (record, replay, report, verify, offline optimizer, PLMS export) and memgovctl | A good fit too, but the core is a runtime service rather than a build tool |
-| Low-level Software | Not eligible: this category is for components built with the Driver Development Kit, and memgov deliberately uses no DDK | |
+| **Automotive & Mobility** (recommended) | memgov is a runtime memory governor for software-defined vehicle (SDV) cockpits, validated on a 6-subsystem delivery-van cockpit on bare-metal QNX 8.0 | Strongest "Potential Impact" case: completes the simulated drive with a 512 MiB smaller memory budget while protecting safety-critical functions |
+| Developer Tooling & Host Tools | memgov studio (record, replay, report, verify, HiGHS MILP optimizer, `sdv-report`, `forecast-bench`, PLMS export) and `memgovctl` | Also strong, but the core innovation is a real-time QNX runtime service |
+| Low-level Software | Not eligible: requires Driver Development Kit (DDK), and memgov deliberately uses no DDK | |
 
-**Bonus to aim for: Best Use of QNX-specific Technologies.** The rules list "native message passing,
-resource managers, microkernel architecture, … real-time services, and security policies", and memgov
-is built from exactly those. The Codelab/Tutorial bonus is a separate prize, but a project can win only
-one bonus.
+**Bonus target: Best Use of QNX-specific Technologies.** Official rules highlight "native message passing, resource managers, microkernel architecture, … real-time services, and security policies" — memgov is built directly from all of them: a fixed-priority (`_NTO_CHF_FIXED_PRIORITY`) resource manager (`/dev/memgov`), least-privilege kernel lockdown via `procmgr_ability()`, `procmgr_value_notify_add`, `procmgr_event_notify_add`, `prlimit(RLIMIT_FREEMEM | RLIMIT_DATA)`, verified reclaim via `MsgDeliverEvent` / deferred `_RESMGR_NOREPLY` / `MsgReply`, `DCMD_PROC_MAPINFO` `/dev/shmem` orphan detection, custom QNX 8.0 UEFI boot image (`image/`), and 64-bit Arm (`aarch64le`).
 
-## Judging criteria (equally weighted) and where the project answers them
+## Judging criteria (equally weighted) and evidence
 
 | Criterion | Evidence |
 |---|---|
-| Technological Implementation | memgov resource manager, procmgr triggers and events, prlimit tiers and caps, control lease, crash-safe journal, memgov-guard with `TimerTimeout`; MILP solver (HiGHS); per-process budgets with a policy API (`DCMD_MEMGOV_POLICY`); admission requests and verified reclaim between processes (held replies, `MsgDeliverEvent`, credit = observed private-memory drop); exact limit ownership with process identity (PID, program, start time); learned rules with target-side activation and demotion; target identification (CPUID, PCI server); a boot image customized from QNX's BSP and rebuilt from this repository (`image/`). 48/48 integration checks on a VirtualBox VM, in QEMU and on a physical laptop; engine, rule, agent and platform tests on host and target; 87 studio and evaluator tests; 151 AI-advisor tests; every test audited in docs/test-audit.md. The same sources, built for aarch64le with `-Werror`, pass 48/48 checks and the cockpit A/B on QNX 8.0 for Arm in QEMU (`image/qemu-aarch64/`) |
-| Design | Fallback ladder with one-click fault injection, live UI with a who-was-in-control timeline, preloaded scenario battery that checks itself, record/replay/report/verify, dry-run, documented API and protocol, a one-command demonstration (`scripts\demo.ps1`) on a private QEMU guest; core scripts and docs at the top, the AI-advisor experiments in `scripts/advisor/` and `docs/advisor/` behind one index |
-| Potential Impact | README "Why QNX is the right foundation" (policy as a supervised process, kernel-enforced limits, freeze instead of kill, RAM cost). Cockpit A/B: 1,774 → 0 allocation failures in the cluster, 33.0 s → 0 s at CRITICAL, 0.114% of one core; on the laptop 1,733 → 0. Two counterbalanced pairs improved on-time frames by 48.56 and 49.41 percentage points. Less RAM for the same work: in a capacity sweep (VM rebooted at 1024/768/640/512/448 MiB, two rounds each, one contract, same answers in all 26 runs) the smallest guest RAM was 768 MiB with fixed budgets and 512 MiB with memgov grants and verified reclaim, 33.3% less; a budget-aware process verified the same 8 MiB image with 6.98x less private RAM (4/4 paired rounds, same CRC) |
-| Innovation & AI Creativity | A planner ladder (OpenAI advisor → MILP → kernel-side rules → plain QNX) where no level can leave the system worse than the one below it: the AI's plan is validated, re-scored by the same simulation and applied only if it beats the solver. Learned rules mined from investigated incidents, verified in shadow on the target before memgov activates them. **Weak spot:** in the recorded campaign all 10 OpenAI proposals were valid and none beat the solver, so the AI has not yet shown a benefit |
+| Technological Implementation | Hardened QNX 8.0 resource manager (`/dev/memgov`, API v5) on a `_NTO_CHF_FIXED_PRIORITY` dispatch channel (disabling client priority inheritance so low-priority callers cannot drop `memgov` below priority 21) with 15 unused root abilities denied & locked via `procmgr_ability()`, explicit safe subscriber pulse priorities in `libmemgov.h`, `io_read`/`io_devctl`/`io_unblock` (`MsgInfo(_NTO_MI_UNBLOCK_REQ)` + `MsgError(EINTR)`), `MsgVerifyEvent`, per-OCB `REPORT` throttling, `procmgr_value_notify_add` (4 µs triggers), `procmgr_event_notify_add`, `prlimit(RLIMIT_FREEMEM | RLIMIT_DATA)`, held `_RESMGR_NOREPLY` admission grants with negative-headroom `mg_reclaim_need()`, dedicated critical wait slots, verified reclaim (`credit = min(ack, Δprivate)`), `MG_OK` recovery dwell + `SIGKILL` escalation, dual-slot CRC32 `/dev/shmem` journal, `memgov-guard` (`TimerTimeout` + pre-`open()` watchdog), `memgov-agent` (`DCMD_PROC_MAPINFO` orphan detection + fenced `DCMD_MEMGOV_LEASE2`), `memgov-supervisor` (portable C11, `CLOCK_MONOTONIC`), `memgov-identify` (CPUID + `pci_device_find`), HiGHS MILP solver in the C++17 studio, custom BSP UEFI image (`image/`), cross-platform `Makefile`; C and C++ only. **65/65** live checks on bare-metal AMD Ryzen 5 3500U, **48/48** with the earlier suite on VM/QEMU/Arm64 (`aarch64le`), **10/10** battery scenarios, **72** C++ Studio tests, 10 host C/C++ suites. |
+| Design | One unified 4-layer fault-tolerant architecture (`procnto` → fixed-priority `/dev/memgov` + `memgov-guard` + target persisted learned rules → Optimizer [HiGHS MILP / online planner] → offline Adaptive ML & configurable AI verification gate with `disabled`, `failure_triggered`, `event_driven`, `unrestricted` modes). Every layer stays safe if everything above it crashes or disconnects. Real industrial libraries on QNX 8.0 (`liblzma -9` log uploader + OpenSSL 3 SHA-256/Ed25519 + `zlib` OTA client), one-command QEMU demo (`scripts\demo.ps1`), POSIX `Makefile`, and live Studio UI. |
+| Potential Impact | **Delivery-van SDV cockpit (bare-metal QNX 8.0, 4,114 MiB emulated SoC domain):** reactive `memgov` cuts mean physical RAM by **360 MiB** vs static partitions (5,885 vs 6,245 MiB, **86.4%** route tile hits, 5/6 uploads); with the target-side learned rule, `memgov` saves **264 MiB (8.15% of mean domain usage, 4.22% of whole-machine usage)** while tripling route re-plan cache hits (**29.9% → 89.3%**, **6.5× less decode CPU**), keeping 6/6 simulated rear-view deadlines (`≤ 133 ms` vs 2.0 s limit) and **6/6** uploads (**0 refused allocations**). **512 MiB smaller carved-out domain (3,602 MiB, CRC-32 OTA):** memgov completes the exact same work at **55.7%** cache hits where static partitions collapse to **2.7%**. **Held-out unseen route (Seed 99, upgraded OpenSSL 3 Ed25519 + zlib OTA) & mid-run controller kill (`SIGKILL` of `memgov-supervisor` + `memgov-agent` at `t = 200 s`):** frozen Seed-7 rule cuts refused allocations **31 → 0**, pressure episodes **4 → 0**, panic trims **7,054 → 0 MiB**, uploads **4/6 → 6/6**, and survives losing the supervisor and agent mid-drive. **Cockpit A/B:** **1,733 → 0** cluster frames lost on bare metal (**1,711 → 0** on Arm64). **Capacity sweep:** **768 → 512 MiB (−33.3%)**. Overhead: **0.10–0.11% CPU**, **3.5 MiB RAM**, **44 µs** reaction. |
+| Innovation & AI Creativity | **Verified AI & Target Rule Learning behind a deterministic safety gate** — never trusting an LLM to beat a MILP solver at arithmetic or touch QNX directly. Four configurable AI operating modes (`disabled`, `failure_triggered`, `event_driven`, `unrestricted`, tested end-to-end) pair with `memgov-supervisor`'s demand-profile rule miner and Studio's offline causal Hedge `advisor-ml` (`-5.7%` VM / `-9.0%` bare-metal 30 s `min_free` MAE, `-42.1%` on `/dev/shmem` drains). Every candidate rule passes grammar → static safety (blocking protected system services like `io-usb-otg`) → incident replay → on-target shadow firing → active promotion, and keeps protecting the vehicle offline after disconnecting from the host. |
 
-## Self-assessment (0–100, chance of placing)
-
-QNX describes this as its [first global hackathon](https://qnx.software/en/press-release/2026/qnx-launches-global-developer-hackathon).
-Its [earlier winners catalog](https://qnx.software/en/blog/2026/qnx-hackathon-projects-2026h1) lists
-AgniSense for vehicle cockpit safety. [Praxis](https://qnx.software/en/blog/2026/how-hack-the-6ix-winners-built-praxis)
-won first overall and Best Use of QNX at Hack the 6ix with a rehabilitation measurement platform.
-Our benchmark follows that emphasis on a concrete user outcome: how often the instrument cluster
-finishes a frame before its deadline, with both sides of each comparison kept for review.
-
-The earlier columns were the team's own estimates; the 2026-12-10 columns are an audit written as a
-judge would score it, from the repository, the text and a video recorded per
-[demo-script.md](demo-script.md). Without the video and the Devpost entry the submission is not
-eligible at all.
-
-| Criterion | 2026-12-09 (team) | 2026-12-10 audit, before cleanup | 2026-12-10 audit, after | What would raise it |
-|---|---|---|---|---|
-| Technological Implementation | 25/25 | 22/25 | 23/25 | memgov measured on an Arm board; the hybrid-soak RPC timeouts explained |
-| Design | 22/25 | 18/25 | 20/25 | One host stack instead of Rust plus Python; host tooling beyond Windows |
-| Potential Impact | 22/25 | 19/25 | 20/25 | A real cockpit workload or SoC; the 768 → 512 MiB result on hardware |
-| Innovation & AI Creativity | 17/25 | 17/25 | 17/25 | An AI proposal that measurably beats the solver (for example a learned demand forecast), checked by the solver as designed |
-| **Total** | **86** | **76** | **80** | |
-
-Later on 2026-12-10 memgov ran on QNX 8.0 for Arm in QEMU:
-- 48/48 checks passed, and the cockpit lost 1,711 frames without memgov and 0 with it.
-- The drill passed in 2 of 3 runs; the failure is a margin in the drill
-  ([evidence](sessions/qemu-aarch64/)).
-
-That raises Technological Implementation to 24/25, for a total of 81. It is emulation, not an Arm
-board, so Potential Impact stays at 20.
-
-The cleanup on 2026-12-10 published the image recipe, added the Arm build, grouped the AI-advisor
-scripts and docs, removed internal roadmap numbering, and added the "Why QNX" case. Scores are
-judgement, not a probability of winning.
-
-## Requirements checklist (Official Rules §4, "Submission Requirements")
+## Requirements checklist (Official Rules §4)
 
 | Requirement | Status |
 |---|---|
-| Public GitHub/GitLab/Bitbucket repository with all source, assets and instructions | `main` of `kay30kim/QNX-AI-Adaptive-Memory-Manager`, public (checked 2026-12-10); the boot image recipe is in `image/` (the BSP itself stays under the QNX license) |
-| Open-source license detectable in the repository's About section | `LICENSE` (MIT); GitHub shows "MIT License" (checked 2026-12-10) |
-| Shows that it genuinely builds for or runs on QNX 8.0 | qcc build script, QNX-specific source (`src/memgov`), test outputs, recorded sessions from the VM, QEMU and the laptop, the target identification in each session |
-| Build and run instructions with QNX version, target and toolchain | README "Quick start" and "Build and run" (QNX 8.0.0 x86_64, SDP 8.0 qcc `gcc_ntox86_64`; QEMU or the laptop); image/README.md for the boot image |
-| Text description of features | Draft below |
-| Demo video < 3 min, public on YouTube, showing it running on the device | Script in [demo-script.md](demo-script.md). **To do:** record and upload |
-| Evidence of QNX use, with files and functions named | README "How it uses QNX", including the boot image (`image/scripts/configure.py`) |
-| English | All project text is in English |
-| Significantly updated during the period | Everything in `src/`, `host/`, `scripts/` and `docs/` was written between November 13 and December 10, 2026 |
+| Public GitHub repository with all source, assets and instructions | `kay30kim/QNX-AI-Adaptive-Memory-Manager` (public; boot image recipe in `image/`, BSP excluded per QNX license) |
+| Open-source license detectable in repository | `LICENSE` (MIT) |
+| Genuinely builds for and runs on QNX 8.0 | `scripts/build-qnx.ps1` + root `Makefile` (`qcc` SDP 8.0, `x86_64` and `aarch64le`, `-Werror`), **65/65** live bare-metal checks, bare-metal + QEMU + Arm64 evidence |
+| Build and run instructions with QNX version, target and toolchain | README "Quick start" and "Build and run" (Windows PowerShell + Linux/macOS `Makefile`) |
+| Text description of features | Ready below |
+| Demo video < 3 min, public on YouTube, running on the device | Rendered 2:43 (163 s) visual-first Motion Canvas 1080p30 master in Polestar matte HMI style (`videopresentacion/out/memgov-mc-1080p30.mp4`, captions `memgov-mc.srt`, script in [demo-script.md](demo-script.md)) with hero-to-PiP presenter placeholder + `overlay_mc_presenter.ps1`. **Final step for owner:** overlay presenter clip & upload to YouTube Public |
+| Evidence of QNX use, with files and functions named | README "How it uses QNX" + list below |
+| English | All repository text, UI, and video are in English |
 
-## Text description (draft)
+## Devpost text description (copy-paste ready)
 
-> **memgov: keeping critical processes running when QNX 8.0 runs out of memory.**
->
-> On QNX 8.0 every allocation takes physical RAM at once and there is no OOM killer, so when one
-> process leaks, the next allocation anywhere fails, even in the instrument cluster. memgov is a QNX
-> resource manager (`/dev/memgov`) that gives every process a memory class and enforces it with QNX's
-> own primitives:
->
-> - RLIMIT_FREEMEM tiers that the kernel checks at allocation time;
-> - RLIMIT_DATA caps and budgets that freeze a leaking process without killing it;
-> - procmgr free-memory and per-process growth triggers that fire within microseconds;
-> - process-creation and process-death events;
-> - pulses and events that warn cooperative processes and ask them to release memory, credited only
->   by what their private memory really dropped.
->
-> memgov studio, on the host, plans on a fallback ladder: an OpenAI advisor, then a MILP solver
-> (HiGHS) that gives every process a RAM budget for the next 30 seconds, then memgov's own rules, then
-> plain QNX. The AI's plan is applied only if the same simulation scores it better than the solver's.
-> A controller that hangs or fails hands control down within seconds: the studio holds a lease that
-> memgov revokes by itself, and memgov-guard clears every limit and restarts memgov if it hangs. A
-> preloaded battery of ten automotive scenarios runs on the target and checks itself.
->
-> On a microkernel this policy is an ordinary, supervised process: the kernel enforces the limits at
-> allocation time even when memgov is not running, and a leaking process is frozen at its limit
-> instead of being killed.
->
-> In a 60-second digital-cockpit scenario the cluster renderer lost 1,774 frames to failed allocations
-> without enforcement and none with memgov, on a VM and (1,733 → 0) on a physical laptop. memgov used
-> 0.114% of one core and 3 MiB. In a capacity sweep the same work needed 512 MiB of RAM with memgov
-> instead of 768 MiB with fixed budgets.
->
-> QNX files to look at:
->
-> - `src/memgov/memgov.c`: `resmgr_attach`, `procmgr_value_notify_add`, `procmgr_event_notify_add`, `prlimit`, `MsgDeliverEvent`, the control lease;
-> - `src/memgov/memgov_guard.c`: `TimerTimeout`, `posix_spawn`, stale-limit recovery;
-> - `src/libmemgov/libmemgov.h`;
-> - `scripts/build-qnx.ps1` (qcc, SDP 8.0; x86_64 and aarch64le), and QNX 8.0 for Arm in QEMU from
->   `image/qemu-aarch64/` (mkqnximage);
-> - `image/scripts/configure.py`: the boot image's startup script, drivers, SSH and mDNS, applied to QNX's BSP.
+### Inspiration
+
+On QNX OS 8.0, all memory is wired at allocation time (`MAP_LAZY` is ignored) and there is no OOM killer. In a consolidated software-defined vehicle (SDV) cockpit where safety-critical subsystems (instrument cluster, surround-view camera) share a single 4 GiB DRAM pool with elastic caches, an on-device voice assistant, an OpenSSL-verified OTA updater, and third-party telematics uploaders, conventional static partitions waste hundreds of megabytes of expensive LPDDR4 while uncoordinated growth causes sudden `ENOMEM` failures and lost work.
+
+### What it does
+
+**memgov** is a fault-tolerant, four-layer adaptive memory governance middleware for QNX 8.0 where every layer stays safe if everything above it hangs, crashes, or loses connectivity:
+
+1. **Kernel enforcement (`procnto`)**: `RLIMIT_FREEMEM` class tiers and `RLIMIT_DATA` caps/budgets enforced directly in the kernel's allocation path with zero polling overhead.
+2. **Hardened target resource manager (`/dev/memgov` + `memgov-guard` + `memgov-agent`)**: Runs on a `_NTO_CHF_FIXED_PRIORITY` dispatch channel with 15 unused root abilities denied and locked via QNX's `procmgr_ability()`. Reacts to 4 µs kernel free-memory triggers (`procmgr_value_notify_add`), coordinates admission grants with **kernel-verified reclaim** (`credit = min(acknowledged, observed private-memory drop)`), reserves dedicated wait slots for critical processes, journals original limits in `/dev/shmem` (dual-slot CRC32, `(PID, program, start_ns)` identity), and executes **shadow-verified learned rules** autonomously on the target even if the host disconnects.
+3. **Optimizer (`memgov-studio` HiGHS MILP + `memgov-supervisor` online planner)**: Assigns dynamic per-process RAM budgets, tiers, and proactive reclaims over expiring control leases (Studio) and fenced epoch+nonce `DCMD_MEMGOV_LEASE2` leases (agent/supervisor), automatically reverting remote overrides on lease expiry.
+4. **Offline Adaptive ML & Configurable AI Verification Gate**: Built-in `advisor-ml` (causal 4-expert Hedge ensemble + drawdown tracker) and `memgov-supervisor` (demand-profile rule miner + configurable `ai.mode = disabled | failure_triggered | event_driven | unrestricted`). Optional external AI proposes semantic diagnoses and bounded rules that pass through the identical deterministic grammar → static-safety → replay → on-target shadow verification pipeline before activation.
+
+### Measured results (see linked reports for platforms and workloads)
+
+- **Delivery-van SDV cockpit (bare-metal AMD Ryzen 5 3500U, QNX 8.0, 4,114 MiB carved-out domain):**
+  - **Reactive `memgov` alone:** **−360 MiB less mean physical RAM** than static partitions (5,885 vs 6,245 MiB), **6/6** FMVSS 111 reversing deadlines (`≤ 119 ms`), route cache hits **29.9% → 86.4%** (**5.1× less decode CPU**), 5/6 uploads (22 refused).
+  - **`memgov` + target learned rule:** **264 MiB less RAM than static partitions** (8.15% of mean domain usage, 4.22% of whole-machine usage), **6/6** FMVSS 111 reversing deadlines (`≤ 133 ms`), route cache hits **29.9% → 89.3%** (**6.5× less decode CPU**), **6/6** uploads with **0 refused allocations**.
+  - **512 MiB smaller carved-out domain (3,602 MiB, CRC-32 OTA):** completes the exact same checksum-verified work at **55.7%** cache hits where static partitions collapse to **2.7%**.
+  - **Held-out unseen route (Seed 99, upgraded real OpenSSL 3 SHA-256/Ed25519 + `zlib` OTA & `liblzma -9`) & mid-run controller kill (`SIGKILL memgov-supervisor memgov-agent` at `t = 200 s`):** the frozen rule trained on Seed 7 cuts `fleet-sync` refused allocations **31 → 0**, pressure episodes **4 → 0 (`0.000 s`)**, panic cache trims **7,054 → 0 MiB**, and lifts uploads **4/6 → 6/6** — and keeps delivering **6/6 uploads and 0 pressure episodes** even after killing the supervisor and agent mid-drive.
+- **Digital cockpit A/B & capacity sweep:** Cluster allocation failures **1,733 → 0** on bare metal (**1,711 → 0** on QNX 8.0 `aarch64le`); minimum guest RAM **768 → 512 MiB (−33.3%)**; budget-aware OTA **6.98× less private RAM**.
+- **Overhead & verification:** **0.10–0.11% of 1 CPU core**, **3.5 MiB private RAM**, **44 µs** median kernel reaction; **65/65** live bare-metal QNX integration checks (48/48 with the earlier suite on QNX 8.0 `aarch64le`), **10/10** battery scenarios, **72** C++ Studio tests, and 10 host C/C++ suites (including the 4 AI modes end to end); the archived OpenAI campaigns replay exactly with `memgov-studio verify-evidence`.
+
+### How it uses QNX-specific technologies
+
+- **`src/memgov/memgov.c`**: `ChannelCreate(_NTO_CHF_FIXED_PRIORITY | _NTO_CHF_UNBLOCK | _NTO_CHF_DISCONNECT)`, `procmgr_ability()` least-privilege lockdown (15 root abilities denied & locked), `resmgr_attach("/dev/memgov")`, custom `io_read`/`io_devctl`/`io_unblock` (`MsgInfo(_NTO_MI_UNBLOCK_REQ)` + `MsgError(EINTR)`), `MsgVerifyEvent`, deferred `_RESMGR_NOREPLY` / `MsgReply` / `MsgReplyv`, `procmgr_value_notify_add(FREE_MEM | PRIVATE_MEM)`, `procmgr_event_notify_add(PROCESS_CREATE | DEATH | CONTIG_ALLOC_FAIL)`, `prlimit(RLIMIT_FREEMEM | RLIMIT_DATA)`, `MsgDeliverEvent`, `timer_create`, `SCHED_RR`.
+- **`src/memgov/memgov_guard.c` & `memgov_proc.h`**: `TimerTimeout(_NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY)` with pre-`open()` hang detection, `posix_spawn`, `DCMD_PROC_INFO` start-time identity verification, `/dev/shmem` dual-slot CRC32 journal.
+- **`src/libmemgov/libmemgov.h`**: Header-only QNX client SDK with explicit bounded pulse priorities (eliminating subscriber priority inversion), `O_CLOEXEC`, and zero-overhead no-op fallback when memgov is absent.
+- **`src/agent/memgov_agent.c` & `memgov_identify.c`**: `DCMD_PROC_MAPINFO` `/dev/shmem` orphan detection, `pci_device_find()` + CPUID platform classification, fenced `DCMD_MEMGOV_LEASE2`, Unix-socket agent protocol (`mgp/1`).
+- **`src/sdv/fleet_sync.c` & `src/sdv/ota_agent.c`**: Real QNX 8.0 system libraries (`liblzma.so.5`, `libcrypto.so.3` OpenSSL 3 SHA-256 + Ed25519, `libz.so.2`).
+- **`image/` & `image/qemu-aarch64/`**: Custom QNX 8.0 UEFI x86_64 boot image (`mkifs`, `mkfatfsimg`, `mkqnx6fsimg`, `diskimage`) and `aarch64le` QEMU image (`mkqnximage`), plus root `Makefile` and `scripts/build-qnx.ps1` (`qcc` SDP 8.0).

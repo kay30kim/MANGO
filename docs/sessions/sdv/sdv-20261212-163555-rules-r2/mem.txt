@@ -1,0 +1,3 @@
+115654684   1 ./memgov                      10r RECEIVE                    344K 3040K    512K/512K
+     pid tid name                         prio STATE                      code  data        stack
+     pid tid name                         prio STATE                      code  data        stack

@@ -54,9 +54,9 @@
         ],
         "delta": 48.138888888888886,
         "factor": 1.92822710230316,
-        "managed_session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261209-064158-cockpit-managed",
+        "managed_session": "20261209-064158-cockpit-managed",
         "managed_value": 100.0,
-        "reference_session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261209-064037-cockpit-baseline",
+        "reference_session": "20261209-064037-cockpit-baseline",
         "reference_value": 51.861111111111114,
         "round": 1
       }
@@ -108,9 +108,9 @@
         ],
         "delta": -7667712.0,
         "factor": 6.980830670926518,
-        "managed_session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261209-064007-ota-budget-managed",
+        "managed_session": "20261209-064007-ota-budget-managed",
         "managed_value": 1282048.0,
-        "reference_session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261209-063938-ota-budget-baseline",
+        "reference_session": "20261209-063938-ota-budget-baseline",
         "reference_value": 8949760.0,
         "round": 1
       }
@@ -192,9 +192,9 @@
         ],
         "delta": 3964928.0,
         "factor": 0.9955690842926784,
-        "managed_session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261209-065632-ram-contract-adaptive",
+        "managed_session": "20261209-065632-ram-contract-adaptive",
         "managed_value": 894832640.0,
-        "reference_session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261209-065353-ram-contract-plain",
+        "reference_session": "20261209-065353-ram-contract-plain",
         "reference_value": 890867712.0,
         "round": 1
       }
@@ -276,9 +276,9 @@
         ],
         "delta": 3821568.0,
         "factor": 0.9957292930217655,
-        "managed_session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261209-065632-ram-contract-adaptive",
+        "managed_session": "20261209-065632-ram-contract-adaptive",
         "managed_value": 894832640.0,
-        "reference_session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261209-065513-ram-contract-static",
+        "reference_session": "20261209-065513-ram-contract-static",
         "reference_value": 891011072.0,
         "round": 1
       }
@@ -340,9 +340,9 @@
         ],
         "delta": 0.0,
         "factor": null,
-        "managed_session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261209-064509-slow-leak-managed",
+        "managed_session": "20261209-064509-slow-leak-managed",
         "managed_value": 0.0,
-        "reference_session": "C:\\Users\\Nico\\Desktop\\programas\\qnx\\sessions\\20261209-064319-slow-leak-rules",
+        "reference_session": "20261209-064319-slow-leak-rules",
         "reference_value": 0.0,
         "round": 1
       }

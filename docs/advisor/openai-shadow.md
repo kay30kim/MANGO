@@ -1,5 +1,10 @@
 # OpenAI shadow advisor
 
+> **Retired harness.** The Python runners, wrappers and tests named on this page were removed on
+> 2026-12-12, when the repository was consolidated to C and C++; their commands below record how this
+> run was made, and the code is in the git history. What carries on (the OpenAI advisor in the studio,
+> `memgov-studio verify-evidence`) is listed in [README.md](README.md#what-remains-runnable).
+
 This sends one request to OpenAI Responses API, strictly validates the proposed
 policy, and records it beside the supplied solver plan. It has no SSH, memgov
 command, or policy-file writer. Every outcome has `applied: false`.
