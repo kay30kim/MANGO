@@ -96,20 +96,20 @@ The five persistent processes in standalone mode have distinct failure responsib
 
 ```mermaid
 flowchart TB
-  run[memgov-run] -->|starts and reaps| guard[memgov-guard]
-  run --> agent[memgov-agent]
-  run --> sup[memgov-supervisor]
+  run[mango] -->|starts and reaps| guard[mango-guard]
+  run --> agent[mango-agent]
+  run --> sup[mango-supervisor]
   guard -->|spawns, probes, recovers| core["memgov at /dev/memgov"]
   sup <-->|mgp/1 on AF_UNIX| agent
   agent <-->|stream and fenced devctl| core
   app[application with libmemgov] <-->|requests, pulses, reports| core
   core -->|prlimit and triggers| os[procnto]
-  studio[optional Studio] <-->|SSH and memgovctl| core
+  studio[optional Studio] <-->|SSH and mangoctl| core
 ```
 
-* **Fast path.** One dispatch thread owns process state, headroom accounting, grants, pressure levels, installed rules, leases and the limit journal. The 500 ms default sampling tick supplements process and memory events. The SDK is a header. `memgovctl` and the PCI identification helper are on-demand clients. No optimizer, network exchange or provider call is needed for a local decision.
+* **Fast path.** One dispatch thread owns process state, headroom accounting, grants, pressure levels, installed rules, leases and the limit journal. The 500 ms default sampling tick supplements process and memory events. The SDK is a header. `mangoctl` and the PCI identification helper are on-demand clients. No optimizer, network exchange or provider call is needed for a local decision.
 * **Control.** The local supervisor uses a C grid solver, forecasting and candidate rules. It sends the lease epoch over the socket. The agent keeps the nonce on target. The core checks the token against its live lease. A stale or partial token cannot become a local rules update after release. A retry checks canonical content against the live set, including mode, without resetting counters. Empty sets retain their version. Takeover refreshes the persisted snapshot before reconciliation. See [protocol and upgrade notes](protocol.md).
-* **Host.** The Studio optimizer uses HiGHS on the host. Its usual `memgovctl` path is a separate legacy writer with no fencing token. A live fenced lease blocks legacy control. Use `--no-optimizer` for observation during standalone operation. Avoid competing legacy writers. The optional live batch checks sample age, governor identity, expected tiers and cap preconditions. Each accepted batch consumes one rate-limit slot. Validation precedes application, but separate kernel writes are not an atomic transaction.
+* **Host.** The Studio optimizer uses HiGHS on the host. Its usual `mangoctl` path is a separate legacy writer with no fencing token. A live fenced lease blocks legacy control. Use `--no-optimizer` for observation during standalone operation. Avoid competing legacy writers. The optional live batch checks sample age, governor identity, expected tiers and cap preconditions. Each accepted batch consumes one rate-limit slot. Validation precedes application, but separate kernel writes are not an atomic transaction.
 * **Fallback.** Lease loss reclassifies remote class overrides, restores configured tiers and removes remote caps for up to all 256 tracked PIDs. A tighter legacy cap used to replace a local freeze, allowing fallback to remove it. The controller can no longer take over local leak or pressure caps. Installed rules remain active without the supervisor. The launcher reports degraded service after an agent or supervisor exit. Restart the stack to recover those helpers. A silent link can reconnect in place.
 * **Recovery.** A unique QNX name serializes participating owners. A second guard cannot clear limits before proving ownership. A failed configured journal write stops enforcement, rejects the triggering devctl and attempts to restore existing limits. Unreadable or unresolved recovery starts in observation mode, which fails standalone readiness. Inspect the logs and retained journal. Using `-s ''` explicitly disables journaling. The guard alone may retain tiers after restart exhaustion. The launcher additionally shuts down and attempts recovery after ten seconds of governor unavailability.
 
@@ -140,9 +140,9 @@ scp scripts/target/measure-core.sh "root@${target}:/data/home/root/memgov/"
 ssh "root@$target" 'cd /data/home/root/memgov && sh measure-core.sh'
 ssh "root@$target" 'cd /data/home/root/memgov/runtime-test && ./memgov-run-test --solver-only'
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/deploy.ps1 -Standalone -HostAddress $target
-ssh -t "root@$target" 'cd /data/home/root/memgov && ./memgov-run'
+ssh -t "root@$target" 'cd /data/home/root/memgov && ./mango'
 ```
 
-Check each exit status. In another terminal run `ssh "root@$target" 'cd /data/home/root/memgov && ./memgovctl status'`. Stop with Ctrl+C. A full demo deployment uses `scripts/deploy.ps1` without `-Standalone`. Both preserve existing supervisor settings. Compare the shipped `.dist` before adopting new defaults. The launcher overrides the link even with an older config. A manually started supervisor using an old local command needs `link=unix:/data/home/root/memgov/agent.sock` for the direct path.
+Check each exit status. In another terminal run `ssh "root@$target" 'cd /data/home/root/memgov && ./mangoctl status'`. Stop with Ctrl+C. A full demo deployment uses `scripts/deploy.ps1` without `-Standalone`. Both preserve existing supervisor settings. Compare the shipped `.dist` before adopting new defaults. The launcher overrides the link even with an older config. A manually started supervisor using an old local command needs `link=unix:/data/home/root/memgov/agent.sock` for the direct path.
 
 For a baseline comparison use a separate checkout of `272e060`, build and run its tests there, then copy just this revision's `measure-runtime.sh`, `memgov-status-bench` and `cluster` into its target `runtime-test` directory. Mark the binaries executable. Run the same measurement command before redeploying the revised stack. The status ABI is unchanged. Each measurement uses a new private directory and keeps its logs.

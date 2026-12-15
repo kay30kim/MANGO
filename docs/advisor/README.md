@@ -16,7 +16,7 @@ These experiments build that rung step by step, each on real QNX guests:
 | Policy benchmark | Rules vs solver vs solver + OpenAI on one cache workload, repeated and matched | 9/9 runs and 3/3 matched groups valid; no AI benefit shown | [policy-benchmark.md](policy-benchmark.md) |
 | Multi-application advisor | One guarded policy for three applications, critical application protected, whole-policy rollback | 16/16 fault-drill checks, 12/12 real-API checks; the real proposal tied the solver | [multi-app-advisor.md](multi-app-advisor.md) |
 | Multi-application benchmark | 30 jobs: steady, burst and pressure profiles and three 10-minute soaks | 29/30 jobs and 9/10 groups valid; 480,600 requests; all 10 OpenAI proposals valid, none applied | [multi-app-benchmark.md](multi-app-benchmark.md), [stability-validation.md](stability-validation.md), [evidence](../evidence/multi-benchmark/) |
-| Cache workload | The C cache service (`src/workloads/memory_workload.c`) on memgov budgets and verified reclaim | 15/15 integration checks | [cache-memgov.md](cache-memgov.md) |
+| Cache workload | The C cache service (`src/workloads/memory_workload.c`) on MANGO budgets and verified reclaim | 15/15 integration checks | [cache-memgov.md](cache-memgov.md) |
 | Memory-control reproduction | Budgets and reclaim on the map/media services, rerun with this toolchain | 6.98x less private RAM for the same OTA input; the 500 µs mean service-time target failed (904.2–1,392.8 µs) | [memory-control-verification.md](memory-control-verification.md) |
 
 ## Bottom line
@@ -33,7 +33,7 @@ been applied in a measured comparison. Still open:
 
 The historical Python harness and C++ tactical advisor are retired. The earlier pages preserve their original commands for reproducibility from Git history. The current Studio verifies archived raw evidence and evaluates forecasts without actuating from ML:
 
-- memgov-studio verify-evidence docs/evidence/multi-benchmark/20261207-233235-4d05d6.zip
-- memgov-studio forecast-bench <session directories>
+- mango-studio verify-evidence docs/evidence/multi-benchmark/20261207-233235-4d05d6.zip
+- mango-studio forecast-bench <session directories>
 
 See [standalone runtime](../standalone.md) for the current strategic provider configuration. The latest advisor tests use mocked providers, not real LLM outputs.

@@ -6,7 +6,7 @@ case "${MANGO_MODE:?}" in
     off) test ! -e /dev/memgov ;;
     on)
         test -e /dev/memgov
-        "${MANGO_RUNTIME_DIR:?}/memgovctl" status
+        "${MANGO_RUNTIME_DIR:?}/mangoctl" status
         ;;
     *) exit 2 ;;
 esac

@@ -1,7 +1,7 @@
 /*
  * memgov_invest.h - the deterministic incident investigator (portable C99, no QNX calls).
  *
- * Input: what memgov-agent measured around an incident (free RAM before and at its worst, each
+ * Input: what mango-agent measured around an incident (free RAM before and at its worst, each
  * process's private memory before and now, shared-memory objects, the memory accounting residual,
  * heap reports from cooperative processes). Output: one finding with an enumerated cause, the
  * evidence behind it, how much of the memory consumed it explains, and what it leaves unexplained.

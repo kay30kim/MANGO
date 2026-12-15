@@ -1,7 +1,7 @@
 # Experiments: learned rules, distributed supervision, network failure
 
-Every number in this document is an exact value computed from memgov's own telemetry by
-`memgov-learn-report`, or read from the supervisor's event log. Compact, path-scrubbed evidence for
+Every number in this document is an exact value computed from MANGO's own telemetry by
+`mango-learn-report`, or read from the supervisor's event log. Compact, path-scrubbed evidence for
 every run below (`report.md`, `report.json`, `meta.json`, `summary.json`, `signals.ndjson`, and
 filtered `supervisor-events.ndjson`) is committed under
 [`docs/sessions/learning/`](sessions/learning/); full raw streams (`stream.ndjson`) are written
@@ -13,7 +13,7 @@ locally to `measurements/learning/<run>/`.
 |---|---|
 | Target | bare metal: AMD Ryzen 5 3500U laptop, QNX OS 8.0.0 booted from USB, 7122 MiB visible to QNX (`qnx-amd.local`) |
 | PC | Windows 11, same LAN; the supervisor is built with MinGW gcc 16.1 |
-| memgov policy | [`config/memgov-learned.conf`](../config/memgov-learned.conf): LOW below 25 % free (exit 30 %), CRITICAL below 12 % (exit 15 %); the tile services have a 16 MiB budget and run on grants |
+| MANGO policy | [`config/memgov-learned.conf`](../config/memgov-learned.conf): LOW below 25 % free (exit 30 %), CRITICAL below 12 % (exit 15 %); the tile services have a 16 MiB budget and run on grants |
 | Workload | [`scripts/target/burst-scenario.sh`](../scripts/target/burst-scenario.sh), described below |
 | Harness | [`tools/experiments/run-learning.ps1`](../tools/experiments/run-learning.ps1) `-Mode <m>`; one fresh knowledge base per run unless `-Kb` names one |
 
@@ -29,29 +29,29 @@ burst is about 36 % (3358 MiB on this target).
 2. 10 s later `map-updater` starts. 2 s after its start it jumps to 1024 MiB for 12 s.
 3. The iteration ends; the next one starts 20 s later.
 
-Without help, the burst takes free RAM from about 36 % to about 21 %, below memgov's LOW threshold
-(25 %), for about 12 s. memgov's own policy reacts to LOW: it warns, and tightens tiers. It never
+Without help, the burst takes free RAM from about 36 % to about 21 %, below MANGO's LOW threshold
+(25 %), for about 12 s. MANGO's own policy reacts to LOW: it warns, and tightens tiers. It never
 asks the idle caches for their memory, because it has no reason to before pressure. Asking earlier
 is what a learned rule can do.
 
-### What is measured, per iteration (`memgov-learn-report`)
+### What is measured, per iteration (`mango-learn-report`)
 
-An iteration starts at the `map-updater` start that memgov records, and lasts 30 s.
+An iteration starts at the `map-updater` start that MANGO records, and lasts 30 s.
 
 | Column | Meaning |
 |---|---|
-| min free | the lowest free RAM memgov sampled (2 Hz), and its share of total |
-| LOW ms / CRIT ms | time memgov spent at LOW / CRITICAL (from its level decisions) |
+| min free | the lowest free RAM MANGO sampled (2 Hz), and its share of total |
+| LOW ms / CRIT ms | time MANGO spent at LOW / CRITICAL (from its level decisions) |
 | rule | `fired` (active rule acted), `would` (shadow rule would have acted), `-` |
-| credited | MiB that donors released and memgov verified (its private-memory drop), within the iteration |
+| credited | MiB that donors released and MANGO verified (its private-memory drop), within the iteration |
 | fails | allocation failures reported by `map-updater` |
 
 ## Modes
 
 | Mode | Where the supervisor runs | AI | Network | What it shows |
 |---|---|---|---|---|
-| plain | none (memgov alone) | — | — | the baseline: what memgov's policy does without learning |
-| rules | none: memgov loads a ruleset learned earlier | — | none | the target keeps and applies validated rules with no agent, supervisor or PC |
+| plain | none (MANGO alone) | — | — | the baseline: what MANGO's policy does without learning |
+| rules | none: MANGO loads a ruleset learned earlier | — | none | the target keeps and applies validated rules with no agent, supervisor or PC |
 | A | on the target | none | none | the full learning loop on one machine |
 | C | on the PC, over ssh | none | LAN | the same loop, distributed |
 | D | on the PC, killed after iteration 4 | none | lost | network failure: the target keeps the rules it validated |
@@ -68,7 +68,7 @@ Unless stated otherwise:
   planner is measured on its own below;
 * all runs use the same fill (3358 MiB), donors (2 × 384 MiB) and burst (1024 MiB).
 
-### Baseline (plain): memgov alone
+### Baseline (plain): MANGO alone
 
 `learn-20261209-152031-plain`
 
@@ -86,7 +86,7 @@ Unless stated otherwise:
 | 10 | 1473 (20.7%) | 12000 | 0 | - | 0 | 0 |
 
 10 of 10 iterations entered LOW, for 118 497 ms in total. None reached CRITICAL. No allocation
-failed: the burst fits, but it leaves the system under pressure for 12 s each time. memgov never
+failed: the burst fits, but it leaves the system under pressure for 12 s each time. MANGO never
 asked the idle caches for memory, because nothing asked it to make room.
 
 ### A: the whole loop on the target (no network, no AI)
@@ -119,9 +119,9 @@ What happened, from the supervisor's log:
 
    The rule passes grammar, static safety and replay (2 of 2 incidents) and is deployed in shadow
    (ruleset 1, persisted on the target).
-3. **Iteration 3.** memgov reports `rule_would_fire` 500 ms after map-updater's start. The incident
+3. **Iteration 3.** MANGO reports `rule_would_fire` 500 ms after map-updater's start. The incident
    follows 1586 ms later, so the agent records a hit. The supervisor promotes the rule (1 hit,
-   0 false alarms, Wilson lower bound 0.207) and memgov accepts it as active: it has fired in shadow
+   0 false alarms, Wilson lower bound 0.207) and MANGO accepts it as active: it has fired in shadow
    here (ruleset 2).
 4. **Iterations 4 to 10.** The rule acts every time.
 
@@ -129,9 +129,9 @@ What happened, from the supervisor's log:
    |---|---|
    | rule fires | 499.4–500.8 ms |
    | both donors' verified releases acknowledged | 534.5–537.2 ms |
-   | the burst first appears in a memgov sample | 1999–2500 ms |
+   | the burst first appears in a MANGO sample | 1999–2500 ms |
 
-   Free RAM bottoms out at 31.4 % instead of 20.5 %, and memgov never enters LOW. The agent reports
+   Free RAM bottoms out at 31.4 % instead of 20.5 %, and MANGO never enters LOW. The agent reports
    each active firing as `no_incident` (7 of 7).
 
 Totals: 3 of 10 iterations at LOW (35 499 ms), against 10 of 10 (118 497 ms) in the baseline. All 3
@@ -146,7 +146,7 @@ that version.
 
 ### rules: the learned ruleset alone, no agent, no supervisor, no PC
 
-`learn-20261209-153001-rules` starts memgov with the knowledge base that run A left on the target
+`learn-20261209-153001-rules` starts MANGO with the knowledge base that run A left on the target
 (`-r kb/ruleset.mgr`) and nothing else: no agent, no supervisor, no network.
 
 | it | min free MiB (%) | LOW ms | CRIT ms | rule | credited MiB | fails |
@@ -163,14 +163,14 @@ that version.
 | 10 | 2246 (31.5%) | 0 | 0 | fired | 768 | 0 |
 
 0 of 10 iterations at LOW. The rule fired in all 10, 499.6–500.0 ms after the start. The ruleset
-is a CRC-checked file, and memgov loads it as active, because the rule was validated on this target
+is a CRC-checked file, and MANGO loads it as active, because the rule was validated on this target
 before it was persisted. This is the autonomy the platform is built for: what was learned keeps
 working on a target that has nothing else running.
 
 ### C: the same loop with the supervisor on the PC (no AI)
 
-`learn-20261209-153946-C`: memgov-supervisor runs on the Windows PC (MinGW build) and reaches the
-agent over `ssh root@qnx-amd.local memgov-agent --link`.
+`learn-20261209-153946-C`: mango-supervisor runs on the Windows PC (MinGW build) and reaches the
+agent over `ssh root@qnx-amd.local mango-agent --link`.
 
 * Iterations 1–3 (learning): LOW for 11 999–12 000 ms each, minimum 1490–1507 MiB (20.9–21.2 %).
 * After incident 2 the miner proposes the same rule, sized from this run's donors:
@@ -188,47 +188,47 @@ not change what is learned.
 supervisor and its ssh link, with no goodbye. Iterations 5–10 then run with no supervisor anywhere.
 
 * The rule was learned and promoted in iterations 1–3, as in C.
-* When the link closed, the agent released the PC's lease. memgov logged `fallback`: "lease released
+* When the link closed, the agent released the PC's lease. MANGO logged `fallback`: "lease released
   by sup-pc (primary)", after 196 renewals, and returned to its own policy.
 * Iterations 5–10: the rule kept firing (6 of 6, 720–726 MiB credited). Minimum 2203–2245 MiB
   (30.9–31.5 %), no LOW.
 
-The validated rule lives in memgov and in the target's knowledge base, not in the supervisor, so
+The validated rule lives in MANGO and in the target's knowledge base, not in the supervisor, so
 losing the network changes nothing for the incidents that were already learned. Learning a new rule
 would wait until a supervisor is back. (The report's "fallback after" column for the `pc_lost`
 marker has no meaning: that marker has no target timestamp.)
 
 ### E: target-side link process killed (`SIGKILL`, 3 repeats)
 
-[`learn-20261210-152820-E`](sessions/learning/learn-20261210-152820-E/): `memgov-supervisor` runs on
+[`learn-20261210-152820-E`](sessions/learning/learn-20261210-152820-E/): `mango-supervisor` runs on
 the PC over SSH. Three times in a row, after `sup-pc` holds the fenced lease, the harness sends
-`SIGKILL` to `memgov-agent --link` on the target and records the signal time on QNX's monotonic clock
-(`memgov-agent --signal`).
+`SIGKILL` to `mango-agent --link` on the target and records the signal time on QNX's monotonic clock
+(`mango-agent --signal`).
 
-| repeat | signal | fallback after (ms) | memgov's reason |
+| repeat | signal | fallback after (ms) | MANGO's reason |
 |---:|---|---:|---|
 | 1 | `SIGKILL` | **0.238** | lease released by sup-pc (primary) |
 | 2 | `SIGKILL` | **0.199** | lease released by sup-pc (primary) |
 | 3 | `SIGKILL` | **0.209** | lease released by sup-pc (primary) |
 
-When the link process dies, `memgov-agent` immediately sees EOF on its Unix socket and releases the
+When the link process dies, `mango-agent` immediately sees EOF on its Unix socket and releases the
 fenced lease in **0.20–0.24 ms** (median **209 µs**). In all 3 repeats the PC supervisor reconnected
 and reacquired the fenced lease cleanly.
 
 ### F: target-side link process stalled (`SIGSTOP`, 3 repeats)
 
 [`learn-20261210-152930-F`](sessions/learning/learn-20261210-152930-F/): same setup, but the harness
-sends `SIGSTOP` to `memgov-agent --link` (simulating a half-open / stalled network with no TCP FIN or
+sends `SIGSTOP` to `mango-agent --link` (simulating a half-open / stalled network with no TCP FIN or
 RST). After 10 s the harness sends `SIGCONT`; the resumed stale link sees EOF and any late message
-is fenced by memgov's `(epoch, nonce)`.
+is fenced by MANGO's `(epoch, nonce)`.
 
-| repeat | signal | fallback after (ms) | memgov's reason |
+| repeat | signal | fallback after (ms) | MANGO's reason |
 |---:|---|---:|---|
 | 1 | `SIGSTOP` | **2,761.8** | lease expired: no renewal from sup-pc for 3495 ms |
 | 2 | `SIGSTOP` | **3,175.8** | lease expired: no renewal from sup-pc for 3374 ms |
 | 3 | `SIGSTOP` | **3,251.9** | lease expired: no renewal from sup-pc for 3311 ms |
 
-memgov expires the 3,000 ms lease on its own 500 ms tick (2.76–3.25 s after the stall, depending on
+MANGO expires the 3,000 ms lease on its own 500 ms tick (2.76–3.25 s after the stall, depending on
 time since the last renewal), reverts remote policy changes, and fences the stalled controller.
 
 ### Standalone Hedge planner (`plan=1 miner=0`, no learned rules)
@@ -257,7 +257,7 @@ with `miner=0` and `ai.provider=replay` feeding [`tests/fixtures/ai-replay.ndjso
 (explicitly labelled `replay`, never live model output), 3 iterations:
 
 * **Incident 1 (`novel: true`):** `ai_gate` consulted the provider once (`consults: 1`). Round 1
-  requested 2 typed probes (`history`, `profiles`), executed by `memgov-agent` on the laptop.
+  requested 2 typed probes (`history`, `profiles`), executed by `mango-agent` on the laptop.
 * **Round 2 proposed 2 rules:**
   * `ai-1-1`: `when growth(map-updater,2000) > 256 then reclaim(m*s,512) cooldown 60` → passed
     grammar, static safety, and replay (1/1 incidents), deployed to live QNX `memgov` as **shadow**
@@ -271,9 +271,9 @@ with `miner=0` and `ai.provider=replay` feeding [`tests/fixtures/ai-replay.ndjso
 
 ### Learning from demand profiles (delivery-van drive)
 
-The incident miner above learns from what memgov-agent snapshots when an incident opens. In the
+The incident miner above learns from what mango-agent snapshots when an incident opens. In the
 delivery-van drive ([sdv-experiment.md](sdv-experiment.md)) the incidents last 10 to 30 ms, so the
-2 Hz snapshot shows their aftermath, not their cause. memgov-supervisor therefore also profiles
+2 Hz snapshot shows their aftermath, not their cause. mango-supervisor therefore also profiles
 every program start: the peak private memory in the following 30 s, and which elastic processes
 held reclaimable memory at that moment. From these profiles it mined
 `when started(fleet-sync,5000) then reclaim(nav-maps,710)`, which went through replay (2/2
@@ -285,7 +285,7 @@ episodes. Evidence: [sessions/sdv/](sessions/sdv/).
 
 | Run | Mode | Evidence |
 |---|---|---|
-| `learn-20261209-152031-plain` | Baseline (memgov alone) | [sessions/learning/learn-20261209-152031-plain/](sessions/learning/learn-20261209-152031-plain/) |
+| `learn-20261209-152031-plain` | Baseline (MANGO alone) | [sessions/learning/learn-20261209-152031-plain/](sessions/learning/learn-20261209-152031-plain/) |
 | `learn-20261209-151007-A-noplan-r2` | Mode A (on-target learning) | [sessions/learning/learn-20261209-151007-A-noplan-r2/](sessions/learning/learn-20261209-151007-A-noplan-r2/) |
 | `learn-20261209-153001-rules` | Autonomous ruleset (offline) | [sessions/learning/learn-20261209-153001-rules/](sessions/learning/learn-20261209-153001-rules/) |
 | `learn-20261209-153946-C` | Mode C (distributed over SSH) | [sessions/learning/learn-20261209-153946-C/](sessions/learning/learn-20261209-153946-C/) |

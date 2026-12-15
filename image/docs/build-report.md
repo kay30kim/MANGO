@@ -92,7 +92,7 @@ The ELF audit of the rebuilt image inspected 190 objects with all DT_NEEDED name
 
 ## Hackathon target update (2026-12-09)
 
-The image runs the memgov repository without changes to that repository's scripts:
+The image runs the MANGO repository without changes to that repository's scripts:
 
 - sshd allows root with the operator key only (PermitRootLogin prohibit-password, AllowUsers qnxuser root). Passwords stay refused.
 - root's home is /data/home/root, an IFS link to /persist/root (mode 700). /data/home/qnxuser links to qnxuser's home /persist/home.
@@ -102,9 +102,9 @@ The image runs the memgov repository without changes to that repository's script
 
 The ELF audit inspected 192 packed objects with all DT_NEEDED names present. scripts/virtual_ssh_test.py e1000e 22431 ahci booted the image in QEMU from the SATA disk. Key logins as qnxuser and root with the repo's ssh options (MACs=hmac-sha2-512) succeeded. /persist was mounted from /dev/hd0t179, mkdir -p /data/home/root/memgov succeeded, awk ran, and pidin -F '%a %N' | awk found sshd.
 
-## memgov on the target (2026-12-09)
+## MANGO on the target (2026-12-09)
 
-The memgov repository ran unchanged against this image. The changes for larger RAM are in the memgov sources.
+The MANGO repository ran unchanged against this image. The changes for larger RAM are in the MANGO sources.
 - On the AMD laptop, scripts\deploy.ps1 and scripts\test-memgov.ps1 passed 48 of 48 checks. scripts\run-battery.ps1 passed all 10 scenarios (12 judged runs) with sizes scaled x6.95. In the cockpit A/B, the cluster lost 1,733 of 3,600 frames to memory without enforcement and none with memgov.
 - qemu.ps1 booted the same image in QEMU (TCG, 2048 MiB, /persist on /dev/hd0t179). There, 48 of 48 checks passed, and the cockpit A/B went from 1,576 frames lost to none.
 - Windows Hypervisor Platform (WHPX) did not boot the image on the development host. With the default CPU, QNX printed nothing after the UEFI loader started. With -cpu max, OVMF faulted in PlatformPei. QEMU therefore runs with TCG.

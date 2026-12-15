@@ -1,9 +1,9 @@
-# C cache integration with memgov
+# C cache integration with MANGO
 
 > **Retired harness.** The Python runners, wrappers and tests named on this page were removed on
 > 2026-12-12, when the repository was consolidated to C and C++; their commands below record how this
 > run was made, and the code is in the git history. What carries on (the OpenAI advisor in the studio,
-> `memgov-studio verify-evidence`) is listed in [README.md](README.md#what-remains-runnable).
+> `mango-studio verify-evidence`) is listed in [README.md](README.md#what-remains-runnable).
 
 The existing `memory_workload` has an opt-in `--memgov` mode. It follows the
 process's QNX memory budget and releases cached results when another managed
@@ -54,12 +54,12 @@ Files are saved under `measurements/cache-memgov/<run>/`.
 Cases compare the same 200 requests and checksums with: ordinary cache, no governor,
 a running governor with a smaller runtime cap, verified reclamation, and governor
 shutdown. The reclaim consumer asks for more than available headroom, forcing a
-real donor request. Checks require memgov to credit a positive observed private
+real donor request. Checks require MANGO to credit a positive observed private
 memory reduction, not just the client's release counter.
 
 ## Run your own QNX workload
 
-Deploy `.build/qnx/memory_workload` to QNX and start memgov as in the existing
+Deploy `.build/qnx/memory_workload` to QNX and start MANGO as in the existing
 deployment workflow. Add a rule matching the executable name, for example:
 
 ```ini
@@ -87,9 +87,9 @@ rounding and metadata and must not be labeled RSS or total QNX RAM.
 On a reclaim request, the owning thread evicts cached results and trims idle
 buffers, acknowledges released payload bytes, and keeps capacity at zero until
 the policy limit changes. Subsequent requests compute the same results using a
-temporary block. memgov independently verifies actual memory returned.
+temporary block. MANGO independently verifies actual memory returned.
 
-If memgov is absent or a connected policy/report call fails, the cache switches
+If MANGO is absent or a connected policy/report call fails, the cache switches
 to zero capacity. Processing continues if a scratch allocation still fits.
 There is no automatic reconnect; restart the workload after restoring memgov.
 Established control exchanges have a 100 ms timeout; this test covers graceful
@@ -122,7 +122,7 @@ not a general speed advantage from changing language.
 
 The local integration run `measurements/cache-memgov/20261201-235917-c66f4e`
 passed all 15 checks. The cache reported 7,602,176 payload bytes released;
-memgov credited 7,454,720 bytes after verifying the private-memory drop. All five
+MANGO credited 7,454,720 bytes after verifying the private-memory drop. All five
 executions completed the same 200 requests with matching request hashes and
 result checksums. This verifies correctness and reclamation, not a latency or
 minimum-RAM benchmark. The existing workload suite also passed all 48 QNX cases.

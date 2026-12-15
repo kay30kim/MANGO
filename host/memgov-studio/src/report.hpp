@@ -1,4 +1,4 @@
-// `memgov-studio report <session>...`: compares recorded sessions (for example baseline vs managed)
+// `mango-studio report <session>...`: compares recorded sessions (for example baseline vs managed)
 // with exact numbers taken from the recorded stream, the workloads' own terminal lines and the OTA
 // verifier logs.
 #pragma once

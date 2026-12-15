@@ -4,7 +4,7 @@
  *   gcc -std=gnu11 -Wall -Wextra -Werror tests/memgov_platform_test.c -o t && ./t tests/fixtures/platform
  *
  * Two kinds of input, never mixed up:
- *   live captures   tests/fixtures/platform/live-*.json: the exact output of memgov-identify on a
+ *   live captures   tests/fixtures/platform/live-*.json: the exact output of mango-identify on a
  *                   real target (QEMU guest, AMD bare-metal laptop), recorded on the date in the name
  *   synthetic cases built below in code: ambiguous and conflicting evidence that no available
  *                   machine produces (another hypervisor, a hidden hypervisor bit, no PCI server...)

@@ -329,7 +329,7 @@ static void http_test(const char *base) {
     check(strstr(records, "\"seq\":1") && strstr(records, "\"next\":3"),
           "HTTP page preserves records and cursor");
     free(records);
-    write_file("memgov-supervisor.log", "{\"ev\":\"solver\",\"engine\":\"c-grid\"}\n{\"ev\":\"ai_"
+    write_file("mango-supervisor.log", "{\"ev\":\"solver\",\"engine\":\"c-grid\"}\n{\"ev\":\"ai_"
                                         "gate\",\"consult\":true}\n{partial");
     records = http_call(&server, "GET", "/api/supervisor", "", "", 200);
     check(strstr(records, "c-grid") && strstr(records, "ai_gate") && !strstr(records, "partial"),
@@ -430,7 +430,7 @@ static void live_http_test(const char *base, const char *runtime_dir, const char
     while (!port && test_ms() < until) {
         char *log = small_file(output);
         if (log)
-            sscanf(log, "memgov-session: HTTP port=%u", &port);
+            sscanf(log, "mango-session: HTTP port=%u", &port);
         free(log);
         pause_ms(50);
     }
@@ -505,10 +505,10 @@ static void live_http_test(const char *base, const char *runtime_dir, const char
 }
 static void live_test(const char *base) {
     char bin[PATH_CAP];
-    check(getcwd(bin, sizeof bin) != NULL && join(run_exe, bin, "memgov-run") &&
-              join(session_exe, bin, "memgov-session") && join(web_dir, bin, "web"),
+    check(getcwd(bin, sizeof bin) != NULL && join(run_exe, bin, "mango") &&
+              join(session_exe, bin, "mango-session") && join(web_dir, bin, "web"),
           "find deployed runtime and shared screen in the current directory");
-    check(access("/dev/memgov", F_OK) != 0 && access("/dev/name/local/memgov-run", F_OK) != 0,
+    check(access("/dev/memgov", F_OK) != 0 && access("/dev/name/local/mango", F_OK) != 0,
           "isolated QNX test has no existing controller");
     char runtime_dir[PATH_CAP], output[PATH_CAP], path[PATH_CAP], replay_log[PATH_CAP];
     join(runtime_dir, base, "runtime");

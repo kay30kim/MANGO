@@ -1,5 +1,5 @@
 /*
- * memgov-guard - keeps memgov honest: the last step of the fallback ladder.
+ * mango-guard - keeps memgov honest: the last step of the fallback ladder.
  *
  * It starts memgov as its child and checks it every period:
  *   - exited:  memgov died (crash, SIGKILL) without restoring the limits it set;
@@ -15,9 +15,9 @@
  * A clean exit of memgov (status 0, e.g. `slay memgov`) ends the guard too. SIGTERM to the guard is
  * passed on to memgov, which then restores its limits itself.
  *
- * Usage: memgov-guard [-t hang_ms] [-p period_ms] [-r max_restarts] [-w window_s] [-s state_file]
+ * Usage: mango-guard [-t hang_ms] [-p period_ms] [-r max_restarts] [-w window_s] [-s state_file]
  *                     [-o status_file] -- <memgov> [memgov args...]
- * Status: one JSON line in the status file (default /dev/shmem/memgov-guard.status), rewritten on
+ * Status: one JSON line in the status file (default /dev/shmem/mango-guard.status), rewritten on
  * every change; the same lines go to stdout.
  */
 #include <errno.h>
@@ -46,7 +46,7 @@ extern char **environ;
 
 static unsigned hang_ms = 1500, period_ms = 500, max_restarts = 3, window_s = 60;
 static const char *state_path = "/dev/shmem/memgov.state";
-static const char *status_path = "/dev/shmem/memgov-guard.status";
+static const char *status_path = "/dev/shmem/mango-guard.status";
 static volatile sig_atomic_t stop_requested;
 static pid_t child = -1;
 static unsigned restarts;
@@ -82,7 +82,7 @@ static void write_status(const char *state) {
     if (!status_path || n <= 0) return;
     int fd = open(status_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);   /* one write: no rename() in /dev/shmem */
     if (fd == -1) return;
-    if (write(fd, line, (size_t)n) != n) fprintf(stderr, "memgov-guard: short write to %s\n", status_path);
+    if (write(fd, line, (size_t)n) != n) fprintf(stderr, "mango-guard: short write to %s\n", status_path);
     close(fd);
 }
 
@@ -92,11 +92,11 @@ static void write_status(const char *state) {
 static int clear_stale_limits(int keep_tiers) {
     if (!*state_path) return 0;
     name_attach_t *lock = name_attach(NULL, MG_OWNER_NAME, 0);
-    if (!lock) { perror("memgov-guard: cannot claim recovery ownership"); return 0; }
+    if (!lock) { perror("mango-guard: cannot claim recovery ownership"); return 0; }
     mg_recovery r = mg_recover_journal(state_path, keep_tiers);
     name_detach(lock, 0);
     if (r.found || r.damaged || r.unreadable)
-        fprintf(stdout, "memgov-guard: journal: %d limits, %d restored, %d process gone, %d changed since, %d failed, %d damaged slots, %d tiers kept%s\n",
+        fprintf(stdout, "mango-guard: journal: %d limits, %d restored, %d process gone, %d changed since, %d failed, %d damaged slots, %d tiers kept%s\n",
                 r.found, r.restored, r.gone, r.changed, r.failed, r.damaged, r.kept, r.unreadable ? ", unreadable: nothing touched" : "");
     last_kept = r.kept;
     return r.restored;
@@ -160,7 +160,7 @@ static pid_t spawn_memgov(char **argv, const char *note) {
     pid_t pid = -1;
     int err = posix_spawn(&pid, argv[0], NULL, NULL, args, environ);
     free(args);
-    if (err) { fprintf(stderr, "memgov-guard: cannot start %s: %s\n", argv[0], strerror(err)); return -1; }
+    if (err) { fprintf(stderr, "mango-guard: cannot start %s: %s\n", argv[0], strerror(err)); return -1; }
     return pid;
 }
 
@@ -188,7 +188,7 @@ static int wait_ready(unsigned ms) {
 static void on_signal(int sig) { (void)sig; stop_requested = 1; }
 
 static void usage(void) {
-    fprintf(stderr, "usage: memgov-guard [-t hang_ms] [-p period_ms] [-r max_restarts] [-w window_s] [-s state_file] [-o status_file] -- <memgov> [args...]\n");
+    fprintf(stderr, "usage: mango-guard [-t hang_ms] [-p period_ms] [-r max_restarts] [-w window_s] [-s state_file] [-o status_file] -- <memgov> [args...]\n");
 }
 
 int main(int argc, char **argv) {
@@ -216,13 +216,13 @@ int main(int argc, char **argv) {
     child = spawn_memgov(mg_argv, NULL);
     if (child == -1 || !wait_ready(5000)) {
         if (child != -1) { kill(child, SIGKILL); waitpid(child, NULL, 0); child = -1; }
-        fprintf(stderr, "memgov-guard: memgov did not start\n");
+        fprintf(stderr, "mango-guard: memgov did not start\n");
         return 1;
     }
     pthread_t tid;
     int error = pthread_create(&tid, NULL, probe_thread, NULL);
     if (error) {
-        fprintf(stderr, "memgov-guard: thread: %s\n", strerror(error));
+        fprintf(stderr, "mango-guard: thread: %s\n", strerror(error));
         kill(child, SIGKILL);
         while (waitpid(child, NULL, 0) == -1 && errno == EINTR) {}
         clear_stale_limits(0);
@@ -242,7 +242,7 @@ int main(int argc, char **argv) {
         uint64_t t = now_ns();
         if (waitpid(child, &status, WNOHANG) == child) {
             if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-                printf("memgov-guard: memgov stopped cleanly; guard exits\n");
+                printf("mango-guard: memgov stopped cleanly; guard exits\n");
                 child = -1;
                 write_status("stopped");
                 break;
@@ -280,12 +280,12 @@ int main(int argc, char **argv) {
         snprintf(last_reason, sizeof last_reason, "%s", reason);
         write_status("plain");
         if (giving_up) {
-            printf("memgov-guard: %u restarts within %u s; staying in plain mode: no memgov, %d static RLIMIT_FREEMEM tiers kept\n", window_restarts, window_s, last_kept);
+            printf("mango-guard: %u restarts within %u s; staying in plain mode: no memgov, %d static RLIMIT_FREEMEM tiers kept\n", window_restarts, window_s, last_kept);
             write_status("gave_up");
             continue;
         }
         char note[256];
-        snprintf(note, sizeof note, "restarted by memgov-guard: %s; cleared %d stale limits in %.1f ms", reason, last_cleared, last_recovery_ms);
+        snprintf(note, sizeof note, "restarted by mango-guard: %s; cleared %d stale limits in %.1f ms", reason, last_cleared, last_recovery_ms);
         sleep_ms(200);
         child = spawn_memgov(mg_argv, note);
         if (child == -1 || !wait_ready(5000)) {

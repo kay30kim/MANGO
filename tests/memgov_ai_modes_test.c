@@ -1,8 +1,8 @@
 /*
- * End-to-end test of memgov-supervisor's AI modes (ai.mode = disabled, failure_triggered, event_driven,
+ * End-to-end test of mango-supervisor's AI modes (ai.mode = disabled, failure_triggered, event_driven,
  * unrestricted): which closed incidents are worth one external consultation. No API key, network or VM:
  * the supervisor answers from tests/fixtures/ai-replay.ndjson (ai.provider=replay), and its agent link
- * is this same program started with --agent, a deterministic mock memgov-agent that closes two incidents:
+ * is this same program started with --agent, a deterministic mock mango-agent that closes two incidents:
  *   1  LOW, recovered and diagnosed by the deterministic layer; novelty is not sufficient
  *   2  CRITICAL with a denied grant, novel
  * Expected gates (the ai_gate events in the supervisor log):
@@ -10,7 +10,7 @@
  *   all enabled modes  1 no (resolved_or_no_failure)     2 yes (unresolved_failure)
  *
  *   gcc -std=gnu11 -Wall -Wextra -Werror tests/memgov_ai_modes_test.c -o t
- *   ./t .build/host/memgov-supervisor tests/fixtures/ai-replay.ndjson <work dir>
+ *   ./t .build/host/mango-supervisor tests/fixtures/ai-replay.ndjson <work dir>
  * Prints MEMGOV_AI_MODES_TEST_PASS when every check passes.
  */
 #include "../src/common/mg_json.h"
@@ -130,7 +130,7 @@ static int run_mode(const char *self, const char *supervisor, const char *replay
 int main(int argc, char **argv) {
     if (argc == 3 && !strcmp(argv[1], "--agent")) return agent();
     if (argc != 4) {
-        fprintf(stderr, "usage: %s <memgov-supervisor> <ai-replay.ndjson> <work dir>\n", argv[0]);
+        fprintf(stderr, "usage: %s <mango-supervisor> <ai-replay.ndjson> <work dir>\n", argv[0]);
         return 2;
     }
     /* the supervisor starts this program as its link: give it an absolute path */

@@ -1,9 +1,9 @@
 # Builds every host program with MinGW-w64 and runs the host tests.
 #   scripts\build-host.ps1 [-NoTest]
-# .build\host:   memgov-supervisor.exe (the supervisory controller, same source as the QNX build),
-#                memgov-learn-report.exe (learned-rules experiment metrics), memgov-identify.exe
+# .build\host:   mango-supervisor.exe (the supervisory controller, same source as the QNX build),
+#                mango-learn-report.exe (learned-rules experiment metrics), mango-identify.exe
 #                (--classify <file>), and the portable C unit tests
-# .build\studio: memgov-studio.exe (C++17; CMake fetches HiGHS on the first build) and studio_test.exe
+# .build\studio: mango-studio.exe (C++17; CMake fetches HiGHS on the first build) and studio_test.exe
 # Needs gcc, g++ and cmake on PATH (a Chocolatey MinGW-w64 in C:\ProgramData\mingw64 is found by itself).
 param([switch]$NoTest)
 
@@ -25,13 +25,13 @@ function Invoke-Native([string]$exe, [string[]]$arguments) {
 
 $flags = @('-std=gnu11', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-format-truncation', '-static')
 $programs = [ordered]@{
-    'memgov-supervisor'   = @('src\supervisor\memgov_supervisor.c', '-lpthread', '-lm')
-    'memgov-learn-report' = @('src\tools\memgov_learn_report.c')
-    'memgov-session'      = @('src\tools\memgov_session_main.c', '-lws2_32')
+    'mango-supervisor'   = @('src\supervisor\memgov_supervisor.c', '-lpthread', '-lm')
+    'mango-learn-report' = @('src\tools\memgov_learn_report.c')
+    'mango-session'      = @('src\tools\memgov_session_main.c', '-lws2_32')
     'memgov_session_test' = @('tests\memgov_session_test.c', '-lws2_32')
     'memgov_rules_test'   = @('tests\memgov_rules_test.c')
     'memgov_agent_test'   = @('tests\memgov_agent_test.c', '-lm')
-    'memgov-identify'     = @('src\memgov\memgov_identify.c')
+    'mango-identify'     = @('src\memgov\memgov_identify.c')
     'memgov_platform_test' = @('tests\memgov_platform_test.c')
     'memgov_policy_test'   = @('tests\memgov_policy_test.c')
     'memgov_ai_modes_test' = @('tests\memgov_ai_modes_test.c')
@@ -55,10 +55,10 @@ foreach ($name in @('index.html')) {
 Write-Host '+ cmake host\memgov-studio -> .build\studio'
 if (-not (Test-Path (Join-Path $StudioOut 'CMakeCache.txt'))) {
     $code = Invoke-Native 'cmake' @('-S', (Join-Path $Root 'host\memgov-studio'), '-B', $StudioOut, '-G', 'MinGW Makefiles')
-    if ($code -ne 0) { throw 'cmake configure failed for memgov-studio' }
+    if ($code -ne 0) { throw 'cmake configure failed for mango-studio' }
 }
 $code = Invoke-Native 'cmake' @('--build', $StudioOut, '-j', [string][Environment]::ProcessorCount)
-if ($code -ne 0) { throw 'memgov-studio build failed' }
+if ($code -ne 0) { throw 'mango-studio build failed' }
 
 if (-not $NoTest) {
     $fixtures = Join-Path $Root 'tests\fixtures\platform'
@@ -70,7 +70,7 @@ if (-not $NoTest) {
         if ($exe -like '*ai_modes_test*') {
             $work = Join-Path $Out 'ai-modes'
             New-Item -ItemType Directory -Force $work | Out-Null
-            $testArgs = @((Join-Path $Out 'memgov-supervisor.exe'), (Join-Path $Root 'tests\fixtures\ai-replay.ndjson'), $work)
+            $testArgs = @((Join-Path $Out 'mango-supervisor.exe'), (Join-Path $Root 'tests\fixtures\ai-replay.ndjson'), $work)
         }
         # Native stderr is diagnostic output; only the executable's exit code decides success.
         $previousPreference = $ErrorActionPreference

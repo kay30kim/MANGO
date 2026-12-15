@@ -219,7 +219,7 @@ function Restart-QemuTarget($t, [int]$TimeoutSec = 420) {
     return $n
 }
 
-# Makes the other scripts (deploy, test-memgov, run-battery, memgov-studio) talk to this guest.
+# Makes the other scripts (deploy, test-memgov, run-battery, mango-studio) talk to this guest.
 function Use-QemuTarget($t) {
     $env:MEMGOV_SSH_CONFIG = $t.ssh_config
     $env:MEMGOV_TARGET = $t.alias
@@ -242,7 +242,7 @@ if ($MyInvocation.InvocationName -ne '.') {
         if ($Port) { $connection += @('-p', "$Port") }
         if ($IdentityFile) { $connection += @('-i', (Resolve-Path -LiteralPath $IdentityFile).Path) }
         if ($Action -eq 'studio') {
-            $studio = Join-Path $script:QemuRoot '.build\studio\memgov-studio.exe'
+            $studio = Join-Path $script:QemuRoot '.build\studio\mango-studio.exe'
             if (!(Test-Path -LiteralPath $studio)) { throw 'Build the studio first: scripts\build-host.ps1' }
             $studioOptions = @('live','--host',$address,'--user',$User)
             if ($Port) { $studioOptions += @('--port', "$Port") }

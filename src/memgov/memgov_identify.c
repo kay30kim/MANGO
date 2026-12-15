@@ -1,15 +1,15 @@
 /*
- * memgov-identify - reports whether this QNX target runs in QEMU, on bare metal, or cannot tell,
+ * mango-identify - reports whether this QNX target runs in QEMU, on bare metal, or cannot tell,
  * with the evidence and the reasons (src/common/mg_platform.h).
  *
- *   memgov-identify            one JSON line: classification, reasons, indicators, evidence
- *   memgov-identify --text     the same for a person
- *   memgov-identify --classify <file>
+ *   mango-identify            one JSON line: classification, reasons, indicators, evidence
+ *   mango-identify --text     the same for a person
+ *   mango-identify --classify <file>
  *                              classify recorded evidence (a probe's JSON) instead of this machine
  *
  * On QNX it reads CPUID and the system page, and asks the QNX PCI server (libpci's
  * pci_device_find() only, never configuration space), so it is linked dynamically with -lpci. memgov runs it once at start and publishes the result in its
- * telemetry (DCMD_MEMGOV_PLATFORM, the "platform" event and memgovctl's hello).
+ * telemetry (DCMD_MEMGOV_PLATFORM, the "platform" event and mangoctl's hello).
  */
 #define MGP_LIBPCI
 #include "../common/mg_platform.h"
@@ -54,17 +54,17 @@ int main(int argc, char **argv) {
         if (!strcmp(argv[i], "--text")) text = 1;
         else if (!strcmp(argv[i], "--json")) text = 0;
         else if (!strcmp(argv[i], "--classify") && i + 1 < argc) from = argv[++i];
-        else { fprintf(stderr, "usage: memgov-identify [--text|--json] [--classify <evidence.json>]\n"); return 2; }
+        else { fprintf(stderr, "usage: mango-identify [--text|--json] [--classify <evidence.json>]\n"); return 2; }
     }
     static mgp_evidence e;
     if (from) {
         static char buf[64 * 1024];
         FILE *f = fopen(from, "rb");
-        if (!f) { fprintf(stderr, "memgov-identify: %s: %s\n", from, strerror(errno)); return 2; }
+        if (!f) { fprintf(stderr, "mango-identify: %s: %s\n", from, strerror(errno)); return 2; }
         size_t n = fread(buf, 1, sizeof buf - 1, f);
         fclose(f);
         buf[n] = 0;
-        if (mgp_parse(buf, n, &e) != 0) { fprintf(stderr, "memgov-identify: %s is not probe evidence\n", from); return 2; }
+        if (mgp_parse(buf, n, &e) != 0) { fprintf(stderr, "mango-identify: %s is not probe evidence\n", from); return 2; }
     } else {
         mgp_collect_cpuid(&e);
 #ifdef __QNXNTO__
@@ -82,7 +82,7 @@ int main(int argc, char **argv) {
     mw_buf w;
     mw_init(&w, out, sizeof out);
     mgp_json(&w, &e, &r);
-    if (w.overflow) { fprintf(stderr, "memgov-identify: output too large\n"); return 1; }
+    if (w.overflow) { fprintf(stderr, "mango-identify: output too large\n"); return 1; }
     printf("%s\n", out);
     return 0;
 }

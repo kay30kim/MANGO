@@ -4,24 +4,24 @@
     <!-- Host -->
     <rect x="20" y="110" width="210" height="120" fill="#7baed9" fill-opacity=".06" stroke="#7baed9"/>
     <text x="125" y="132" font-size="11" fill="#57606a">HOST PC (optional)</text>
-    <text x="125" y="160" font-size="15" font-weight="700" fill="#24292f">memgov-studio</text>
+    <text x="125" y="160" font-size="15" font-weight="700" fill="#24292f">mango-studio</text>
     <text x="125" y="182" font-size="11" fill="#57606a">one session per target</text>
     <text x="125" y="198" font-size="11" fill="#57606a">HiGHS MILP, record, replay</text>
 
     <!-- Targets -->
     <rect x="380" y="30" width="300" height="84" fill="#80b6ba" fill-opacity=".07" stroke="#80b6ba"/>
     <text x="530" y="50" font-size="11" fill="#57606a">QNX 8.0 TARGET 1</text>
-    <text x="530" y="72" font-size="14" font-weight="700" fill="#24292f">memgov runtime (mango)</text>
+    <text x="530" y="72" font-size="14" font-weight="700" fill="#24292f">MANGO runtime</text>
     <text x="530" y="91" font-size="11" fill="#57606a">/dev/memgov · guard · supervisor · procnto</text>
 
     <rect x="380" y="148" width="300" height="84" fill="#80b6ba" fill-opacity=".07" stroke="#80b6ba"/>
     <text x="530" y="168" font-size="11" fill="#57606a">QNX 8.0 TARGET 2</text>
-    <text x="530" y="190" font-size="14" font-weight="700" fill="#24292f">memgov runtime (mango)</text>
+    <text x="530" y="190" font-size="14" font-weight="700" fill="#24292f">MANGO runtime</text>
     <text x="530" y="209" font-size="11" fill="#57606a">/dev/memgov · guard · supervisor · procnto</text>
 
     <rect x="380" y="266" width="300" height="84" fill="#80b6ba" fill-opacity=".07" stroke="#80b6ba"/>
     <text x="530" y="286" font-size="11" fill="#57606a">QNX 8.0 TARGET 3</text>
-    <text x="530" y="308" font-size="14" font-weight="700" fill="#24292f">memgov runtime (mango)</text>
+    <text x="530" y="308" font-size="14" font-weight="700" fill="#24292f">MANGO runtime</text>
     <text x="530" y="327" font-size="11" fill="#57606a">/dev/memgov · guard · supervisor · procnto</text>
 
     <!-- AI -->

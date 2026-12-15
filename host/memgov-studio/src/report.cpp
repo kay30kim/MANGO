@@ -869,7 +869,7 @@ bool print_report(const std::vector<std::string> &dirs, bool as_json) {
         if (s.get("error")) std::cerr << s["session"].dump() << ": " << s["error"].dump() << "\n";
     using Fmt = std::string (*)(const Value &);
     const std::vector<std::tuple<const char *, const char *, Fmt>> rows = {
-        {"Target (detected by memgov-identify)", "platform", [](const Value &v) { return plain(v["detected"]); }},
+        {"Target (detected by mango-identify)", "platform", [](const Value &v) { return plain(v["detected"]); }},
         {"Target profile (requested)", "target_profile", plain},
         {"memgov", "memgov_mode", plain},
         {"Duration", "duration_ns", secs},

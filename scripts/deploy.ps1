@@ -2,7 +2,7 @@
 #   scripts\deploy.ps1 [-HostAddress <host-or-name>] [-NoBuild] [-Arch x86_64|aarch64le] [-Standalone]
 # -Standalone installs MANGO to /data/home/root/mango or a named local target's directory.
 # Without -Standalone, install the separate demo/test payload below.
-# root:    /data/home/root/memgov   memgov, memgovctl, memgov-guard, memgov-agent, memgov-supervisor, the tests, configs
+# root:    /data/home/root/memgov   memgov, mangoctl, mango-guard, mango-agent, mango-supervisor, the tests, configs
 #          /data/home/root/memgov/kb   the target's knowledge base (created empty, never overwritten here)
 # qnxuser: ~/memgov-demo            the workloads, installed under their use-case names:
 #   cluster, nav-cache                          (their own programs)
@@ -31,7 +31,7 @@ if (-not $NoBuild) {
 Write-Host "== Deploy to $HostAddress" -ForegroundColor Cyan
 if ($Standalone) {
     $bundle = Join-Path $Root ".build/standalone-$Arch/mango"
-    $programs = @('mango', 'memgov-session', 'memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov-agent', 'memgov-supervisor', 'memory_workload')
+    $programs = @('mango', 'mango-session', 'mango-rm', 'mangoctl', 'mango-identify', 'mango-guard', 'mango-agent', 'mango-supervisor', 'memory_workload')
     $configs = @('memgov-standalone.conf', 'memgov-supervisor.conf')
     $assets = @('web/index.html')
     foreach ($name in ($programs + $configs + $assets)) {
@@ -60,7 +60,7 @@ if ($Standalone) {
             Write-Host "Standalone directory: $dir"
         }
     }
-    $prepare = 'set -e; if test -e /dev/memgov || test -e /dev/name/local/memgov-run; then ' +
+    $prepare = 'set -e; if test -e /dev/memgov || test -e /dev/name/local/mango; then ' +
         'echo Stop the existing memgov runtime before deploying.; exit 1; fi; ' +
         "mkdir -p $dir/web; chmod 700 $dir"
     $result = Invoke-Vm $HostAddress 'root' $prepare
@@ -81,7 +81,7 @@ if ($Standalone) {
 }
 $qnx = Join-Path $Root $(if ($Arch -eq 'x86_64') { '.build\qnx' } else { ".build\qnx-$Arch" })
 $dir = '/data/home/root/memgov'
-$rootPrograms = @('memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov_policy_test', 'memgov-agent', 'memgov-supervisor', 'memgov_rules_test', 'memgov_agent_test')
+$rootPrograms = @('mango-rm', 'mangoctl', 'mango-identify', 'mango-guard', 'memgov_policy_test', 'mango-agent', 'mango-supervisor', 'memgov_rules_test', 'memgov_agent_test')
 $rootFiles = @($rootPrograms | ForEach-Object { Join-Path $qnx $_ }) +
     @('memgov-cockpit.conf', 'memgov-battery.conf', 'memgov-static.conf', 'memgov-elastic.conf', 'memgov-learned.conf', 'memgov-sdv.conf', 'memgov-cockpit-live.conf', 'memgov-multi.conf' |
       ForEach-Object { Join-Path $Root "config\$_" })
@@ -89,7 +89,7 @@ $supervisorConfig = Join-Path $Root 'config/memgov-supervisor.conf'
 foreach ($file in $rootFiles + @($supervisorConfig)) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing demo file: $file" }
 }
-$prepare = 'set -e; if test -e /dev/memgov || test -e /dev/name/local/memgov-run; then ' +
+$prepare = 'set -e; if test -e /dev/memgov || test -e /dev/name/local/mango; then ' +
     'echo Stop the existing memgov runtime before deploying.; exit 1; fi; ' +
     "mkdir -p $dir/kb; chmod 700 $dir $dir/kb"
 $result = Invoke-Vm $HostAddress 'root' $prepare

@@ -1,4 +1,4 @@
-// Unit tests of memgov-studio (run: studio_test [name-filter]). The archived sessions under
+// Unit tests of mango-studio (run: studio_test [name-filter]). The archived sessions under
 // docs/sessions are part of the test data: the tests re-judge them from their raw evidence.
 #include <algorithm>
 #include <chrono>
@@ -494,7 +494,7 @@ TEST(preloaded_cases_score_as_archived) {
 
 TEST(ssh_keeps_port_identity_and_pinned_host_file_as_arguments) {
     Args a = parse_args_from({"studio", "live", "--port", "2232", "--identity", "C:/manual keys/id_ed25519", "--known-hosts", "C:/manual keys/known_hosts"});
-    auto c = ssh_command(a, "root", "127.0.0.1", "/tmp/manual/memgovctl stream --commands");
+    auto c = ssh_command(a, "root", "127.0.0.1", "/tmp/manual/mangoctl stream --commands");
     auto pair = [&](const char *x, const char *y) {
         for (size_t i = 0; i + 1 < c.size(); i++)
             if (c[i] == x && c[i + 1] == y) return true;
@@ -598,14 +598,14 @@ TEST(platform_comes_from_memgov_and_legacy_sessions_read_not_recorded) {
     std::string d = sys::path_str(dir);
     Value sample = J(R"({"type":"sample","t_ns":1000000000,"total":1000,"free":600,"level":"ok","dry_run":false,"procs":[]})");
     sys::write_file(dir / "stream.ndjson", ndjson({J(R"({"type":"hello","interval_ms":500})"), sample}));
-    sys::write_file(dir / "meta.json", R"({"tool":"memgov-studio","target":"root@192.168.56.101:22"})");
+    sys::write_file(dir / "meta.json", R"({"tool":"mango-studio","target":"root@192.168.56.101:22"})");
     auto s = summarize(d).value();
     CHECK(s["platform"]["detected"] == "not recorded" && s["target_profile"] == "not recorded");
     std::string probe_text;
     CHECK(sys::read_file(fs::u8path(repo("tests/fixtures/platform/live-qemu-tcg-epyc-2026-12-09.json")), probe_text));
     Value hello = obj({{"type", "hello"}, {"interval_ms", 500}, {"platform", J(probe_text)}});
     sys::write_file(dir / "stream.ndjson", ndjson({hello, sample}));
-    sys::write_file(dir / "meta.json", R"({"tool":"memgov-studio","target_profile":"qemu"})");
+    sys::write_file(dir / "meta.json", R"({"tool":"mango-studio","target_profile":"qemu"})");
     s = summarize(d).value();
     CHECK(s["platform"]["detected"] == "qemu" && s["platform"]["cpu"] == "AMD EPYC Processor" && s["target_profile"] == "qemu");
     CHECK(contains(s["platform"]["reasons"][0].str_or(""), "two independent sources"));

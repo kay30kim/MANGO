@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>memgov studio</title>
+<title>MANGO Studio</title>
 <style>
 .viz-root {
   color-scheme: light;
@@ -97,12 +97,12 @@ tr.chosen td { background: var(--wash); }
 <body>
 <div class="viz-root" id="root">
   <header>
-    <h1>memgov studio</h1>
+    <h1>MANGO Studio</h1>
     <span class="pill" id="mode-pill"><span class="dot" id="link-dot"></span><b id="mode">connecting</b><span id="target"></span></span>
-    <span class="pill" id="plat-pill" title="where memgov runs, as memgov-identify classified it from CPUID and the PCI server">target: <b id="plat">not recorded</b></span>
-    <span class="pill" id="ctl-pill" title="who decides memgov's policies right now"><span class="dot" id="ctl-dot"></span>control: <b id="ctl-label">-</b></span>
+    <span class="pill" id="plat-pill" title="where MANGO runs, as mango-identify classified it from CPUID and the PCI server">target: <b id="plat">not recorded</b></span>
+    <span class="pill" id="ctl-pill" title="who decides MANGO's policies right now"><span class="dot" id="ctl-dot"></span>control: <b id="ctl-label">-</b></span>
     <span class="pill" id="rec-pill" hidden>&#9679; <b>recording</b> <span id="rec-path" class="mono"></span></span>
-    <span class="pill" id="dry-pill" hidden><b>memgov dry-run</b> decisions logged, nothing applied</span>
+    <span class="pill" id="dry-pill" hidden><b>MANGO dry-run</b> decisions logged, nothing applied</span>
     <span class="pill" id="sc-pill" hidden>scenario <b id="sc-pill-name"></b></span>
     <span class="spacer"></span>
     <label class="sub" for="window">Window</label>
@@ -131,12 +131,12 @@ tr.chosen td { background: var(--wash); }
     <div class="tile"><div class="label">Cluster frames lost to memory</div><div class="value" id="t-lost">-</div><div class="note" id="t-lost-note">&nbsp;</div></div>
     <div class="tile"><div class="label">Policy decisions</div><div class="value" id="t-dec">0</div><div class="note" id="t-dec-note">&nbsp;</div></div>
     <div class="tile"><div class="label">Solver (MILP)</div><div class="value" id="t-milp">-</div><div class="note" id="t-milp-note">&nbsp;</div></div>
-    <div class="tile"><div class="label">memgov overhead</div><div class="value" id="t-cpu">-</div><div class="note" id="t-cpu-note">&nbsp;</div></div>
+    <div class="tile"><div class="label">MANGO overhead</div><div class="value" id="t-cpu">-</div><div class="note" id="t-cpu-note">&nbsp;</div></div>
   </div>
 
   <div class="grid2">
     <div class="card">
-      <div class="card-head"><h2>System memory in use</h2><span class="sub">stacked by process; lines are the class tiers memgov enforces through RLIMIT_FREEMEM; ticks on top mark control events</span></div>
+      <div class="card-head"><h2>System memory in use</h2><span class="sub">stacked by process; lines are the class tiers MANGO enforces through RLIMIT_FREEMEM; ticks on top mark control events</span></div>
       <div class="legend" id="legend-sys"></div>
       <div class="chart" id="chart-sys"><canvas></canvas><div class="tip"></div></div>
     </div>
@@ -156,8 +156,8 @@ tr.chosen td { background: var(--wash); }
         <span class="sub">Inject a fault:</span>
         <button class="fault" data-fault="solver-hang" title="the solver thread never returns">Hang solver</button>
         <button class="fault" data-fault="studio-hang 10" title="the studio's controller and lease heartbeat stop for 10 s">Hang studio 10 s</button>
-        <button class="fault danger" data-fault="memgov-hang" title="SIGSTOP memgov on the target; memgov-guard must recover">Hang memgov</button>
-        <button class="fault danger" data-fault="memgov-kill" title="SIGKILL memgov on the target">Kill memgov</button>
+        <button class="fault danger" data-fault="memgov-hang" title="SIGSTOP the MANGO manager on the target; mango-guard must recover">Hang MANGO</button>
+        <button class="fault danger" data-fault="memgov-kill" title="SIGKILL the MANGO manager on the target">Kill MANGO</button>
         <button class="fault" data-fault="clear">Clear faults</button>
         <span id="fault-msg" class="sub"></span>
       </div>
@@ -180,7 +180,7 @@ tr.chosen td { background: var(--wash); }
       <div class="card-head"><h2>Scenario battery</h2><span class="sub">preloaded use cases, run on the VM and checked against their expectations</span></div>
       <div class="controls" style="margin-top:0">
         <select id="sc-select" style="min-width:260px"></select>
-        <select id="sc-mode"><option value="managed">managed</option><option value="rules">memgov rules only</option><option value="baseline">baseline (dry-run)</option></select>
+        <select id="sc-mode"><option value="managed">managed</option><option value="rules">MANGO rules only</option><option value="baseline">baseline (dry-run)</option></select>
         <button id="sc-run">Run on the VM</button>
         <span id="sc-msg" class="sub"></span>
       </div>
@@ -197,7 +197,7 @@ tr.chosen td { background: var(--wash); }
 
   <div class="grid2">
     <div class="card">
-      <div class="card-head"><h2>Policy decisions</h2><span class="sub">every change memgov made or refused, with its reason and latency</span></div>
+      <div class="card-head"><h2>Policy decisions</h2><span class="sub">every change MANGO made or refused, with its reason and latency</span></div>
       <div class="scroll"><table><thead><tr><th>Time</th><th>Source</th><th>Action</th><th>Process</th><th class="num">Change</th><th>Reason</th><th class="num">Latency</th></tr></thead><tbody id="decisions"></tbody></table></div>
     </div>
     <div class="card">
@@ -250,7 +250,7 @@ function advisorLabel() {
 const LEVELS = [
   { key: "advisor", label: "Adaptive ML", color: "--series-1" },
   { key: "solver", label: "Solver (MILP)", color: "--series-3" },
-  { key: "rules", label: "memgov rules", color: "--warning" },
+  { key: "rules", label: "MANGO rules", color: "--warning" },
   { key: "plain", label: "plain QNX", color: "--critical" },
 ];
 const levelOf = (k) => {
@@ -304,7 +304,7 @@ function cPanels() {
   $("record-stop").disabled = !canRecord || !st.recording;
   $("session-panel").title = st.mode === "replay" ? "Read-only saved replay" : !st.capabilities?.recording ? "Set MEMGOV_WEB_TOKEN on the server to enable recording" : "";
   const owner = sample?.control;
-  $("ctl-label").textContent = !active && st.mode !== "replay" ? "not observed" : owner?.lease ? owner.holder || owner.mode : "memgov rules";
+  $("ctl-label").textContent = !active && st.mode !== "replay" ? "not observed" : owner?.lease ? owner.holder || owner.mode : "MANGO rules";
   $("t-milp").textContent = solver ? solver.elapsed_ms + " ms" : "-";
   $("t-milp-note").textContent = solver ? `${solver.engine} · ${solver.candidates} plans${solver.timed_out ? " · time limit" : ""}` : "No solver result in recent log";
   const detail = e => Object.entries(e).filter(([k]) => !["ev", "wall", "t_ms"].includes(k)).map(([k, v]) => k + ": " + (typeof v === "object" ? JSON.stringify(v) : v)).join(" · ");
@@ -404,7 +404,7 @@ function ingest(rec) {
     case "fault": event(rec.t_ns, "fault injected", `${rec.fault}: ${rec.result}`, "⚡ " + rec.fault.split(" ")[0]); break;
     case "guard":
       state.guard = rec;
-      if (rec.state === "plain" || rec.state === "gave_up") { event(rec.t_ns, "memgov-guard", `${rec.last_reason}; cleared ${rec.last_cleared} limits in ${rec.last_recovery_ms} ms`, "plain QNX"); lane(rec.t_ns, "plain"); }
+      if (rec.state === "plain" || rec.state === "gave_up") { event(rec.t_ns, "mango-guard", `${rec.last_reason}; cleared ${rec.last_cleared} limits in ${rec.last_recovery_ms} ms`, "plain QNX"); lane(rec.t_ns, "plain"); }
       break;
     case "link":
       if (rec.state === "down") { state.linkDown = rec.t_ns; event(rec.t_ns, "link down", "the telemetry stream ended"); }
@@ -415,16 +415,16 @@ function ingest(rec) {
     case "event":
       if (rec.kind === "start") {
         state.start = rec;
-        if (rec.restart_note) { event(rec.t_ns, "memgov restarted", rec.restart_note, "↻ memgov"); lane(rec.t_ns, "plain"); lane(rec.t_ns + 1, "rules"); }
+        if (rec.restart_note) { event(rec.t_ns, "MANGO restarted", rec.restart_note, "↻ MANGO"); lane(rec.t_ns, "plain"); lane(rec.t_ns + 1, "rules"); }
       }
-      if (rec.kind === "lease") event(rec.t_ns, "lease granted", `${rec.holder} controls memgov as ${rec.mode}`);
+      if (rec.kind === "lease") event(rec.t_ns, "lease granted", `${rec.holder} controls MANGO as ${rec.mode}`);
       if (rec.kind === "fallback") {
         state.memgovFallbacks = Math.max(state.memgovFallbacks, rec.fallbacks || 0);
         state.lastFallback = rec;
-        event(rec.t_ns, "memgov fallback", `${rec.reason}; ${rec.tiers_reverted} tier(s) and ${rec.caps_removed} cap(s) undone`, "↓ memgov rules");
+        event(rec.t_ns, "MANGO fallback", `${rec.reason}; ${rec.tiers_reverted} tier(s) and ${rec.caps_removed} cap(s) undone`, "↓ MANGO rules");
         lane(rec.t_ns, "rules");
       }
-      if (rec.kind === "stale_limits_cleared") event(rec.t_ns, "stale limits", `cleared ${rec.cleared} of ${rec.found} limits left by a dead memgov`);
+      if (rec.kind === "stale_limits_cleared") event(rec.t_ns, "stale limits", `cleared ${rec.cleared} of ${rec.found} limits left by a dead MANGO`);
       if (["ruleset_loaded", "rule_would_fire", "rule_fired", "rule_demoted", "grant", "reclaim_ack", "proactive_reclaim"].includes(rec.kind)) {
         if (rec.kind === "ruleset_loaded") { state.rulesVersion = rec.version || 0; state.rulesCount = rec.rules || 0; }
         if (rec.kind === "grant") state.grantsCount++;
@@ -675,7 +675,7 @@ function drawLanes() {
     let k = "rules";
     for (const sg of state.lanes) if (sg.t <= smp.t_ns) k = sg.key;
     return `<div><b>${fmtT(smp.t_ns)}</b></div><div class="row"><span>in control</span><span>${esc(levelOf(k).label)}</span></div>` +
-      (smp.control ? `<div class="row"><span>memgov lease</span><span>${smp.control.lease ? esc(smp.control.holder + " / " + smp.control.mode) : "none (rules)"}</span></div>` : "");
+      (smp.control ? `<div class="row"><span>MANGO lease</span><span>${smp.control.lease ? esc(smp.control.holder + " / " + smp.control.mode) : "none (rules)"}</span></div>` : "");
   });
 }
 
@@ -764,7 +764,7 @@ function tiles() {
   $("t-milp-note").textContent = ms && ms.binaries != null ? `${ms.binaries} binaries, ${ms.constraints} constraints, ${ms.status}` : (ctl.solver_engine || "");
   if (!s) return;
   $("dry-pill").hidden = !s.dry_run;
-  $("proc-sub").textContent = s.dry_run ? "private memory; dashed = cap memgov would set (dry-run: not applied)" : "private memory; dashed = RLIMIT_DATA cap (budget)";
+  $("proc-sub").textContent = s.dry_run ? "private memory; dashed = cap MANGO would set (dry-run: not applied)" : "private memory; dashed = RLIMIT_DATA cap (budget)";
   const L = LEVEL[s.level] || LEVEL.ok;
   $("t-level").innerHTML = `<span class="status">${L.icon}${L.label}</span>`;
   const lv = state.start?.config?.levels_pct_free;
@@ -787,7 +787,7 @@ function tiles() {
   if (document.activeElement !== $("tn")) $("tn").value = s.tiers?.normal ?? "";
   if (document.activeElement !== $("tb")) $("tb").value = s.tiers?.background ?? "";
 }
-// What is actually in control: link down or memgov restarting -> plain; no lease -> rules; else the lease mode.
+// What is actually in control: link down or MANGO restarting -> plain; no lease -> rules; else the lease mode.
 function effectiveLevel() {
   const st = state.status, s = state.samples[state.samples.length - 1];
   if (st.mode === "live" && !st.connected) return "plain";
@@ -809,12 +809,12 @@ function ladderPanel() {
   const solverState = eff === "solver" ? "in control" : eff === "advisor" ? "checking the advisor" : faults.solver_hang ? "hung (fault)" : faults.solver_error ? "failing (fault)" : ladder.active === "rules" ? "failed, probing" : "standby";
   rows.push(row(LEVELS[1], eff === "solver" || eff === "advisor" ? ICON.ok : faults.solver_hang || faults.solver_error ? ICON.bad : ICON.warn, solverState,
     esc(ctl.solver_engine || "MILP") + (ms ? `: ${ms.variables} variables (${ms.binaries} binary), ${ms.solve_ms} ms, ${esc(ms.status)}` : "")));
-  // memgov rules
+  // MANGO rules
   rows.push(row(LEVELS[2], eff === "rules" ? ICON.warn : ICON.ok, eff === "rules" ? "in control" : "safety net (always on)",
     `leak detector, pressure levels, tiers, last-resort kill${state.memgovFallbacks ? `; ${state.memgovFallbacks} fallback(s), last: ${esc(state.lastFallback?.reason || "")}` : ""}`));
   // plain QNX
-  rows.push(row(LEVELS[3], eff === "plain" ? ICON.bad : ICON.idle, eff === "plain" ? (live && !st.connected ? "memgov unreachable" : "active") : "standby",
-    g ? `memgov-guard: ${esc(g.state)}, ${g.restarts} restart(s); ${esc(g.last_reason || "")}${g.last_cleared != null ? `, cleared ${g.last_cleared} limits in ${g.last_recovery_ms} ms` : ""}` : "memgov-guard clears every limit and restarts memgov if it dies or hangs"));
+  rows.push(row(LEVELS[3], eff === "plain" ? ICON.bad : ICON.idle, eff === "plain" ? (live && !st.connected ? "MANGO unreachable" : "active") : "standby",
+    g ? `mango-guard: ${esc(g.state)}, ${g.restarts} restart(s); ${esc(g.last_reason || "")}${g.last_cleared != null ? `, cleared ${g.last_cleared} limits in ${g.last_recovery_ms} ms` : ""}` : "mango-guard clears every limit and restarts memgov if it dies or hangs"));
   setHtml("ladder", rows.join(""));
   const probe = ladder.next_probe_s != null ? ` next probe of the level above in ${ladder.next_probe_s.toFixed(0)} s.` : "";
   const hang = faults.studio_hang_s ? ` Studio hang: ${faults.studio_hang_s.toFixed(0)} s left.` : "";
@@ -915,7 +915,7 @@ function showScenarioDesc() {
   const s = b.scenarios.find((x) => x.name === $("sc-select").value);
   if (s) {
     const modeNames = Array.isArray(s.modes) && s.modes.length ? s.modes : (s.variants && Object.keys(s.variants).length ? Object.keys(s.variants) : ["managed", "rules", "baseline"]);
-    const modeLabels = { managed: "managed", rules: "memgov rules only", baseline: "baseline (dry-run)" };
+    const modeLabels = { managed: "managed", rules: "MANGO rules only", baseline: "baseline (dry-run)" };
     const cur = $("sc-mode").value;
     $("sc-mode").innerHTML = modeNames.map((m) => `<option value="${esc(m)}">${esc(modeLabels[m] || m)}</option>`).join("");
     if (modeNames.includes(cur)) $("sc-mode").value = cur;
@@ -943,12 +943,12 @@ async function command(line) {
 $("apply-tiers").addEventListener("click", async () => {
   const s = state.samples[state.samples.length - 1];
   if (!s) return;
-  if (Number($("tn").value) !== s.tiers.normal) await command(`set-tier normal ${Number($("tn").value)} reason=operator from memgov studio`);
-  if (Number($("tb").value) !== s.tiers.background) await command(`set-tier background ${Number($("tb").value)} reason=operator from memgov studio`);
+  if (Number($("tn").value) !== s.tiers.normal) await command(`set-tier normal ${Number($("tn").value)} reason=operator from MANGO Studio`);
+  if (Number($("tb").value) !== s.tiers.background) await command(`set-tier background ${Number($("tb").value)} reason=operator from MANGO Studio`);
 });
 $("procs").addEventListener("click", (ev) => {
   const b = ev.target.closest("button.freeze");
-  if (b) command(`set-proc ${b.dataset.pid} cap=${b.dataset.cap} reason=operator froze it from memgov studio`);
+  if (b) command(`set-proc ${b.dataset.pid} cap=${b.dataset.cap} reason=operator froze it from MANGO Studio`);
 });
 document.querySelectorAll("button.fault[data-fault]").forEach((b) => b.addEventListener("click", async () => {
   const j = await post("/api/fault", b.dataset.fault);
@@ -958,7 +958,7 @@ $("opt-btn").addEventListener("click", () => post("/api/optimizer", state.status
 $("sc-select").addEventListener("change", showScenarioDesc);
 $("sc-run").addEventListener("click", async () => {
   const j = await post("/api/scenario", $("sc-select").value + " " + $("sc-mode").value);
-  $("sc-msg").textContent = j.ok ? "starting (memgov restarts first)..." : "not started: " + j.error;
+  $("sc-msg").textContent = j.ok ? "starting (MANGO restarts first)..." : "not started: " + j.error;
 });
 $("bench-run").addEventListener("click", async () => {
   const btn = $("bench-run");

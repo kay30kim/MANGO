@@ -5,7 +5,7 @@
 #
 # Each trial runs one 60 fps renderer (cluster) and three cache services (memory_workload, map-tiles and
 # media-thumbs, three programs with one binary) for <seconds>, twice: memgov OFF (plain caches, no governor)
-# and memgov ON (memgov-run with config/memgov-standalone.conf, caches started with --memgov). Trials
+# and memgov ON (mango with config/memgov-standalone.conf, caches started with --memgov). Trials
 # alternate which condition goes first so a slow start does not favour one side.
 #
 # stdout is a line protocol that the host parses; everything else goes to stderr.
@@ -20,10 +20,10 @@ umask 077
 trials=${1:-3}; seconds=${2:-30}; cache_bytes=${3:-16777216}; keys=${4:-64}; block=${5:-262144}
 requests=$((seconds * 50))     # one request every 20 ms per cache
 work=latency-run-$$
-for f in memgov-run memory_workload cluster memgov-standalone.conf memgov-supervisor.conf; do
+for f in mango memory_workload cluster memgov-standalone.conf memgov-supervisor.conf; do
     test -e "./$f" || { echo "latency-ab: missing ./$f" >&2; exit 1; }
 done
-./memgov-run --help > latency-help.$$ 2>&1; grep -q 'stop|restart' latency-help.$$ || { rm -f latency-help.$$; echo 'latency-ab: ./memgov-run is too old (no stop command); rebuild and redeploy.' >&2; exit 1; }
+./mango --help > latency-help.$$ 2>&1; grep -q 'stop|restart' latency-help.$$ || { rm -f latency-help.$$; echo 'latency-ab: ./mango is too old (no stop command); rebuild and redeploy.' >&2; exit 1; }
 rm -f latency-help.$$
 test ! -e /dev/memgov || { echo 'latency-ab: memgov is already running; stop it first.' >&2; exit 1; }
 mkdir -p "$work/data" && chmod 700 "$work" "$work/data"
@@ -31,7 +31,7 @@ ln -f memory_workload map-tiles
 ln -f memory_workload media-thumbs
 
 stop_all() {
-    ./memgov-run stop >/dev/null 2>&1
+    ./mango stop >/dev/null 2>&1
     for p in cluster memory_workload map-tiles media-thumbs; do slay -s TERM "$p" >/dev/null 2>&1; done
 }
 trap 'stop_all; exit 130' INT TERM
@@ -44,7 +44,7 @@ one() {  # one <trial> <mode>
     mkdir "$out"
     flags=""
     if [ "$mode" = on ]; then
-        ./memgov-run -c memgov-standalone.conf -s memgov-supervisor.conf -d "$PWD/$work/data" > "$out/run.log" 2>&1
+        ./mango -c memgov-standalone.conf -s memgov-supervisor.conf -d "$PWD/$work/data" > "$out/run.log" 2>&1
         i=0
         while [ ! -e /dev/memgov ] && [ "$i" -lt 15 ]; do sleep 1; i=$((i + 1)); done
         test -e /dev/memgov || { echo "latency-ab: memgov did not start" >&2; cat "$out/run.log" >&2; exit 1; }
@@ -62,7 +62,7 @@ one() {  # one <trial> <mode>
         sleep 1; i=$((i + 1))
     done
     wait $p1 $p2 $p3 $pc
-    if [ "$mode" = on ]; then ./memgov-run stop >> "$out/run.log" 2>&1; i=0
+    if [ "$mode" = on ]; then ./mango stop >> "$out/run.log" 2>&1; i=0
         while [ -e /dev/memgov ] && [ "$i" -lt 15 ]; do sleep 1; i=$((i + 1)); done
     fi
     for app in memory_workload map-tiles media-thumbs; do

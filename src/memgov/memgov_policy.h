@@ -116,7 +116,7 @@ static inline void mg_config_default(mg_config *c) {
     static const char *const system[] = {
         "procnto*", "memgov*", "sshd*", "io-sock*", "io-pkt*", "devc-*", "devb-*", "devu-*", "devf-*",
         "devs-*", "devnp-*", "slogger*", "pipe", "random", "mqueue", "dumper", "pci-server*", "smmuman",
-        "rsrcdbmgr", "fsevmgr", "fs-*", "tinit", "login", "sh", "ksh", "su", "pidin", "memgovctl*", "qconn",
+        "rsrcdbmgr", "fsevmgr", "fs-*", "tinit", "login", "sh", "ksh", "su", "pidin", "mangoctl*", "qconn",
         "dhcpcd*", "mdnsd", "inetd", "syslogd", "devd-*", "io-usb*", "io-audio*", "io-hid*", "screen",
         "spawner*", "launcher*", "plms*", "slm*", "ssh", "scp", "sftp-server"
     };
@@ -691,7 +691,7 @@ static inline int mg_remote_set_tier(mg_config *c, mg_state *st, int cls, uint32
 
 /* ---------- controller lease (fallback when the host controller stops) ----------
  *
- * A host controller (memgov-studio's advisor or solver) holds a lease that it renews about once a
+ * A host controller (mango-studio's advisor or solver) holds a lease that it renews about once a
  * second. Its tier and cap changes only make sense while it is alive: if it hangs, crashes or loses
  * the link, the lease expires and memgov falls back to its own rules. The fallback puts every
  * class tier back to its configured value and removes every cap set remotely; caps memgov set

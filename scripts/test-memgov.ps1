@@ -1,6 +1,6 @@
 # Builds and copies the C target tests and their fixtures, then runs them on QNX as root:
 #   memgov_integration_test   the integration checks (in /data/home/root/memgov)
-#   memgov-run-test           the standalone runtime memgov-run, its helpers and the C solver
+#   memgov-run-test           the standalone runtime mango, its helpers and the C solver
 #   memgov-advisor-test       the supervisor's advisor: contract, providers, mocked API exchanges
 #   memgov_session_test       C recording, replay, reports and live HTTP/Studio delivery
 # The last three run in /data/home/root/memgov/runtime-test, with their own copies of the runtime and its
@@ -13,11 +13,11 @@ $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'vm-common.ps1')
 $HostAddress = Resolve-VmAddress $Root $HostAddress
-$programs = @('memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov_policy_test',
-              'memgov_integration_test', 'memgov-agent', 'memgov_rules_test', 'memgov_agent_test',
+$programs = @('mango-rm', 'mangoctl', 'mango-identify', 'mango-guard', 'memgov_policy_test',
+              'memgov_integration_test', 'mango-agent', 'memgov_rules_test', 'memgov_agent_test',
               'mem-hog', 'ota-verify', 'tile-service')
-$runtime = @('memgov-run', 'memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov-agent', 'memgov-supervisor',
-             'memory_workload', 'memgov-run-test', 'memgov-advisor-test', 'memgov-session', 'memgov_session_test', 'cluster', 'memgov-status-bench')
+$runtime = @('mango', 'mango-rm', 'mangoctl', 'mango-identify', 'mango-guard', 'mango-agent', 'mango-supervisor',
+             'memory_workload', 'memgov-run-test', 'memgov-advisor-test', 'mango-session', 'memgov_session_test', 'cluster', 'memgov-status-bench')
 $build = @($programs + $(if ($IntegrationOnly) { @() } else { $runtime })) | Select-Object -Unique
 if (-not $NoBuild) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-qnx.ps1') -Arch $Arch -Target ($build -join ',')
@@ -37,7 +37,7 @@ foreach ($file in $files + $(if ($IntegrationOnly) { @() } else { $runtimeFiles 
 }
 $dir = '/data/home/root/memgov'
 $prepare = 'set -e; if test -e /dev/name/local/memgov-integration-test; then echo Integration test already running.; exit 1; fi; ' +
-    'for p in $(pidin -F %N); do case $p in memgov|memgov-guard|memgov-run) ' +
+    'for p in $(pidin -F %N); do case $p in memgov|mango-guard|mango) ' +
     'echo Stop the existing memgov runtime or test first.; exit 1;; esac; done; ' + "mkdir -p $dir/runtime-test; chmod 700 $dir $dir/runtime-test"
 $result = Invoke-Vm $HostAddress 'root' $prepare
 if ($LASTEXITCODE -ne 0) { throw "Cannot prepare test deployment: $result" }

@@ -3,7 +3,7 @@
 > **Retired harness.** The Python runners, wrappers and tests named on this page were removed on
 > 2026-12-12, when the repository was consolidated to C and C++; their commands below record how this
 > run was made, and the code is in the git history. What carries on (the OpenAI advisor in the studio,
-> `memgov-studio verify-evidence`) is listed in [README.md](README.md#what-remains-runnable).
+> `mango-studio verify-evidence`) is listed in [README.md](README.md#what-remains-runnable).
 
 This verification reproduces memory budgets and verified
 idle-cache reclamation. It does not connect an AI advisor or establish the minimum
@@ -35,7 +35,7 @@ VM installer.
 
 | Experiment | What is checked |
 | --- | --- |
-| OTA baseline, 1024 MiB guest | Whole-file buffer with observation-only memgov |
+| OTA baseline, 1024 MiB guest | Whole-file buffer with observation-only MANGO |
 | OTA managed, 1024 MiB guest | Same bytes and CRC, 2 MiB policy, observed cap and resident private memory |
 | Static cache, 512 MiB guest | Two services with fixed budgets, same scenario work |
 | Adaptive cache, 512 MiB guest | Grants and verified idle-cache reclaim, same scenario work |

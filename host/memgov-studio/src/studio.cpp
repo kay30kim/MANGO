@@ -35,20 +35,20 @@ static std::vector<std::string> secret_env = {"OPENAI_API_KEY"};
 [[noreturn]] void usage() {
     std::cerr << "SSH options: --identity <path> --known-hosts <path>\n";
     std::cerr << "usage:\n"
-                 "  memgov-studio live --host <ip> [--user root] [--port 22] [--target-profile qemu|bare-metal] [--ctl <path>] [--record <name>] [--sessions <dir>]\n"
+                 "  mango-studio live --host <ip> [--user root] [--port 22] [--target-profile qemu|bare-metal] [--ctl <path>] [--record <name>] [--sessions <dir>]\n"
                  "                     [--no-optimizer] [--dry-run] [--interval <s>] [--reserve-mib <n>]\n"
                  "                     [--solver-deadline-ms <n>] [--retry-s <s>] [--http <addr>] [--duration <s>] [--open]\n"
-                 "  memgov-studio battery --host <ip> [--only a,b] [--modes managed,baseline] [--repeat 1..100] [--seconds <s>] [--battery <file>] [--open]\n"
-                 "  memgov-studio replay <session> [--speed <x>] [--optimizer] [--http <addr>] [--open]\n"
-                 "  memgov-studio optimize <session> [--every <s>]\n"
-                 "  memgov-studio bench [--json]\n"
-                 "  memgov-studio forecast-bench <session>... [--json]\n"
-                 "  memgov-studio plms <memgov.conf> [--session <dir>]\n"
-                 "  memgov-studio report <session>... [--json]\n"
-                 "  memgov-studio sdv-report <run>... [--json]\n"
-                 "  memgov-studio verify <scenario-session>... [--json]\n"
-                 "  memgov-studio verify-evidence <campaign.zip|dir>\n"
-                 "  memgov-studio capacity <sweep-dir>... [--scenario ram-contract] [--reference static] [--target adaptive] [--json]\n"
+                 "  mango-studio battery --host <ip> [--only a,b] [--modes managed,baseline] [--repeat 1..100] [--seconds <s>] [--battery <file>] [--open]\n"
+                 "  mango-studio replay <session> [--speed <x>] [--optimizer] [--http <addr>] [--open]\n"
+                 "  mango-studio optimize <session> [--every <s>]\n"
+                 "  mango-studio bench [--json]\n"
+                 "  mango-studio forecast-bench <session>... [--json]\n"
+                 "  mango-studio plms <memgov.conf> [--session <dir>]\n"
+                 "  mango-studio report <session>... [--json]\n"
+                 "  mango-studio sdv-report <run>... [--json]\n"
+                 "  mango-studio verify <scenario-session>... [--json]\n"
+                 "  mango-studio verify-evidence <campaign.zip|dir>\n"
+                 "  mango-studio capacity <sweep-dir>... [--scenario ram-contract] [--reference static] [--target adaptive] [--json]\n"
                  ;
     std::exit(2);
 }
@@ -298,9 +298,9 @@ const char *lease_holder(const Args &) { return "studio"; }
 
 // ---------------------------------------------------------------- the link to memgov
 
-// Keeps the SSH link up: reads NDJSON from memgovctl, writes commands to it, reconnects. After a
+// Keeps the SSH link up: reads NDJSON from mangoctl, writes commands to it, reconnects. After a
 // reconnect it asks for the last 256 records and drops the ones it already has, so a restarted
-// memgov's start event (with memgov-guard's note) is never missed.
+// memgov's start event (with mango-guard's note) is never missed.
 static void link_loop(std::shared_ptr<Shared> shared, std::string host) {
     auto a = shared->args;
     bool first = true;
@@ -381,8 +381,8 @@ static void link_loop(std::shared_ptr<Shared> shared, std::string host) {
             }
         }
         shared->host_record(obj({{"type", "link"}, {"t_ns", (unsigned long long)shared->t_ns()}, {"state", "down"}}));
-        // What happened on the target? memgov-guard keeps a status line in RAM.
-        if (auto r = ssh_run(*a, "root", host, "cat /dev/shmem/memgov-guard.status 2>/dev/null", 6)) {
+        // What happened on the target? mango-guard keeps a status line in RAM.
+        if (auto r = ssh_run(*a, "root", host, "cat /dev/shmem/mango-guard.status 2>/dev/null", 6)) {
             for (auto &l : split(r.value(), '\n')) {
                 std::string ln = l;
                 if (!ln.empty() && ln.back() == '\r') ln.pop_back();
@@ -621,7 +621,7 @@ Result<std::string> apply_fault(Shared &shared, const std::string &spec) {
     } else if (kind == "memgov-hang" || kind == "memgov-kill") {
         bool hang = kind == "memgov-hang";
         auto sent = shared.send_command(hang ? "fault hang-memgov" : "fault kill-memgov");
-        r = sent ? R(std::string(hang ? "SIGSTOP to memgov; memgov-guard should recover" : "SIGKILL to memgov; memgov-guard should recover"))
+        r = sent ? R(std::string(hang ? "SIGSTOP to the MANGO manager; mango-guard should recover" : "SIGKILL to the MANGO manager; mango-guard should recover"))
                  : R::err(sent.error());
     } else if (kind == "clear") {
         shared.faults.solver_hang = false;
@@ -644,14 +644,14 @@ static std::thread start_ui(const std::shared_ptr<Shared> &shared, const std::st
     auto listener = http::bind(addr, &error);
     if (!listener) {
         // Recording and planning keep working without the UI.
-        std::cerr << "memgov-studio: cannot serve the UI on " << addr << " or the next 49 ports: " << error << "\n";
+        std::cerr << "mango-studio: cannot serve the UI on " << addr << " or the next 49 ports: " << error << "\n";
         return std::thread([] {
             while (true) sleep_s(3600);
         });
     }
     std::string bound = listener->local_addr();
     std::thread t(http::serve, std::shared_ptr<sys::Listener>(std::move(listener)), shared);
-    std::cout << "memgov-studio: UI at http://" << bound << "/\n" << std::flush;
+    std::cout << "mango-studio: UI at http://" << bound << "/\n" << std::flush;
     if (open) sys::open_browser("http://" + bound + "/");
     return t;
 }
@@ -704,15 +704,15 @@ static void finish(Shared &shared, const Value &extra) {
     }
     std::lock_guard<std::mutex> g(shared.recorder_m);
     if (shared.recorder) {
-        if (shared.recorder->finish(extra)) std::cout << "memgov-studio: session saved in " << sys::path_str(shared.recorder->dir) << "\n" << std::flush;
-        else std::cerr << "memgov-studio: could not finish the session\n";
+        if (shared.recorder->finish(extra)) std::cout << "mango-studio: session saved in " << sys::path_str(shared.recorder->dir) << "\n" << std::flush;
+        else std::cerr << "mango-studio: could not finish the session\n";
     }
 }
 
 static Value load_battery(const Args &a) {
     auto b = scenario::load(a.battery);
     if (!b) {
-        std::cerr << "memgov-studio: " << b.error() << "\n";
+        std::cerr << "mango-studio: " << b.error() << "\n";
         std::exit(2);
     }
     return b.value();
@@ -720,7 +720,7 @@ static Value load_battery(const Args &a) {
 
 static std::pair<std::shared_ptr<Shared>, std::string> start_live(std::shared_ptr<const Args> a) {
     if (!a->host) {
-        std::cerr << "memgov-studio: --host is required (or set MEMGOV_HOST)\n";
+        std::cerr << "mango-studio: --host is required (or set MEMGOV_HOST)\n";
         std::exit(2);
     }
     std::string host = *a->host;
@@ -732,7 +732,7 @@ static std::pair<std::shared_ptr<Shared>, std::string> start_live(std::shared_pt
     status.dry_run = a->dry_run;
     auto shared = new_shared(status, a, load_battery(*a));
     if (a->record) {
-        Value meta = obj({{"tool", "memgov-studio"}, {"version", STUDIO_VERSION_STR}, {"mode", "live"}, {"target", target}, {"memgovctl", a->ctl},
+        Value meta = obj({{"tool", "mango-studio"}, {"version", STUDIO_VERSION_STR}, {"mode", "live"}, {"target", target}, {"mangoctl", a->ctl},
                           {"created_utc", utc_stamp(sys::now_unix())}, {"args", strings(a->raw)}, {"git_commit", opt_str(git_commit())},
                           {"target_profile", opt_str(a->target_profile)},
                           {"planning", obj({{"enabled", a->optimizer}, {"interval_s", a->interval_s}, {"horizon_s", 30}, {"reserve_mib", a->reserve_mib},
@@ -740,10 +740,10 @@ static std::pair<std::shared_ptr<Shared>, std::string> start_live(std::shared_pt
         std::string error;
         auto r = Recorder::create(sys::fs::u8path(a->sessions), *a->record, meta, &error);
         if (!r) {
-            std::cerr << "memgov-studio: cannot create the session: " << error << "\n";
+            std::cerr << "mango-studio: cannot create the session: " << error << "\n";
             std::exit(1);
         }
-        std::cout << "memgov-studio: recording to " << sys::path_str(r->dir) << "\n" << std::flush;
+        std::cout << "mango-studio: recording to " << sys::path_str(r->dir) << "\n" << std::flush;
         {
             std::lock_guard<std::mutex> g(shared->store_m);
             shared->store.status.recording = sys::path_str(r->dir);
@@ -789,7 +789,7 @@ static int battery(std::shared_ptr<const Args> a) {
     for (auto &n : a->only)
         if (!scenario::find(definitions, n)) unknown = true;
     if (list.empty() || unknown) {
-        std::cerr << "memgov-studio: unknown or empty scenario selection: " << join(a->only, ",") << "\n";
+        std::cerr << "mango-studio: unknown or empty scenario selection: " << join(a->only, ",") << "\n";
         std::exit(2);
     }
     std::vector<std::pair<const Value *, std::vector<std::pair<size_t, std::string>>>> sched;
@@ -829,7 +829,7 @@ static int battery(std::shared_ptr<const Args> a) {
                 for (auto it = ws->rbegin(); it != ws->rend(); ++it) delays.push_back((*it)["start_s"].u64_or(0));
                 for (size_t i = 0; i < ws->size(); i++) (*ws)[i]["start_s"] = Value((unsigned long long)delays[i]);
             }
-            std::cout << "memgov-studio: round " << round << "/" << a->repeats << ": scenario " << sc["name"].str_or("") << " (" << mode
+            std::cout << "mango-studio: round " << round << "/" << a->repeats << ": scenario " << sc["name"].str_or("") << " (" << mode
                       << "): " << sc["title"].str_or("") << "\n"
                       << std::flush;
             auto r = scenario::run(shared, *a, host, shared->battery, sc, mode);
@@ -873,12 +873,12 @@ static int battery(std::shared_ptr<const Args> a) {
         Array pa(pairs.begin(), pairs.end());
         saved = !ec && sys::write_file(dir / "battery.md", md) && sys::write_file(dir / "battery.json", Value(slim).pretty()) &&
                 sys::write_file(dir / "paired.json", Value(pa).pretty());
-        if (saved) std::cout << "memgov-studio: battery results in " << sys::path_str(dir) << "\n";
+        if (saved) std::cout << "mango-studio: battery results in " << sys::path_str(dir) << "\n";
         else std::cerr << "failed to save battery results in " << sys::path_str(dir) << "\n";
     }
     auto names = scenario::all_names(shared->battery);
     if (!isolated) ssh_run(*a, "root", host,
-            "for p in memgov-guard memgov " + join(names, " ") + "; do slay -s TERM $p >/dev/null 2>&1; done; sleep 1; rm -f /dev/shmem/memgov.state", 30);
+            "for p in mango-guard mango-rm " + join(names, " ") + "; do slay -s TERM $p >/dev/null 2>&1; done; sleep 1; rm -f /dev/shmem/memgov.state", 30);
     finish(*shared, obj({{"stopped", "battery"}}));
     bool failed = false;
     for (auto &r : results)
@@ -893,7 +893,7 @@ static std::vector<std::string> read_stream_or_exit(const std::string &dir) {
     std::vector<std::string> lines;
     std::string err;
     if (!read_stream(dir, lines, &err)) {
-        std::cerr << "memgov-studio: cannot read " << dir << ": " << err << "\n";
+        std::cerr << "mango-studio: cannot read " << dir << ": " << err << "\n";
         std::exit(1);
     }
     return lines;
@@ -1001,7 +1001,7 @@ static int plms(const Args &a) {
     if (!a.pos) usage();
     std::string text;
     if (!sys::read_file(sys::fs::u8path(*a.pos), text)) {
-        std::cerr << "memgov-studio: cannot read " << *a.pos << "\n";
+        std::cerr << "mango-studio: cannot read " << *a.pos << "\n";
         std::exit(1);
     }
     std::map<std::string, uint64_t> tiers{{"normal", 900}, {"background", 750}};
@@ -1041,11 +1041,11 @@ static int plms(const Args &a) {
                     if (auto t = (*last)["tiers"][c].as_u64()) tiers[c] = *t;
                 source = *a.pos + " with tiers tuned in " + *a.session;
             } else
-                std::cerr << "memgov-studio: warning: session " << *a.session << " contains no sample records; using config tiers\n";
+                std::cerr << "mango-studio: warning: session " << *a.session << " contains no sample records; using config tiers\n";
         } else
-            std::cerr << "memgov-studio: warning: cannot read session " << *a.session << ": " << err << "; using config tiers\n";
+            std::cerr << "mango-studio: warning: cannot read session " << *a.session << ": " << err << "; using config tiers\n";
     }
-    std::cout << "# PLMS launch limits generated by memgov-studio from " << source << "\n";
+    std::cout << "# PLMS launch limits generated by mango-studio from " << source << "\n";
     std::cout << "# Paste each rlimits line into the task block that starts the matching program.\n";
     std::cout << "# RLIMIT_FREEMEM is in tenths of a percent of total RAM; RLIMIT_DATA is in bytes.\n";
     for (auto &r : rules) {

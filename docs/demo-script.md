@@ -20,7 +20,7 @@
 ## Beat 1 (`0:00 – 0:38`) — Hook & The Six Cockpit Processes (`b1_container.tsx`)
 
 ### What is spoken (English Voiceover — replace `Nico` with your own live voice when recording)
-> "Hi, I'm Nico. With RAM prices soaring, every extra gigabyte multiplies across millions of vehicles. So we built memgov, an intelligent, AI-assisted memory middleware for QNX 8.0. On bare metal, we test six real cockpit processes in one fixed four-gigabyte container: critical cluster and reversing camera, elastic map cache and voice assistant, plus OpenSSL OTA and a third-party log uploader. Because QNX wires physical RAM immediately, overlapping peaks hit the ceiling and fail."
+> "Hi, I'm Nico. With RAM prices soaring, every extra gigabyte multiplies across millions of vehicles. So we built MANGO, an intelligent, AI-assisted memory middleware for QNX 8.0. On bare metal, we test six real cockpit processes in one fixed four-gigabyte container: critical cluster and reversing camera, elastic map cache and voice assistant, plus OpenSSL OTA and a third-party log uploader. Because QNX wires physical RAM immediately, overlapping peaks hit the ceiling and fail."
 
 ### What appears and animates on screen
 - **`0:00 – 0:02.5`:** Matte graphite `#1B1C1F` canvas fades in. On the left, the 16:9 **Presenter Hero** frame (`PRESENTER INTRO · 16:9`) sits beneath the minimal header `memgov · QNX 8.0`.
@@ -47,7 +47,7 @@
 ## Beat 3 (`1:05 – 1:35`) — Why It Works: Process Tiers, Policies & Verified Reclaim (`b3_memgov.tsx`)
 
 ### What is spoken (English Voiceover)
-> "Why does it work with zero kernel changes? First, memgov classifies processes by criticality and enforces kernel memory tiers inside procnto: background stops earliest, normal above it, keeping open headroom for critical tasks. Second, in reverse, the orange camera asks memgov for room. memgov pulses the purple cache, verifies its physical memory dropped, and grants that space in milliseconds."
+> "Why does it work with zero kernel changes? First, MANGO classifies processes by criticality and enforces kernel memory tiers inside procnto: background stops earliest, normal above it, keeping open headroom for critical tasks. Second, in reverse, the orange camera asks MANGO for room. MANGO pulses the purple cache, verifies its physical memory dropped, and grants that space in milliseconds."
 
 ### What appears and animates on screen
 - **Top-left tag:** `QNX 8.0 · /dev/memgov`.
@@ -63,7 +63,7 @@
 ## Beat 4 (`1:35 – 2:04`) — MILP Solver & AI Memory Prediction Behind a Safety Shield (`b4_optimizer_ai.tsx`)
 
 ### What is spoken (English Voiceover)
-> "Third-party code like the red uploader never calls memgov, so reactive recovery dumps the whole purple cache. Above the target, our MILP optimizer solver computes memory budgets while an AI layer learns recurring bursts to predict memory demand ahead of time. Every proposal hits a deterministic safety shield and shadow test: unsafe rules bounce off, while the verified rule frees cold tiles before the uploader allocates."
+> "Third-party code like the red uploader never calls MANGO, so reactive recovery dumps the whole purple cache. Above the target, our MILP optimizer solver computes memory budgets while an AI layer learns recurring bursts to predict memory demand ahead of time. Every proposal hits a deterministic safety shield and shadow test: unsafe rules bounce off, while the verified rule frees cold tiles before the uploader allocates."
 
 ### What appears and animates on screen
 - **Top stage (`1:35 – 1:44`) — Reactive Stop 2 Zoom (`memgov_c1`, `t = 30..64 s`):**
@@ -80,7 +80,7 @@
 ## Beat 5 (`2:04 – 2:27`) — Half a Gigabyte Less RAM & Offline Autonomy (`b5_stress_offline.tsx`)
 
 ### What is spoken (English Voiceover)
-> "Now cut half a gigabyte of physical RAM. Static partitions crush the purple cache to almost nothing, while memgov finishes every upload, OpenSSL update, and camera deadline on less hardware. Even on an unseen route when we kill the supervisor and AI agent mid-drive, the target's verified rule protects every remaining stop offline."
+> "Now cut half a gigabyte of physical RAM. Static partitions crush the purple cache to almost nothing, while MANGO finishes every upload, OpenSSL update, and camera deadline on less hardware. Even on an unseen route when we kill the supervisor and AI agent mid-drive, the target's verified rule protects every remaining stop offline."
 
 ### What appears and animates on screen
 - **Part 1 (`2:04 – 2:17`) — Live `−512 MiB` Hardware Cut:**
@@ -96,7 +96,7 @@
 ## Beat 6 (`2:27 – 2:43`) — Memorable Close (`b6_close.tsx`)
 
 ### What is spoken (English Voiceover)
-> "RAM isn't getting cheaper, but memory management just got smarter. Don't buy another gigabyte. Govern the ones you already ship. memgov for QNX 8.0."
+> "RAM isn't getting cheaper, but memory management just got smarter. Don't buy another gigabyte. Govern the ones you already ship. MANGO for QNX 8.0."
 
 ### What appears and animates on screen
 - **`2:27 – 2:36`:** Direct visual payoff of the opening hook: a matte `governed RAM` container smoothly expands its usable interior while an extra `+1 GiB $$$` memory module next to it receives a crisp oxide-red diagonal slash (`✕`).

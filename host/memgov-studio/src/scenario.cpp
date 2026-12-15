@@ -1,6 +1,6 @@
 // Preloaded scenario battery (scenarios/battery.json, embedded in the executable).
 //
-// Running one scenario on the target: stop leftovers, start memgov under memgov-guard with the
+// Running one scenario on the target: stop leftovers, start memgov under mango-guard with the
 // scenario's config (dry-run for a baseline), wait for the live link to see the new memgov, record a
 // session, start the workloads as qnxuser (each with its own start delay), inject the listed faults
 // on time, stop everything, copy the workload logs into the session and check the expectations
@@ -165,7 +165,7 @@ Result<ModeSpec> mode_spec(const Value &sc, const std::string &mode) {
         m.judged = mode == "managed";
     }
     if (m.base != "baseline" && m.base != "rules" && m.base != "managed") return R::err("unknown scenario mode: " + mode);
-    if (!shell_safe(m.config)) return R::err("invalid memgov config name for " + mode + ": " + m.config);
+    if (!shell_safe(m.config)) return R::err("invalid MANGO config name for " + mode + ": " + m.config);
     for (auto &[k, val] : m.vars)
         if (!shell_safe(k) || !val.as_str() || !shell_safe(*val.as_str())) return R::err("invalid workload variable " + k + " for " + mode);
     if (auto cycle = sc["cycle_seconds"].as_u64()) {
@@ -347,7 +347,7 @@ std::string workload_command(const Value &sc, const Object &vars) {
 }
 
 static std::string stop_command(const std::vector<std::string> &names) {
-    return "for p in memgov-guard memgov " + join(names, " ") +
+    return "for p in mango-guard mango-rm " + join(names, " ") +
            "; do slay -s TERM $p >/dev/null 2>&1; done; sleep 1; i=0; while [ $i -lt 15 ] && pidin -F %N | grep -qE '^(" + join(names, "|") +
            ")$'; do sleep 1; i=$((i+1)); done; rm -f /dev/shmem/memgov.state; grep pages_free /proc/vm/stats";
 }
@@ -409,8 +409,8 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
         }
         shared->dry_run = baseline;
         shared->optimizer_on = spec.base != "rules";
-        std::string start = std::string("cd ") + ROOT_DIR + "; (nohup ./memgov-guard -- ./memgov -c " + config + (baseline ? " -n" : "") +
-                            " > /tmp/memgov-guard.log 2>&1 < /dev/null &); sleep 1; ./memgovctl status";
+        std::string start = std::string("cd ") + ROOT_DIR + "; (nohup ./mango-guard -- ./mango-rm -c " + config + (baseline ? " -n" : "") +
+                            " > /tmp/mango-guard.log 2>&1 < /dev/null &); sleep 1; ./mangoctl status";
         started_governor = true;
         auto out = ssh_run(a, "root", host, start, TIMEOUT_S);
         if (!out) return R::err(out.error());
@@ -420,10 +420,10 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
                 hello = Value::parse(trim(l));
                 break;
             }
-        if (!hello) return R::err("memgov did not start: " + out.value());
+        if (!hello) return R::err("MANGO did not start: " + out.value());
         int64_t pid = (*hello)["memgov_pid"].i64_or(0);
         if (auto t = (*hello)["total"].as_u64(); t && *t != total.value())
-            return R::err("memgov reports " + (*hello)["total"].dump() + " bytes of RAM, /proc/vm/stats " + std::to_string(total.value()));
+            return R::err("MANGO reports " + (*hello)["total"].dump() + " bytes of RAM, /proc/vm/stats " + std::to_string(total.value()));
         // the link reconnects by itself; wait until it streams from this memgov
         auto t0 = Clock::now();
         while (true) {
@@ -435,17 +435,17 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
                 // normally the start event (config) arrives with the backlog; do not wait forever for it
                 if (st.status.connected && streaming && (started || sys::secs_since(t0) > 8.0)) break;
             }
-            if (sys::secs_since(t0) > 20.0) return R::err("the live link did not pick up the new memgov within 20 s");
+            if (sys::secs_since(t0) > 20.0) return R::err("the live link did not pick up the new MANGO within 20 s");
             sys::sleep_s(0.2);
         }
         reset_ladder(*shared);
         auto git = sys::run({"git", "status", "--porcelain"});
         Value dirty = git.started && git.code == 0 ? Value(!git.out.empty()) : Value();
         auto commit = git_commit();
-        Value meta = obj({{"tool", "memgov-studio"}, {"version", STUDIO_VERSION_STR}, {"mode", "scenario"}, {"scenario", sc}, {"scenario_mode", mode},
+        Value meta = obj({{"tool", "mango-studio"}, {"version", STUDIO_VERSION_STR}, {"mode", "scenario"}, {"scenario", sc}, {"scenario_mode", mode},
                           {"target", a.user + "@" + host + ":" + std::to_string(a.port)}, {"created_utc", utc_stamp(sys::now_unix())},
                           {"git_commit", commit ? Value(*commit) : Value()},
-                          // what the caller asked for, and what memgov found itself running on (memgov-identify)
+                          // what the caller asked for, and what memgov found itself running on (mango-identify)
                           {"target_profile", a.target_profile ? Value(*a.target_profile) : Value()},
                           {"platform", hello->get("platform") ? *hello->get("platform") : Value()}, {"working_tree_dirty", dirty},
                           {"planning", obj({{"engine", SOLVER_ENGINE}, {"interval_s", a.interval_s}, {"reserve_mib", a.reserve_mib}})},
@@ -505,7 +505,7 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
             if (!text) return R::err(text.error());
             if (!sys::write_file(dir / sys::fs::u8path(*wn + ".log"), text.value())) return R::err("cannot write " + *wn + ".log");
         }
-        if (auto text = ssh_run(a, "root", host, "cat /tmp/memgov-guard.log", TIMEOUT_S)) sys::write_file(dir / "memgov-guard.log", text.value());
+        if (auto text = ssh_run(a, "root", host, "cat /tmp/mango-guard.log", TIMEOUT_S)) sys::write_file(dir / "mango-guard.log", text.value());
         std::unique_ptr<Recorder> r;
         {
             std::lock_guard<std::mutex> g(shared->recorder_m);

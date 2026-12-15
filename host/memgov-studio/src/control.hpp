@@ -4,7 +4,7 @@
 //   3. memgov rules  no host control: the studio releases its lease, memgov undoes the controller's
 //                    tiers and caps and its own rules decide (also what happens when the studio
 //                    hangs or the link drops: the lease simply expires)
-//   4. plain QNX     memgov itself died or hung: memgov-guard clears the limits it left behind and
+//   4. plain QNX     memgov itself died or hung: mango-guard clears the limits it left behind and
 //                    restarts it (target side; the studio only reports it)
 //
 // A failure at one level (no answer before the deadline, an error, an exception, an invalid plan)

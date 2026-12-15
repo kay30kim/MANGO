@@ -1,5 +1,5 @@
 /*
- * mg_util.h - portable helpers for memgov-agent and memgov-supervisor (QNX and Windows/MinGW):
+ * mg_util.h - portable helpers for mango-agent and mango-supervisor (QNX and Windows/MinGW):
  * monotonic time, crash-safe file replacement, CRC-checked knowledge files, and a bounded line
  * splitter for NDJSON streams.
  */

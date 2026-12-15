@@ -3,7 +3,7 @@
 > **Retired harness.** The Python runners, wrappers and tests named on this page were removed on
 > 2026-12-12, when the repository was consolidated to C and C++; their commands below record how this
 > run was made, and the code is in the git history. What carries on (the OpenAI advisor in the studio,
-> `memgov-studio verify-evidence`) is listed in [README.md](README.md#what-remains-runnable).
+> `mango-studio verify-evidence`) is listed in [README.md](README.md#what-remains-runnable).
 
 This benchmark uses the three-app controller of the
 [multi-application advisor](multi-app-advisor.md). It compares **rules**, **solver**, and **solver + OpenAI** on identical

@@ -177,16 +177,16 @@ int command(const std::vector<std::string> &raw) {
         else dirs.push_back(raw[i]);
     }
     if (dirs.empty()) {
-        std::cerr << "usage: memgov-studio capacity <sweep-dir>... [--scenario ram-contract] [--reference static] [--target adaptive] [--json]\n";
+        std::cerr << "usage: mango-studio capacity <sweep-dir>... [--scenario ram-contract] [--reference static] [--target adaptive] [--json]\n";
         return 2;
     }
     auto runs = collect(dirs, scenario);
     if (!runs) {
-        std::cerr << "memgov-studio: " << runs.error() << "\n";
+        std::cerr << "mango-studio: " << runs.error() << "\n";
         return 1;
     }
     if (runs.value().empty()) {
-        std::cerr << "memgov-studio: no " << scenario << " runs found\n";
+        std::cerr << "mango-studio: no " << scenario << " runs found\n";
         return 1;
     }
     Value a = analyze(runs.value(), reference, target);

@@ -1,5 +1,5 @@
 {
-  "about": "Preloaded scenario battery for memgov on a 1 GiB QNX 8.0 VM. Each scenario restarts memgov (under memgov-guard) with its config, starts the workloads as qnxuser, injects the listed faults, records a session and checks the expectations. Sizes are written for 1 GiB of RAM (ram_scaling.reference_mib). On a target with more RAM, every scenario marked scale_with_ram multiplies the size arguments listed in ram_scaling.args, the memgov config keys in ram_scaling.config and the expectations marked scale by total RAM / reference, so each load is the same share of RAM; at or below the reference nothing changes. The OTA fixture checks and the ram-contract capacity experiment keep fixed sizes. Workload names are installed copies of memload, mem-hog, nav-cache and cluster (scripts/deploy.ps1).",
+  "about": "Preloaded scenario battery for memgov on a 1 GiB QNX 8.0 VM. Each scenario restarts memgov (under mango-guard) with its config, starts the workloads as qnxuser, injects the listed faults, records a session and checks the expectations. Sizes are written for 1 GiB of RAM (ram_scaling.reference_mib). On a target with more RAM, every scenario marked scale_with_ram multiplies the size arguments listed in ram_scaling.args, the memgov config keys in ram_scaling.config and the expectations marked scale by total RAM / reference, so each load is the same share of RAM; at or below the reference nothing changes. The OTA fixture checks and the ram-contract capacity experiment keep fixed sizes. Workload names are installed copies of memload, mem-hog, nav-cache and cluster (scripts/deploy.ps1).",
   "ram_scaling": {
     "reference_mib": 1024,
     "args": [
@@ -808,7 +808,7 @@
     {
       "name": "fallback-drill",
       "title": "Fallback ladder drill",
-      "description": "The cockpit workload while each controller in turn fails: the solver hangs (20 s); faults clear (30 s) and the MILP recovers on its own probes; the whole studio hangs for 8 s (55 s), so memgov's lease expires; finally memgov itself hangs (72 s) and memgov-guard restarts it. Control must step down one level each time and the cluster must keep every frame.",
+      "description": "The cockpit workload while each controller in turn fails: the solver hangs (20 s); faults clear (30 s) and the MILP recovers on its own probes; the whole studio hangs for 8 s (55 s), so memgov's lease expires; finally memgov itself hangs (72 s) and mango-guard restarts it. Control must step down one level each time and the cluster must keep every frame.",
       "seconds": 90,
       "scale_with_ram": true,
       "config": "memgov-battery.conf",
@@ -903,7 +903,7 @@
           "metric": "memgov_restarts",
           "op": ">=",
           "value": 1,
-          "why": "memgov-guard restarts the hung memgov"
+          "why": "mango-guard restarts the hung memgov"
         },
         {
           "metric": "cluster_frames_lost_to_memory",

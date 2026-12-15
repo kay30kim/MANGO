@@ -1,8 +1,8 @@
 # QNX 8.0 target image
 
-The recipe for the image memgov runs on: QNX 8.0 for x86-64 (UEFI), built with the SDP 8.0 tools from
+The recipe for the image MANGO runs on: QNX 8.0 for x86-64 (UEFI), built with the SDP 8.0 tools from
 QNX's generic x86-64 BSP. The same disk image boots from a USB stick on a laptop (bare metal) and as a
-SATA disk in QEMU, and memgov's scripts run on both unchanged.
+SATA disk in QEMU, and MANGO's scripts run on both unchanged.
 
 **Not in this repository:** the BSP and everything generated from it (IFS, partitions, disk image).
 They are covered by your QNX license, so you build them yourself. `build-image.ps1` checks the BSP
@@ -24,11 +24,11 @@ All of it is in [`scripts/configure.ps1`](scripts/configure.ps1):
 - **SSH.** sshd accepts only key logins, for `qnxuser` and `root`, with the public key of whoever
   builds the image (`~/.ssh/id_ed25519.pub`, copied to the ignored `config/operator.pub`). The Ed25519
   host key lives on `/persist`; without `/persist`, sshd uses a RAM key with the same policy. The
-  console prints the fingerprint, and memgov's QEMU scripts accept the key only if it matches.
+  console prints the fingerprint, and MANGO's QEMU scripts accept the key only if it matches.
 - **Network.** Wired only. USB Ethernet drivers `ure` and `urndis` are added to the BSP's set. The host
   name is `qnx-amd`; a dhcpcd hook restarts `mdnsd` and registers `qnx-amd.local` with `dns-sd` on each
   lease. `/runtime` is a writable RAM flash device for DHCP and mDNS state.
-- **Accounts.** root's home `/data/home/root` links to `/persist/root`, where memgov is deployed;
+- **Accounts.** root's home `/data/home/root` links to `/persist/root`, where MANGO is deployed;
   `qnxuser`'s home is on `/persist`.
 - **Console and power.** A `devc-con` text console. No ACPI power management, so closing the lid or
   unplugging AC never suspends QNX.
@@ -59,7 +59,7 @@ after re-checking its serial number and size, and accepts the write only if the 
 ## Results
 
 The recorded image (465 MiB, SHA-256 `193b45128ac4…`) booted on a bare-metal AMD laptop (Ryzen 5 3500U, 7122 MiB
-visible to QNX) and in QEMU. On both, memgov passed 48/48 integration checks and the cockpit A/B; on
+visible to QNX) and in QEMU. On both, MANGO passed 48/48 integration checks and the cockpit A/B; on
 the laptop all 10 battery scenarios also passed (see the [README](../README.md#bare-metal-and-qemu)).
 
 | Document | Contents |

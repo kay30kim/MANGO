@@ -1,9 +1,9 @@
 /*
- * memgov-learn-report - exact per-iteration metrics of a learned-rules experiment run
+ * mango-learn-report - exact per-iteration metrics of a learned-rules experiment run
  * (tools\experiments\run-learning.ps1). Portable C11; reads only what the run recorded, invents nothing.
  *
- * Usage: memgov-learn-report <run_dir>
- *   <run_dir>/stream.ndjson    memgov's telemetry stream for the whole run (memgovctl stream 0)
+ * Usage: mango-learn-report <run_dir>
+ *   <run_dir>/stream.ndjson    memgov's telemetry stream for the whole run (mangoctl stream 0)
  *   <run_dir>/scenario.log     the scenario's output (@@E iteration markers, @@R map-updater counters)
  *   <run_dir>/signals.ndjson   optional: link kill/stall signals with their target-clock times
  * Prints a JSON report (one object) on stdout and writes <run_dir>/report.json and report.md.
@@ -69,12 +69,12 @@ static char *slurp(const char *path, long *len) {
 static mj_tok toks[16384];
 
 int main(int argc, char **argv) {
-    if (argc < 2) { fprintf(stderr, "usage: memgov-learn-report <run_dir>\n"); return 2; }
+    if (argc < 2) { fprintf(stderr, "usage: mango-learn-report <run_dir>\n"); return 2; }
     char path[600];
     long len;
     snprintf(path, sizeof path, "%s/stream.ndjson", argv[1]);
     char *s = slurp(path, &len);
-    if (!s) { fprintf(stderr, "memgov-learn-report: cannot read %s\n", path); return 1; }
+    if (!s) { fprintf(stderr, "mango-learn-report: cannot read %s\n", path); return 1; }
     uint64_t prev_t = 0, first_t = 0, last_t = 0;
     int prev_level = 0, records = 0, bad = 0;
     uint64_t run_low_ns = 0, run_crit_ns = 0, run_min_free = UINT64_MAX, total = 0;
@@ -236,7 +236,7 @@ int main(int argc, char **argv) {
         mw(&m, "| %s | %.3f | %s |\n", sig_kind[i], after ? (double)(after - sig_t[i]) / 1e6 : -1.0, why);
     }
     mw(&w, "]}\n");
-    if (w.overflow || m.overflow) { fprintf(stderr, "memgov-learn-report: report too large\n"); return 1; }
+    if (w.overflow || m.overflow) { fprintf(stderr, "mango-learn-report: report too large\n"); return 1; }
     fputs(out, stdout);
     snprintf(path, sizeof path, "%s/report.json", argv[1]);
     FILE *f = fopen(path, "wb");

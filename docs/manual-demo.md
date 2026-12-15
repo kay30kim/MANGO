@@ -3,14 +3,14 @@
 Start and stop applications yourself from a QNX shell and watch the `memgov studio` graphs in the
 browser. `report.html` is not the live view. Everything below uses this repository only: a QNX 8.0
 target (the QEMU guest from `scripts\target.ps1`, or the laptop booted from the USB image), the
-programs installed by `scripts\deploy.ps1`, and `memgov-studio`.
+programs installed by `scripts\deploy.ps1`, and `mango-studio`.
 
 | Window | Role | What you control |
 | --- | --- | --- |
 | PowerShell 1 → SSH as `qnxuser` | QNX shell | start and stop applications, create load |
 | PowerShell 2 | Studio server on Windows | start and stop it, see where it records |
 | Browser | live Studio | graphs, Planning, scenario selection |
-| Optional: PowerShell 3 → SSH as `root` | a second QNX shell | `memgovctl top`, application logs |
+| Optional: PowerShell 3 → SSH as `root` | a second QNX shell | `mangoctl top`, application logs |
 
 ## 1. Target and programs
 
@@ -28,22 +28,22 @@ the host programs and Studio, and installs them; the manual lab goes to `~/memgo
 each runs under its own program name), `pressure-load` (`memload`) and
 [`manual-lab.sh`](../scripts/target/manual-lab.sh).
 
-Start memgov with the three-application policy ([`memgov-multi.conf`](../config/memgov-multi.conf):
+Start MANGO with the three-application policy ([`memgov-multi.conf`](../config/memgov-multi.conf):
 `safety-ui` critical, `nav-cache` normal, `media-cache` background):
 
 ```powershell
-ssh root@<target> "cd /data/home/root/memgov; (nohup ./memgov-guard -- ./memgov -c memgov-multi.conf > /tmp/memgov-guard.log 2>&1 < /dev/null &)"
+ssh root@<target> "cd /data/home/root/memgov; (nohup ./mango-guard -- ./mango-rm -c memgov-multi.conf > /tmp/mango-guard.log 2>&1 < /dev/null &)"
 ```
 
 For a QEMU guest, every `ssh` here is `ssh -F $env:MEMGOV_SSH_CONFIG root@memgov-lab` (or `qnxuser@memgov-lab`).
-Only `memgov-guard` and `memgov` are running; no application has started yet.
+Only `mango-guard` and `memgov` are running; no application has started yet.
 
 ## 2. Open Studio
 
 In the second PowerShell window, observation only (host Planning off):
 
 ```powershell
-.build\studio\memgov-studio.exe live --host <target> --no-optimizer --record manual --open
+.build\studio\mango-studio.exe live --host <target> --no-optimizer --record manual --open
 ```
 
 Tactical AI planning was retired. Studio uses MILP when Planning is enabled; strategic incident diagnosis is configured in the QNX supervisor. See [Strategic AI only](ai-strategic-only.md).
@@ -52,7 +52,7 @@ The browser opens at `http://127.0.0.1:8765/`; if the port is taken, use the add
 For the QEMU guest, use `--host memgov-<name>` in a window where `$env:MEMGOV_SSH_CONFIG` is set as
 `target.ps1 start` printed: Studio, like the scripts, takes the port, key and pinned host key from it. Starting Studio or turning Planning on never makes a paid request.
 
-`--no-optimizer` starts with host Planning off. **memgov's QNX rules still apply**, so this state is
+`--no-optimizer` starts with host Planning off. **MANGO's QNX rules still apply**, so this state is
 not an unmanaged baseline.
 
 ## 3. Start applications and watch the graphs
@@ -77,7 +77,7 @@ After about 30 seconds of requests, in the same QNX shell:
 
 Watch `Free RAM`, the pressure level, and each application's memory and cap while the load rises and
 falls. Click `Planning off` to switch to `Planning on`: the Windows solver takes control. Turning it
-off again releases the host lease and returns control to memgov's QNX rules.
+off again releases the host lease and returns control to MANGO's QNX rules.
 
 Studio uses the deterministic MILP for host planning. External AI is available only through the strategic supervisor for unresolved memory incidents, not for direct tier/cap plans.
 
@@ -107,22 +107,22 @@ Studio. Stop the manual applications first:
 4. When it finishes, select `managed` for the same scenario and run it again.
 5. Compare peak memory, minimum Free RAM, frames lost to memory and completion over the same window.
 
-This mode restarts the governor and the applications on every run. In baseline memgov only observes;
-in managed, memgov's QNX rules and the host planner are in control. The difference is therefore the
+This mode restarts the governor and the applications on every run. In baseline MANGO only observes;
+in managed, MANGO's QNX rules and the host planner are in control. The difference is therefore the
 effect of **the whole management stack**, not of an AI provider. Studio does not make AI requests.
 
 For a short, clear capacity comparison, run `The same OTA verification inside a 2 MiB budget` in each
 mode. It keeps the same file, the same CRC and all bytes processed, and compares memory and processing
-time. That saving comes from memgov's fixed budget. Show the mode, the result and the graphs on video,
+time. That saving comes from MANGO's fixed budget. Show the mode, the result and the graphs on video,
 and keep failed runs labelled as such.
 
 Scenarios use their own governor configuration. To repeat the manual cache session of step 3
-after a scenario, restart memgov on `memgov-multi.conf` (step 1).
+after a scenario, restart MANGO on `memgov-multi.conf` (step 1).
 
 ## Stopping and records
 
 `~/memgov-lab/manual-lab.sh stop` ends the applications and the load. Press `Ctrl+C` in the Studio
-window: memgov's lease expires and host control is released. Studio telemetry is saved in
+window: MANGO's lease expires and host control is released. Studio telemetry is saved in
 `sessions\<UTC>-manual\`, and the evidence for each API request in `sessions\manual-api\`. API calls
 and candidate validation are recorded separately from confirmed application. Copy target `/tmp` logs
 before stopping a QEMU guest (`scripts\target.ps1 stop -Name <name>`) if you need them.

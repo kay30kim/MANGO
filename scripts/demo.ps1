@@ -9,13 +9,13 @@
 # Steps, each a separate check (a failed check stops the run with a nonzero exit code and the path
 # of its log):
 #    1 preflight      tools and the image are present
-#    2 build          QNX programs (qcc), host programs and memgov-studio (MinGW-w64 + CMake, scripts\build-host.ps1)
+#    2 build          QNX programs (qcc), host programs and mango-studio (MinGW-w64 + CMake, scripts\build-host.ps1)
 #    3 qemu           a fresh QEMU guest on a private copy of the image (scripts\target.ps1)
 #    4 ssh            the console prints the guest's SSH host key; ssh accepts only that key and logs in as root
 #    5 qnx            the guest runs QNX 8.0.0
 #    6 deploy         memgov, the workloads and the tests are installed in the guest
-#    7 identity       memgov-identify on the guest classifies it as the requested profile (qemu), with evidence
-#    8 app            memgov starts, answers memgovctl and publishes the same platform; the workloads are installed
+#    7 identity       mango-identify on the guest classifies it as the requested profile (qemu), with evidence
+#    8 app            memgov starts, answers mangoctl and publishes the same platform; the workloads are installed
 #    9 tests          unit tests on the guest and on this PC, then scripts\test-memgov.ps1 (integration)
 #   10 cockpit        the digital-cockpit A/B: the same workload observed only (dry-run), then enforced
 #   11 drill          controller failures: solver hang, studio hang, memgov hang
@@ -61,7 +61,7 @@ $Root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'target.ps1') -MemoryMiB $MemoryMiB -Cpus $Cpus -IdentityFile $IdentityFile -ImageRepo $ImageRepo
 if (-not $HostAddress) { Remove-Item Env:MEMGOV_SSH_CONFIG -ErrorAction SilentlyContinue }
 . (Join-Path $PSScriptRoot 'vm-common.ps1')
-$Studio = Join-Path $Root '.build\studio\memgov-studio.exe'
+$Studio = Join-Path $Root '.build\studio\mango-studio.exe'
 $Dir = '/data/home/root/memgov'
 $UseQemu = -not $HostAddress
 if (-not $TargetProfile) { $TargetProfile = if ($UseQemu) { 'qemu' } else { 'bare-metal' } }
@@ -181,8 +181,8 @@ try {
         param($log)
         $missing = @()
         foreach ($tool in @('ssh', 'scp', 'ssh-keygen')) { if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { $missing += "$tool (Windows optional feature OpenSSH Client)" } }
-        if (-not $NoBuild -and -not (Get-Command cmake -ErrorAction SilentlyContinue)) { $missing += 'cmake (https://cmake.org; memgov-studio also needs MinGW-w64 gcc/g++)' }
-        if ($NoBuild -and -not (Test-Path $Studio)) { $missing += "memgov-studio ($Studio; run without -NoBuild)" }
+        if (-not $NoBuild -and -not (Get-Command cmake -ErrorAction SilentlyContinue)) { $missing += 'cmake (https://cmake.org; mango-studio also needs MinGW-w64 gcc/g++)' }
+        if ($NoBuild -and -not (Test-Path $Studio)) { $missing += "mango-studio ($Studio; run without -NoBuild)" }
         if ($UseQemu) {
             $repo = Find-ImageRepo $ImageRepo
             $qdir = if ($env:QEMU_DIR) { $env:QEMU_DIR } else { 'C:\Program Files\qemu' }
@@ -201,7 +201,7 @@ try {
             $qa = @(); if ($SdkEnv) { $qa = @('-SdkEnv', $SdkEnv) }
             if ((Run-Script $log 'build-qnx.ps1' $qa) -ne 0) { Fail 'QNX build failed' }
             if ((Run-Script $log 'build-host.ps1' @('-NoTest')) -ne 0) { Fail 'host build failed (build-host.ps1)' }
-            'QNX programs in .build\qnx, host programs in .build\host, memgov-studio in .build\studio'
+            'QNX programs in .build\qnx, host programs in .build\host, mango-studio in .build\studio'
         }
     } else { Skip 'build' '-NoBuild: using the existing binaries' }
 
@@ -261,9 +261,9 @@ try {
 
     Step 'identity' {
         param($log)
-        $r = Remote 'root' "$Dir/memgov-identify"
+        $r = Remote 'root' "$Dir/mango-identify"
         $line = ($r.out -split "`n" | Where-Object { $_.StartsWith('{"probe"') } | Select-Object -First 1)
-        if (-not $line) { Fail "memgov-identify gave no answer: $($r.out)" }
+        if (-not $line) { Fail "mango-identify gave no answer: $($r.out)" }
         $line | Set-Content -Encoding UTF8 (Join-Path $RunDir 'target-identity.json')
         Write-LogLine $log $line
         $p = $line | ConvertFrom-Json
@@ -275,10 +275,10 @@ try {
 
     Step 'app' {
         param($log)
-        $r = Remote 'root' "cd $Dir; slay -s TERM memgov-guard memgov >/dev/null 2>&1; sleep 1; (nohup ./memgov -c memgov-cockpit.conf -n > /tmp/memgov-demo-ready.log 2>&1 < /dev/null &); sleep 2; ./memgovctl status; slay -s TERM memgov >/dev/null 2>&1; sleep 1; cat /tmp/memgov-demo-ready.log"
+        $r = Remote 'root' "cd $Dir; slay -s TERM mango-guard mango-rm >/dev/null 2>&1; sleep 1; (nohup ./mango-rm -c memgov-cockpit.conf -n > /tmp/memgov-demo-ready.log 2>&1 < /dev/null &); sleep 2; ./mangoctl status; slay -s TERM mango-rm >/dev/null 2>&1; sleep 1; cat /tmp/memgov-demo-ready.log"
         Write-LogLine $log $r.out
         $hello = ($r.out -split "`n" | Where-Object { $_.StartsWith('{"type":"hello"') } | Select-Object -First 1)
-        if (-not $hello) { Fail "memgov did not answer memgovctl status: $($r.out)" }
+        if (-not $hello) { Fail "memgov did not answer mangoctl status: $($r.out)" }
         $h = $hello | ConvertFrom-Json
         if (-not $h.platform) { Fail 'memgov did not publish its platform' }
         if ($h.platform.detected -ne $TargetProfile) { Fail "memgov reports platform '$($h.platform.detected)'" }
@@ -319,7 +319,7 @@ try {
         if ($Open) { $sa += '--open' }
         $code = Invoke-Logged $log { & $Studio @sa }
         $bdir = (Get-Content $log | Select-String 'battery results in (.+)$' | Select-Object -Last 1)
-        if (-not $bdir) { Fail 'memgov-studio did not save battery results' }
+        if (-not $bdir) { Fail 'mango-studio did not save battery results' }
         $bdir = $bdir.Matches[0].Groups[1].Value.Trim()
         $res = @(Read-Json (Join-Path $bdir 'battery.json') | ForEach-Object { $_ })
         $base = $res | Where-Object { $_.mode -eq 'baseline' } | Select-Object -First 1
@@ -365,7 +365,7 @@ try {
             if ($Open) { $sa += '--open' }
             $code = Invoke-Logged $log { & $Studio @sa }
             $bdir = (Get-Content $log | Select-String 'battery results in (.+)$' | Select-Object -Last 1)
-            if (-not $bdir) { Fail 'memgov-studio did not save the drill results' }
+            if (-not $bdir) { Fail 'mango-studio did not save the drill results' }
             $res = @(Read-Json (Join-Path $bdir.Matches[0].Groups[1].Value.Trim() 'battery.json') | ForEach-Object { $_ })[0]
             if ($res.error) { Fail "the drill did not complete: $($res.error)" }
             $stream = Join-Path $res.session 'stream.ndjson'; $t0ns = First-SampleNs $stream
@@ -378,7 +378,7 @@ try {
                 $r = $l | ConvertFrom-Json
                 $at = if ($r.t_ns) { [math]::Round(([double]$r.t_ns - $t0ns) / 1e9, 1) } else { $null }
                 $what = if ($isCtl) { "control $($r.event): $($r.from) -> $($r.to) ($($r.reason))" } elseif ($isFault) { "fault injected: $($r.fault)" }
-                        elseif ($r.kind -eq 'fallback') { "memgov lease fallback: $($r.reason)" } else { "memgov restarted by memgov-guard: $($r.restart_note)" }
+                        elseif ($r.kind -eq 'fallback') { "memgov lease fallback: $($r.reason)" } else { "memgov restarted by mango-guard: $($r.restart_note)" }
                 $events += [ordered]@{ at_s = $at; event = $what }
             }
             $script:Facts.drill = [ordered]@{ session = $res.session; pass = $res.pass; expectations = @($res.results); events = $events; policy_layers = (Get-PolicyLayers $stream) }
@@ -395,7 +395,7 @@ try {
         Step 'restart' {
             param($log)
             $token = [guid]::NewGuid().ToString('N')
-            $r = Remote 'root' "echo $token > $Dir/demo-persist.txt; sync; ls -l $Dir/memgov $Dir/memgov-identify | wc -l; df -P $Dir | tail -1"
+            $r = Remote 'root' "echo $token > $Dir/demo-persist.txt; sync; ls -l $Dir/mango-rm $Dir/mango-identify | wc -l; df -P $Dir | tail -1"
             Write-LogLine $log "before: $($r.out)"
             if ($r.code -ne 0) { Fail "cannot write the persistence marker: $($r.out)" }
             $fp0 = $script:Facts.ssh.host_key
@@ -404,11 +404,11 @@ try {
             $w = Wait-QemuTarget $script:Target
             Write-LogLine $log ($w | ConvertTo-Json)
             if ($w.fingerprint -ne $fp0) { Fail "the guest came back with another SSH host key ($($w.fingerprint), was $fp0): /persist did not survive" }
-            $r = Remote 'root' "cat $Dir/demo-persist.txt; $Dir/memgov-identify | head -c 200; echo"
+            $r = Remote 'root' "cat $Dir/demo-persist.txt; $Dir/mango-identify | head -c 200; echo"
             Write-LogLine $log "after: $($r.out)"
             if ($r.out -notmatch $token) { Fail 'the marker written before the restart is gone' }
-            if ($r.out -notmatch '"detected":"qemu"') { Fail "memgov-identify after the restart: $($r.out)" }
-            $r = Remote 'root' "cd $Dir; (nohup ./memgov -c memgov-cockpit.conf -n > /tmp/memgov-demo-ready.log 2>&1 < /dev/null &); sleep 2; ./memgovctl status; slay -s TERM memgov >/dev/null 2>&1; rm -f $Dir/demo-persist.txt"
+            if ($r.out -notmatch '"detected":"qemu"') { Fail "mango-identify after the restart: $($r.out)" }
+            $r = Remote 'root' "cd $Dir; (nohup ./mango-rm -c memgov-cockpit.conf -n > /tmp/memgov-demo-ready.log 2>&1 < /dev/null &); sleep 2; ./mangoctl status; slay -s TERM mango-rm >/dev/null 2>&1; rm -f $Dir/demo-persist.txt"
             Write-LogLine $log $r.out
             if ($r.out -notmatch '"type":"hello"') { Fail 'memgov did not start after the restart' }
             $script:Facts.restart = [ordered]@{ same_disk = $script:Target.disk; host_key_kept = $true; marker_kept = $true; memgov_ready = $true; ssh_after_s = $w.ssh_s }
@@ -442,7 +442,7 @@ try {
     $md += @('', '## Facts', '', '```json', ($script:Facts | ConvertTo-Json -Depth 12), '```', '',
         'Timing figures (late frames, latencies) from a QEMU TCG guest are emulator timing, not hardware timing.')
     $cock = Join-Path $RunDir 'cockpit-report.md'
-    if (Test-Path $cock) { $md += @('', '## Cockpit A/B (memgov-studio report)', '', (Get-Content -Raw -Encoding UTF8 $cock)) }
+    if (Test-Path $cock) { $md += @('', '## Cockpit A/B (mango-studio report)', '', (Get-Content -Raw -Encoding UTF8 $cock)) }
     $md -join "`n" | Set-Content -Encoding UTF8 (Join-Path $RunDir 'demo-report.md')
     Write-Host "`nReport: $(Join-Path $RunDir 'demo-report.md')" -ForegroundColor Cyan
 }

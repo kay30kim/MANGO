@@ -126,7 +126,7 @@ The December 13 run on the AMD laptop (revision `272e060`) started at 03:09:45 a
 | [Standalone](../tests/memgov_run_test.c) | 99/99 | Startup, managed workloads, supervisor recovery, solver and provider modes, shutdown and cleanup |
 | [Advisor](../tests/memgov_advisor_test.c) | 53/53 | Provider contract plus QNX worker timeouts, cancellation and mocked API exchanges |
 
-Use a dedicated test target with SSH access and stop any existing memgov runtime first. The script deploys test programs and exercises process failures. Omit `-NoBuild` to rebuild. The earlier [Arm64 run](sessions/qemu-aarch64/) used the 48-check integration suite.
+Use a dedicated test target with SSH access and stop any existing MANGO runtime first. The script deploys test programs and exercises process failures. Omit `-NoBuild` to rebuild. The earlier [Arm64 run](sessions/qemu-aarch64/) used the 48-check integration suite.
 
 ```powershell
 scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
@@ -145,7 +145,7 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 2. /dev/memgov is registered
 3. status is valid JSON with exact totals
 4. cat /dev/memgov shows a status table
-5. qnxuser cannot run root-only memgovctl from root home (expected: permission denied)
+5. qnxuser cannot run root-only mangoctl from root home (expected: permission denied)
 
 **leak containment (media-indexer leaks 20 MiB/s as qnxuser)**
 
@@ -164,37 +164,37 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 
 **host link loss is harmless**
 
-15. memgov keeps sampling without any host connected
+15. MANGO keeps sampling without any host connected
 
 **stop restores limits**
 
-16. memgov exits cleanly and restores limits
+16. MANGO exits cleanly and restores limits
 17. /dev/memgov is gone
 18. released leaker can allocate again
 
 **control lease (fallback when the host controller stops)**
 
 19. lease is granted and the controller can change a tier
-20. expired lease: memgov puts the tier back and counts a fallback
-21. released lease: memgov removes the remote cap at once
+20. expired lease: MANGO puts the tier back and counts a fallback
+21. released lease: MANGO removes the remote cap at once
 
-**crash recovery (memgov killed with limits in force)**
+**crash recovery (MANGO killed with limits in force)**
 
-22. memgov keeps a journal with the limits in force
-23. a SIGKILLed memgov leaves the state file behind
-24. the next memgov clears the stale limits before it starts
+22. MANGO keeps a journal with the limits in force
+23. a SIGKILLed MANGO leaves the state file behind
+24. the next MANGO clears the stale limits before it starts
 
-**memgov-guard (memgov hangs or dies)**
+**mango-guard (MANGO hangs or dies)**
 
-25. guard detects a hung memgov (SIGSTOP) and restarts it
-26. guard restarts a killed memgov (SIGKILL)
-27. stopping the guard stops memgov cleanly
+25. guard detects a hung MANGO (SIGSTOP) and restarts it
+26. guard restarts a killed MANGO (SIGKILL)
+27. stopping the guard stops MANGO cleanly
 
 **budgets and DCMD_MEMGOV_POLICY**
 
-28. a budget-aware process learns its 2 MiB budget from memgov
+28. a budget-aware process learns its 2 MiB budget from MANGO
 29. it sizes its buffer to fit and still verifies the whole image
-30. without memgov the same program buffers the whole image (no budget, same CRC)
+30. without MANGO the same program buffers the whole image (no budget, same CRC)
 
 **limit ownership: original limits, process identity, torn journal**
 
@@ -203,9 +203,9 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 33. a stricter limit the process already had (32 MiB) is kept, not loosened to the budget
 34. a clean stop puts back the original 400 MiB (not unlimited) and the original tier
 35. and leaves the stricter 32 MiB limit as it was
-36. a killed memgov leaves its 64 MiB cap behind
-37. the next memgov restores the original 400 MiB from the journal
-38. memgov-guard restores the journaled originals of a killed memgov
+36. a killed MANGO leaves its 64 MiB cap behind
+37. the next MANGO restores the original 400 MiB from the journal
+38. mango-guard restores the journaled originals of a killed MANGO
 39. stopping the guard leaves the original 400 MiB
 40. a journal entry with another start time is not touched (PID reuse)
 41. the same entry with the right start time is restored (to the journaled 100 MiB original)
@@ -213,7 +213,7 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 
 **admission and verified reclaim (DCMD_MEMGOV_REQUEST, MEMGOV_EVENT_RECLAIM)**
 
-43. a request beyond the headroom makes memgov ask the idle service for memory
+43. a request beyond the headroom makes MANGO ask the idle service for memory
 44. the release is verified: credited = min(acknowledged, private-memory drop) > 0
 45. the request is granted after the verified release, above the reserve
 46. the grant raises the 16 MiB budget for the busy phase
@@ -224,27 +224,27 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 
 49. learned-rule engine tests pass on QNX
 50. agent investigator & KB tests pass on QNX
-51. memgov-identify classifies the live QNX target platform
+51. mango-identify classifies the live QNX target platform
 52. io_unblock replies EINTR immediately when a blocked stream reader is signaled
-53. memgovctl fault resume-memgov unfreezes a SIGSTOPd memgov without opening /dev/memgov
+53. mangoctl fault resume-memgov unfreezes a SIGSTOPd MANGO without opening /dev/memgov
 54. expired-lease takeover reverts old remote tier before granting the new lease
-55. memgov-agent detects an unmapped /dev/shmem orphan via DCMD_PROC_MAPINFO
-56. memgov dispatch channel uses _NTO_CHF_FIXED_PRIORITY (no priority inversion)
-57. memgov locks unused root abilities via QNX procmgr_ability()
+55. mango-agent detects an unmapped /dev/shmem orphan via DCMD_PROC_MAPINFO
+56. MANGO dispatch channel uses _NTO_CHF_FIXED_PRIORITY (no priority inversion)
+57. MANGO locks unused root abilities via QNX procmgr_ability()
 
-**least privilege: memgov as qnxuser governs a root process (procmgr_ability allowlist)**
+**least privilege: MANGO as qnxuser governs a root process (procmgr_ability allowlist)**
 
-58. memgov -u runs as uid 1000 with the locked non-root ability allowlist
+58. MANGO -u runs as uid 1000 with the locked non-root ability allowlist
 59. as uid 1000 it still freezes a leaking root process (RLIMIT_PEER) and journals it
 60. the leak freeze also caps RLIMIT_AS (thread stacks, shared memory) and journals it
 61. the RLIMIT_DATA value leaves out what PRIVATE_MEM counts but RLIMIT_DATA does not (data_gap)
 62. the frozen root leaker stops growing
 63. a clean stop as uid 1000 restores DATA, FREEMEM and AS on the root process
 
-**memgov-guard gives up: the static RLIMIT_FREEMEM tiers stay (layer 1 keeps protecting)**
+**mango-guard gives up: the static RLIMIT_FREEMEM tiers stay (layer 1 keeps protecting)**
 
 64. after giving up the guard keeps the tiers and lifts only the per-process caps
-65. a memgov started later still restores the kept tiers from the journal
+65. a MANGO started later still restores the kept tiers from the journal
 
 **memgov-run-test**
 
@@ -252,16 +252,16 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 67. invalid CLI rejected
 68. missing configuration leaves no controller
 69. offline local startup, including quoted data path
-70. memgov is responding
+70. MANGO is responding
 71. launcher registration is visible while running
 72. duplicate launcher rejected across data directories
 73. duplicate start leaves running controller intact
 74. real managed workload completes
-75. workload follows memgov and preserves results
+75. workload follows MANGO and preserves results
 76. local policy reduces the requested cache capacity
-77. guard restarts killed memgov and local supervisor reconnects
+77. guard restarts killed MANGO and local supervisor reconnects
 78. launcher exits with expected status
-79. memgov resource removed after stop
+79. MANGO resource removed after stop
 80. no owned services left running
 81. owned agent socket removed
 82. knowledge survives shutdown
@@ -269,28 +269,28 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 84. restart with existing knowledge directory
 85. local policy enforces a real process memory limit
 86. inject supervisor crash
-87. supervisor failure keeps memgov's basic policy running
+87. supervisor failure keeps MANGO's basic policy running
 88. launcher exits with expected status
-89. memgov resource removed after stop
+89. MANGO resource removed after stop
 90. no owned services left running
 91. owned agent socket removed
 92. shutdown restores the exact original memory limit
-93. partial startup failure cleans up memgov
+93. partial startup failure cleans up MANGO
 94. partial startup failure cleans up agent socket
 95. start after failed startup
 96. inject guard crash
-97. dead guard does not leave an orphan memgov
+97. dead guard does not leave an orphan MANGO
 98. guard crash cleanup restores process limits
 99. start after guard crash
 100. inject agent crash
-101. agent failure keeps memgov's basic policy running
+101. agent failure keeps MANGO's basic policy running
 102. launcher exits with expected status
-103. memgov resource removed after stop
+103. MANGO resource removed after stop
 104. no owned services left running
 105. owned agent socket removed
-106. start a separately owned memgov
-107. launcher refuses to take over a separately owned memgov
-108. separate owner can still stop its memgov
+106. start a separately owned MANGO
+107. launcher refuses to take over a separately owned MANGO
+108. separate owner can still stop its MANGO
 109. existing socket path is preserved
 110. standalone starts with the configured advisor provider
 111. real grant denial triggers advisor incident analysis
@@ -298,7 +298,7 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 113. local control and lease renewal continue while the advisor waits
 114. validated AI proposal reaches QNX in shadow mode
 115. launcher exits with expected status
-116. memgov resource removed after stop
+116. MANGO resource removed after stop
 117. no owned services left running
 118. owned agent socket removed
 119. standalone starts with the configured advisor provider
@@ -306,7 +306,7 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 121. configured advisor produces the expected result or fallback
 122. local control and lease renewal continue while the advisor waits
 123. launcher exits with expected status
-124. memgov resource removed after stop
+124. MANGO resource removed after stop
 125. no owned services left running
 126. owned agent socket removed
 127. standalone starts with the configured advisor provider
@@ -314,7 +314,7 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 129. configured advisor produces the expected result or fallback
 130. local control and lease renewal continue while the advisor waits
 131. launcher exits with expected status
-132. memgov resource removed after stop
+132. MANGO resource removed after stop
 133. no owned services left running
 134. owned agent socket removed
 135. standalone starts with the configured advisor provider
@@ -322,7 +322,7 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 137. configured advisor produces the expected result or fallback
 138. local control and lease renewal continue while the advisor waits
 139. launcher exits with expected status
-140. memgov resource removed after stop
+140. MANGO resource removed after stop
 141. no owned services left running
 142. owned agent socket removed
 143. advisor runs restore the original process memory limit
@@ -344,7 +344,7 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 159. test controller releases its lease
 160. lease release restores the exact original limit
 161. launcher exits with expected status
-162. memgov resource removed after stop
+162. MANGO resource removed after stop
 163. no owned services left running
 164. owned agent socket removed
 
@@ -408,7 +408,7 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 
 ## Latency A/B
 
-[`scripts\test-latency.ps1`](../scripts/test-latency.ps1) builds the programs, copies them to the target, runs [`latency-ab.sh`](../scripts/target/latency-ab.sh) there and judges the result. It runs one 60 fps renderer and three cache services, once with memgov OFF and once ON, and fails when a service does not complete, when memgov ON misses more renderer frames than OFF, or when the mean request p99 rises by more than 25 %. The method, options and the way a test reaches QNX are in [latency-benchmark.md](latency-benchmark.md).
+[`scripts\test-latency.ps1`](../scripts/test-latency.ps1) builds the programs, copies them to the target, runs [`latency-ab.sh`](../scripts/target/latency-ab.sh) there and judges the result. It runs one 60 fps renderer and three cache services, once with MANGO OFF and once ON, and fails when a service does not complete, when MANGO ON misses more renderer frames than OFF, or when the mean request p99 rises by more than 25 %. The method, options and the way a test reaches QNX are in [latency-benchmark.md](latency-benchmark.md).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\test-latency.ps1 -HostAddress <target>
@@ -423,7 +423,7 @@ Recorded on the AMD laptop (revision `10d2542`, 3 trials of 30 s, mean per trial
 | `media-thumbs` | 572.3 us | 524.1 us | -8.4 % |
 | All three | 570.8 us | 542.7 us | -4.9 % |
 
-The p99 ranges overlap (OFF 540-637 us, ON 497-568 us), so the differences are noise. Neither condition missed a renderer frame. memgov ON trimmed the caches to 9.8-13.5 MiB, which cost 0.1-4.5 % of the hits and 5.2 MiB less free RAM consumed.
+The p99 ranges overlap (OFF 540-637 us, ON 497-568 us), so the differences are noise. Neither condition missed a renderer frame. MANGO ON trimmed the caches to 9.8-13.5 MiB, which cost 0.1-4.5 % of the hits and 5.2 MiB less free RAM consumed.
 
 ## Scenario battery
 

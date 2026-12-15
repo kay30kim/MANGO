@@ -4,7 +4,7 @@
 // Why a MILP: the decision is discrete (one budget level per process, one tier per class) and the
 // effects add up linearly (memory held, deficits, reserve shortfall), so it is a time-indexed,
 // multiple-choice knapsack. The grid search in optimizer.cpp enumerates 2^k freeze subsets with
-// k <= 3; the MILP prices a budget level for every process at once (see `memgov-studio bench`).
+// k <= 3; the MILP prices a budget level for every process at once (see `mango-studio bench`).
 //
 // Model, over the same horizon and with the same cost weights as `simulate()` (memory in MiB,
 // 1 s steps t = 1..H):

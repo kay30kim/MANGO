@@ -12,7 +12,7 @@ case "$trials" in ''|*[!0-9]*) usage;; esac
 [ "$(id -u)" = 0 ] || { echo 'Run as root on a dedicated QNX test target.' >&2; exit 2; }
 if [ "$mode" != off ]; then
     runtime=$(cd "$runtime" && pwd) || exit 2
-    for f in mango memgov memgov-guard memgov-agent memgov-supervisor memgovctl; do
+    for f in mango memgov mango-guard mango-agent mango-supervisor mangoctl; do
         [ -x "$runtime/$f" ] || { echo "Missing executable: $runtime/$f" >&2; exit 2; }
     done
     policy=policy.conf; supervisor=supervisor.conf
@@ -39,13 +39,13 @@ cleanup() {
 trap 'cleanup' EXIT
 trap 'exit 130' HUP INT TERM
 idle() {
-    [ ! -e /dev/memgov ] && [ ! -e /dev/name/local/memgov-run ] || {
+    [ ! -e /dev/memgov ] && [ ! -e /dev/name/local/mango ] || {
         echo 'Target has an existing MANGO runtime; refusing to alter it.' >&2; return 1;
     }
     # Detect the known independent repository benchmark runners as well as the runtime.
     # No name-based kills: an unrelated experiment is never stopped.
     snapshot=$(pidin ar) || return 1
-    if printf '%s\n' "$snapshot" | awk '$2 ~ /(^|\/)(mango|memgov|memgov-run|memgov-guard|memgov-agent|memgov-supervisor|cluster|memory_workload|map-tiles|media-thumbs|latency-ab.sh|run-audit.sh)$/ || ($2 ~ /(^|\/)(sh|ksh)$/ && $3 ~ /(^|\/)(latency-ab.sh|run-audit.sh|run.sh)$/) {print; found=1} END {exit !found}'; then
+    if printf '%s\n' "$snapshot" | awk '$2 ~ /(^|\/)(mango|memgov|mango|mango-guard|mango-agent|mango-supervisor|cluster|memory_workload|map-tiles|media-thumbs|latency-ab.sh|run-audit.sh)$/ || ($2 ~ /(^|\/)(sh|ksh)$/ && $3 ~ /(^|\/)(latency-ab.sh|run-audit.sh|run.sh)$/) {print; found=1} END {exit !found}'; then
         echo 'Target has an existing test/runtime; use an idle target.' >&2; return 1
     fi
     return 0
@@ -77,7 +77,7 @@ run_one() {
             fi
             sleep 1; i=$((i+1))
         done
-        "$runtime/memgovctl" status > "$out/status-before.json" || return 3
+        "$runtime/mangoctl" status > "$out/status-before.json" || return 3
     fi
     cat /proc/vm/stats > "$out/vm-before.txt"
     pidin mem > "$out/processes-before.txt"
@@ -104,10 +104,10 @@ run_one() {
     pidin mem > "$out/processes-after.txt"
     grc=0
     if [ "$condition" = on ]; then
-        "$runtime/memgovctl" status > "$out/status-after.json" || grc=1
+        "$runtime/mangoctl" status > "$out/status-after.json" || grc=1
         stop_pid "$launcher" || grc=1; launcher=''
     fi
-    if [ -e /dev/memgov ] || [ -e /dev/name/local/memgov-run ]; then
+    if [ -e /dev/memgov ] || [ -e /dev/name/local/mango ]; then
         echo 'A governor remains active; aborting without stopping foreign processes.' >&2
         grc=1
     fi

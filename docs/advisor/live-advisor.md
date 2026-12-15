@@ -3,7 +3,7 @@
 > **Retired harness.** The Python runners, wrappers and tests named on this page were removed on
 > 2026-12-12, when the repository was consolidated to C and C++; their commands below record how this
 > run was made, and the code is in the git history. What carries on (the OpenAI advisor in the studio,
-> `memgov-studio verify-evidence`) is listed in [README.md](README.md#what-remains-runnable).
+> `mango-studio verify-evidence`) is listed in [README.md](README.md#what-remains-runnable).
 
 The [QNX shadow comparison](qnx-shadow-comparison.md) compares proposals without
 application. **The live advisor applies the solver to a running QNX guest, asks OpenAI
@@ -12,7 +12,7 @@ only when the guards accept it.** Degradation releases the target lease, restore
 configured rules and allows a fresh solver calculation after a cooldown.
 
 The implementation is a dedicated Windows/Python runner using the **same Rust
-solver and simulator** as the shadow comparison, and the existing QNX memgov enforcement and
+solver and simulator** as the shadow comparison, and the existing QNX MANGO enforcement and
 lease fallback. It does not replace Studio's older mock-advisor loop. It runs a
 new diskless QEMU guest, with no NIC, for a bounded experiment; existing VMs are
 not connected or modified. Arbitrary remote deployment and multi-application AI
@@ -104,7 +104,7 @@ cooldown. Kernel operations are **not** an atomic transaction: enforcement
 errors trigger fallback. Success needs a matching request-ID reply **and a
 new telemetry readback**. Sequence gaps stop control, so a dropped enforcement
 error is not silently treated as success. Existing manually stricter limits
-remain governed by memgov's original ownership/restoration rules.
+remain governed by MANGO's original ownership/restoration rules.
 
 ## Trial, rollback and meaning of the result
 

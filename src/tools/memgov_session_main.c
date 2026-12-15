@@ -27,11 +27,11 @@ static void sleep_ms(unsigned ms) {
 #endif
 }
 static void usage(void) {
-    puts("Usage: memgov-session status                         (QNX only)\n"
-         "       memgov-session record <base> [--name <name>] [--duration <seconds>] [--stdin]\n"
-         "       memgov-session replay <session-or-stream> [--speed <factor>]\n"
-         "       memgov-session report <session-or-stream>... [--json]\n"
-         "       memgov-session serve [--listen IPv4:port] [--sessions directory]\n"
+    puts("Usage: mango-session status                         (QNX only)\n"
+         "       mango-session record <base> [--name <name>] [--duration <seconds>] [--stdin]\n"
+         "       mango-session replay <session-or-stream> [--speed <factor>]\n"
+         "       mango-session report <session-or-stream>... [--json]\n"
+         "       mango-session serve [--listen IPv4:port] [--sessions directory]\n"
          "                            [--runtime directory] [--replay session-or-stream] [--web "
          "directory]\n"
          "Record reads local QNX telemetry unless --stdin is set. Ctrl+C finishes the files.\n"
@@ -72,7 +72,7 @@ static int ctl_path(char path[PATH_CAP]) {
     char *slash = strrchr(path, '/');
     if (!slash || (size_t)(slash - path) + 11 >= PATH_CAP)
         return 0;
-    strcpy(slash + 1, "memgovctl");
+    strcpy(slash + 1, "mangoctl");
     return access(path, X_OK) == 0;
 }
 static void stop_collector(pid_t pid) {
@@ -93,7 +93,7 @@ static int collect(void *context, int (*ingest)(void *, const char *, char *),
                    int (*idle)(void *, char *), unsigned duration, char *error) {
     char ctl[PATH_CAP];
     if (!ctl_path(ctl))
-        return fail(error, "memgovctl must be next to memgov-session");
+        return fail(error, "mangoctl must be next to mango-session");
     char *line = malloc(MGS_LINE_MAX + 1);
     document *doc = malloc(sizeof *doc);
     if (!line || !doc) {
@@ -123,7 +123,7 @@ static int collect(void *context, int (*ingest)(void *, const char *, char *),
         close(p[1]);
         if (err) {
             close(p[0]);
-            result = fail(error, "cannot start memgovctl");
+            result = fail(error, "cannot start mangoctl");
             break;
         }
         size_t len = 0;
@@ -256,7 +256,7 @@ static int run_record(int argc, char **argv, char *error) {
     char stamp[32], meta[192];
     mgs_stamp((uint64_t)time(NULL), stamp);
     snprintf(meta, sizeof meta,
-             "{\"tool\":\"memgov-session\",\"version\":1,\"mode\":\"%s\",\"created_utc\":\"%s\"}",
+             "{\"tool\":\"mango-session\",\"version\":1,\"mode\":\"%s\",\"created_utc\":\"%s\"}",
              input ? "stdin" : "local", stamp);
     mgs_recorder *r = mgs_record_open(argv[2], name, meta, error);
     if (!r)
@@ -416,7 +416,7 @@ static int run_serve(int argc, char **argv, char *error) {
     }
     if (!result) {
         printf("%s: HTTP port=%u; %s; %s\n",
-               !strcmp(argv[0], "mango") ? "mango" : "memgov-session", server.port,
+               !strcmp(argv[0], "mango") ? "mango" : "mango-session", server.port,
                offline ? "saved recording" : "local QNX telemetry",
                server.token ? "Bearer token enabled" : "read-only loopback");
         fflush(stdout);
@@ -443,7 +443,7 @@ static int run_cli(int argc, char **argv) {
         char ctl[PATH_CAP];
         if (ctl_path(ctl))
             execl(ctl, ctl, "status", (char *)NULL);
-        perror("memgov-session: status");
+        perror("mango-session: status");
         return 1;
     }
 #endif
@@ -471,7 +471,7 @@ static int run_cli(int argc, char **argv) {
     if (code == 2)
         usage();
     else if (code && error[0])
-        fprintf(stderr, "memgov-session: %s\n", error);
+        fprintf(stderr, "mango-session: %s\n", error);
     return code < 0 ? 1 : code;
 }
 int main(int argc, char **argv) {

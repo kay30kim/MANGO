@@ -18,7 +18,7 @@ The serial console stays in this window; close it or press Ctrl+C to stop the VM
   .\qemu.ps1 -QemuDir D:\qemu      QEMU installed elsewhere (default: $env:QEMU_DIR, else C:\Program Files\qemu)
 
 ~/.ssh/config can name it (Host qnx-qemu, HostName 127.0.0.1, Port 22433), so the memgov scripts run
-with -HostAddress qnx-qemu. memgov-studio and run-battery.ps1 take the port separately (-Port).
+with -HostAddress qnx-qemu. mango-studio and run-battery.ps1 take the port separately (-Port).
 #>
 param([int]$MemoryMiB = 2048, [int]$Cpus = 2, [int]$Port = 22433, [ValidateSet('whpx', 'tcg')][string]$Accel = 'tcg', [switch]$Fresh, [string]$SerialLog = '',
       [string]$Disk = '', [string]$QemuDir = '')

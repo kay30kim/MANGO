@@ -2,10 +2,10 @@
 #
 # The QNX programs need the QNX SDP 8.0 environment in the shell:  source ~/qnx800/qnxsdp-env.sh
 # Targets:
-#   make qnx [ARCH=x86_64|aarch64le]   memgov, memgov-guard, memgovctl, memgov-run, agent, supervisor, workloads, target tests
+#   make qnx [ARCH=x86_64|aarch64le]   memgov, mango-guard, mangoctl, mango, agent, supervisor, workloads, target tests
 #                                      -> .build/qnx (x86_64) or .build/qnx-aarch64le
 #   make host                          portable host programs and unit tests (needs gcc)
-#   make studio                        memgov-studio (C++17, cmake; HiGHS is fetched on the first build) -> .build/studio
+#   make studio                        mango-studio (C++17, cmake; HiGHS is fetched on the first build) -> .build/studio
 #   make test                          host C tests and the studio tests
 #   make clean
 #
@@ -22,10 +22,10 @@ QFLAGS := -Vgcc_nto$(ARCH) $(CFLAGS_COMMON)
 
 # Static programs. The local controller and agent use shared libsocket, identify uses libpci.
 QNX_STATIC := \
-  memgov:src/memgov/memgov.c \
-  memgovctl:src/memgov/memgovctl.c \
-  memgov-run:src/runtime/memgov_run.c \
-  memgov-guard:src/memgov/memgov_guard.c \
+  mango-rm:src/memgov/memgov.c \
+  mangoctl:src/memgov/memgovctl.c \
+  mango:src/runtime/memgov_run.c \
+  mango-guard:src/memgov/memgov_guard.c \
   memload:src/demo/memload.c \
   ota-verify:src/demo/ota_verify.c \
   cluster:src/demo/cluster.c \
@@ -49,11 +49,11 @@ qnx:
 	@command -v $(QCC) >/dev/null || { echo "qcc not found: source qnxsdp-env.sh first"; exit 1; }
 	@set -e; for e in $(QNX_STATIC); do n=$${e%%:*}; s=$${e#*:}; \
 	  echo "+ $(QCC) $$s -> $(QOUT)/$$n"; $(QCC) $(QFLAGS) -static $$s -o $(QOUT)/$$n; done
-	$(QCC) $(QFLAGS) src/memgov/memgov_identify.c -o $(QOUT)/memgov-identify -lpci
-	$(QCC) $(QFLAGS) src/agent/memgov_agent.c -o $(QOUT)/memgov-agent -lsocket
-	$(QCC) $(QFLAGS) src/tools/memgov_session_main.c -o $(QOUT)/memgov-session -lsocket
+	$(QCC) $(QFLAGS) src/memgov/memgov_identify.c -o $(QOUT)/mango-identify -lpci
+	$(QCC) $(QFLAGS) src/agent/memgov_agent.c -o $(QOUT)/mango-agent -lsocket
+	$(QCC) $(QFLAGS) src/tools/memgov_session_main.c -o $(QOUT)/mango-session -lsocket
 	$(QCC) $(QFLAGS) tests/memgov_session_test.c -o $(QOUT)/memgov_session_test -lsocket
-	$(QCC) $(QFLAGS) src/supervisor/memgov_supervisor.c -o $(QOUT)/memgov-supervisor -lsocket -lm
+	$(QCC) $(QFLAGS) src/supervisor/memgov_supervisor.c -o $(QOUT)/mango-supervisor -lsocket -lm
 	$(QCC) $(QFLAGS) -static tests/memgov_agent_test.c -o $(QOUT)/memgov_agent_test -lm
 	$(QCC) $(QFLAGS) tests/memgov_advisor_test.c -o $(QOUT)/memgov-advisor-test -lsocket -lm
 	$(QCC) $(QFLAGS) -static src/sdv/surround_view.c -o $(QOUT)/surround-view -lm
@@ -65,13 +65,13 @@ qnx:
 
 host:
 	@mkdir -p $(HOUT)
-	$(CC) $(CFLAGS_COMMON) src/supervisor/memgov_supervisor.c -o $(HOUT)/memgov-supervisor -lpthread -lm
-	$(CC) $(CFLAGS_COMMON) src/tools/memgov_learn_report.c -o $(HOUT)/memgov-learn-report
-	$(CC) $(CFLAGS_COMMON) src/tools/memgov_session_main.c -o $(HOUT)/memgov-session
+	$(CC) $(CFLAGS_COMMON) src/supervisor/memgov_supervisor.c -o $(HOUT)/mango-supervisor -lpthread -lm
+	$(CC) $(CFLAGS_COMMON) src/tools/memgov_learn_report.c -o $(HOUT)/mango-learn-report
+	$(CC) $(CFLAGS_COMMON) src/tools/memgov_session_main.c -o $(HOUT)/mango-session
 	$(CC) $(CFLAGS_COMMON) tests/memgov_session_test.c -o $(HOUT)/memgov_session_test
 	@mkdir -p $(HOUT)/web
 	cp host/memgov-studio/web/index.html $(HOUT)/web/
-	$(CC) $(CFLAGS_COMMON) src/memgov/memgov_identify.c -o $(HOUT)/memgov-identify
+	$(CC) $(CFLAGS_COMMON) src/memgov/memgov_identify.c -o $(HOUT)/mango-identify
 	$(CC) $(CFLAGS_COMMON) tests/memgov_policy_test.c -o $(HOUT)/memgov_policy_test
 	$(CC) $(CFLAGS_COMMON) tests/memgov_rules_test.c -o $(HOUT)/memgov_rules_test
 	$(CC) $(CFLAGS_COMMON) tests/memgov_agent_test.c -o $(HOUT)/memgov_agent_test -lm
@@ -91,7 +91,7 @@ test: host studio
 	$(HOUT)/memgov_agent_test
 	$(HOUT)/memgov_platform_test tests/fixtures/platform
 	@mkdir -p $(HOUT)/ai-modes
-	$(HOUT)/memgov_ai_modes_test $(HOUT)/memgov-supervisor tests/fixtures/ai-replay.ndjson $(HOUT)/ai-modes
+	$(HOUT)/memgov_ai_modes_test $(HOUT)/mango-supervisor tests/fixtures/ai-replay.ndjson $(HOUT)/ai-modes
 	$(HOUT)/memgov_solver_test
 	$(HOUT)/memgov_session_test $(HOUT)/session-tests
 	$(HOUT)/memgov_advisor_test

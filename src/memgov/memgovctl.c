@@ -1,18 +1,18 @@
 /*
- * memgovctl - command-line client for memgov (/dev/memgov).
+ * mangoctl - command-line client for memgov (/dev/memgov).
  *
- *   memgovctl status                      one status snapshot as JSON
- *   memgovctl top [interval_ms]           text view, refreshed (Ctrl+C to quit)
- *   memgovctl stream [backlog] [--commands]
+ *   mangoctl status                      one status snapshot as JSON
+ *   mangoctl top [interval_ms]           text view, refreshed (Ctrl+C to quit)
+ *   mangoctl stream [backlog] [--commands]
  *                                         NDJSON telemetry on stdout. With --commands it also reads
  *                                         command lines on stdin (the host link) and exits at EOF.
- *   memgovctl set-proc <pid> [class=<c>] [cap=<bytes>|none] [dry] [source=<s>] [reason=<text...>]
- *   memgovctl set-tier <normal|background> <tier> [dry] [source=<s>] [reason=<text...>]
- *   memgovctl lease <ms> [holder=<h>] [mode=<m>]   hold the control lease (0 releases it)
- *   memgovctl fault <hang-memgov|kill-memgov|resume-memgov>
+ *   mangoctl set-proc <pid> [class=<c>] [cap=<bytes>|none] [dry] [source=<s>] [reason=<text...>]
+ *   mangoctl set-tier <normal|background> <tier> [dry] [source=<s>] [reason=<text...>]
+ *   mangoctl lease <ms> [holder=<h>] [mode=<m>]   hold the control lease (0 releases it)
+ *   mangoctl fault <hang-memgov|kill-memgov|resume-memgov>
  *                                         fault injection for the fallback demo: SIGSTOP / SIGKILL /
- *                                         SIGCONT memgov (memgov-guard is expected to recover)
- *   memgovctl limits <pid>                a process's RLIMIT_DATA, RLIMIT_FREEMEM and RLIMIT_AS soft/hard limits
+ *                                         SIGCONT memgov (mango-guard is expected to recover)
+ *   mangoctl limits <pid>                a process's RLIMIT_DATA, RLIMIT_FREEMEM and RLIMIT_AS soft/hard limits
  *                                         and start time, as JSON (works without memgov; root)
  *
  * Stdin commands use the same syntax as set-proc / set-tier / lease / fault; each gets one
@@ -39,7 +39,7 @@ static pthread_mutex_t out_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static int open_memgov(void) {
     int fd = open(MEMGOV_PATH, O_RDWR);
-    if (fd == -1) fprintf(stderr, "memgovctl: cannot open %s: %s (is memgov running?)\n", MEMGOV_PATH, strerror(errno));
+    if (fd == -1) fprintf(stderr, "mangoctl: cannot open %s: %s (is memgov running?)\n", MEMGOV_PATH, strerror(errno));
     return fd;
 }
 
@@ -73,7 +73,7 @@ static const char *platform_json(int fd) {
 static int print_status(int fd) {
     memgov_status_t s;
     int err = devctl(fd, DCMD_MEMGOV_STATUS, &s, sizeof s, NULL);
-    if (err != EOK) { fprintf(stderr, "memgovctl: status: %s\n", strerror(err)); return 1; }
+    if (err != EOK) { fprintf(stderr, "mangoctl: status: %s\n", strerror(err)); return 1; }
     s.lease_holder[sizeof s.lease_holder - 1] = 0;
     s.lease_mode[sizeof s.lease_mode - 1] = 0;
     printf("{\"type\":\"hello\",\"version\":%u,\"t_ns\":%llu,\"total\":%llu,\"free\":%llu,\"level\":\"%s\",\"seq\":%llu,"
@@ -200,7 +200,7 @@ static int run_command(int fd, char *line) {
         tok = strtok_r(NULL, " \t\r\n", &save);
         int bad = !tok;
         if (!bad) { char *end; m.in.ms = (uint32_t)strtoul(tok, &end, 10); bad = *end != 0; }
-        snprintf(m.in.holder, sizeof m.in.holder, "memgovctl");
+        snprintf(m.in.holder, sizeof m.in.holder, "mangoctl");
         while (!bad && (tok = strtok_r(NULL, " \t\r\n", &save))) {
             if (strncmp(tok, "holder=", 7) == 0) snprintf(m.in.holder, sizeof m.in.holder, "%s", tok + 7);
             else if (strncmp(tok, "mode=", 5) == 0) snprintf(m.in.mode, sizeof m.in.mode, "%s", tok + 5);
@@ -232,7 +232,7 @@ static int run_command(int fd, char *line) {
                     long p = strtol(de->d_name, &end, 10);
                     if (*end || p <= 0 || (pid_t)p == self) continue;
                     char nm[MG_STATE_NAME] = "";
-                    if (mg_read_name((int)p, nm, sizeof nm) == 0 && strcmp(nm, "memgov") == 0) { found = (int)p; break; }
+                    if (mg_read_name((int)p, nm, sizeof nm) == 0 && strcmp(nm, "mango-rm") == 0) { found = (int)p; break; }
                 }
                 closedir(dp);
             }
@@ -307,9 +307,9 @@ static int stream(int backlog, int commands, int serial_raw) {
     if (fd == -1 || print_status(fd)) return 1;
     memgov_stream_t s = { .backlog = (uint32_t)backlog };
     int err = devctl(fd, DCMD_MEMGOV_STREAM, &s, sizeof s, NULL);
-    if (err != EOK) { fprintf(stderr, "memgovctl: stream: %s\n", strerror(err)); return 1; }
+    if (err != EOK) { fprintf(stderr, "mangoctl: stream: %s\n", strerror(err)); return 1; }
     pthread_t tid;
-    if (commands && pthread_create(&tid, NULL, command_thread, NULL) != 0) { perror("memgovctl: thread"); return 1; }
+    if (commands && pthread_create(&tid, NULL, command_thread, NULL) != 0) { perror("mangoctl: thread"); return 1; }
     static char buf[65536];
     for (;;) {
         ssize_t n = read(fd, buf, sizeof buf);
@@ -338,7 +338,7 @@ static int top(unsigned interval_ms) {
     static char buf[65536];
     for (;;) {
         int fd = open(MEMGOV_PATH, O_RDONLY);
-        if (fd == -1) { fprintf(stderr, "memgovctl: %s\n", strerror(errno)); return 1; }
+        if (fd == -1) { fprintf(stderr, "mangoctl: %s\n", strerror(errno)); return 1; }
         ssize_t n, len = 0;
         while ((n = read(fd, buf + len, sizeof buf - 1 - (size_t)len)) > 0) len += n;
         close(fd);
@@ -354,7 +354,7 @@ static int top(unsigned interval_ms) {
 static int print_limits(int pid) {
     struct rlimit d, f, a;
     if (prlimit(pid, RLIMIT_DATA, NULL, &d) == -1 || prlimit(pid, RLIMIT_FREEMEM, NULL, &f) == -1 || prlimit(pid, RLIMIT_AS, NULL, &a) == -1) {
-        fprintf(stderr, "memgovctl: prlimit %d: %s\n", pid, strerror(errno));
+        fprintf(stderr, "mangoctl: prlimit %d: %s\n", pid, strerror(errno));
         return 1;
     }
     char name[MG_STATE_NAME] = "";
@@ -374,15 +374,15 @@ static int print_limits(int pid) {
 
 static void usage(void) {
     fprintf(stderr,
-            "usage: memgovctl status\n"
-            "       memgovctl platform        where memgov runs (qemu, bare-metal or unknown) and the evidence\n"
-            "       memgovctl top [interval_ms]\n"
-            "       memgovctl stream [backlog] [--commands] [--serial-raw]\n"
-            "       memgovctl set-proc <pid> [class=<c>] [cap=<bytes>|none] [dry] [source=<s>] [reason=<text>]\n"
-            "       memgovctl set-tier <normal|background> <tier> [dry] [source=<s>] [reason=<text>]\n"
-            "       memgovctl lease <ms> [holder=<h>] [mode=<m>]\n"
-            "       memgovctl fault <hang-memgov|kill-memgov|resume-memgov>\n"
-            "       memgovctl limits <pid>\n");
+            "usage: mangoctl status\n"
+            "       mangoctl platform        where memgov runs (qemu, bare-metal or unknown) and the evidence\n"
+            "       mangoctl top [interval_ms]\n"
+            "       mangoctl stream [backlog] [--commands] [--serial-raw]\n"
+            "       mangoctl set-proc <pid> [class=<c>] [cap=<bytes>|none] [dry] [source=<s>] [reason=<text>]\n"
+            "       mangoctl set-tier <normal|background> <tier> [dry] [source=<s>] [reason=<text>]\n"
+            "       mangoctl lease <ms> [holder=<h>] [mode=<m>]\n"
+            "       mangoctl fault <hang-memgov|kill-memgov|resume-memgov>\n"
+            "       mangoctl limits <pid>\n");
 }
 
 int main(int argc, char **argv) {
@@ -395,7 +395,7 @@ int main(int argc, char **argv) {
         int fd = open_memgov();
         if (fd == -1) return 1;
         const char *plat = platform_json(fd);
-        if (!plat) { fprintf(stderr, "memgovctl: this memgov does not report its platform\n"); return 1; }
+        if (!plat) { fprintf(stderr, "mangoctl: this memgov does not report its platform\n"); return 1; }
         printf("%s\n", plat);
         return 0;
     }

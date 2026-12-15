@@ -18,7 +18,7 @@ const char *level_name(Level l) {
 const char *level_label(Level l) {
     switch (l) {
     case Level::Solver: return "Solver (MILP)";
-    case Level::Rules: return "memgov rules";
+    case Level::Rules: return "MANGO rules";
     default: return "plain QNX";
     }
 }

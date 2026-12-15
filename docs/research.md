@@ -147,10 +147,10 @@ What this means for the tool:
 Layers by latency:
 
 1. **Kernel tiers:** 0 latency, nothing to fail.
-2. **memgov caps and warnings:** micro- to milliseconds after a trigger.
+2. **MANGO caps and warnings:** micro- to milliseconds after a trigger.
 3. **The optimizer or AI:** seconds; it only proposes changes to class and bounds.
 
-If memgov or the host disappears, the kernel tiers stay in force.
+If MANGO or the host disappears, the kernel tiers stay in force.
 
 ## (e) Planner: which solver, and why
 
@@ -169,7 +169,7 @@ reserve shortfall), and (options per process)^(processes) combinations.
 | CP-SAT (OR-Tools) | Excellent for scheduling, but a very large C++ dependency and no gain for a linear model | No |
 | Heuristics (simulated annealing, genetic) | No optimality bound, harder to explain to a safety reviewer | No |
 
-What we measured with `memgov-studio bench` (8 preloaded cases, this host, [bench.md](sessions/bench.md)):
+What we measured with `mango-studio bench` (8 preloaded cases, this host, [bench.md](sessions/bench.md)):
 on quiet cases the MILP solves in 0.5–2.8 ms; with growing processes in 2–400 ms to optimality; with 12
 processes it reaches the 0.5% gap in 0.67 s, and with 41 it stops at the 0.8 s time limit, each with a
 better plan than the grid. Because it is warm-started with the
@@ -189,7 +189,7 @@ Three more came from the scenario battery on the target:
 
 - **Steps are not trends.** A 160 MiB cache filled in one second fitted as 65 MiB/s over 10 s, and the
   solver budgeted the cache and froze a browser with 400 MiB free. The slope now counts only sustained
-  growth (every third of the window grows), the same test as memgov's leak rule.
+  growth (every third of the window grows), the same test as MANGO's leak rule.
 - **Demand is censored at a cap.** A leak held at its budget looks flat, so the solver removed the
   "unneeded" cap and the leak ran into CRITICAL. A process pinned at its cap keeps its earlier trend,
   and removal is only considered once usage drops below the cap.
@@ -202,7 +202,7 @@ Three more came from the scenario battery on the target:
 |---|---|---|
 | 9 | `rename()` does not work inside `/dev/shmem` on our image (`mv` succeeds because it copies). State files there must be written in place, in one `write()`. | Verified |
 | 10 | On the VirtualBox VM image `/tmp` is a symlink to `/data/var/tmp` (63 MB disk); on the custom USB/QEMU image (`image/`) `/tmp` is RAM-backed (`/dev/shmem`). | Verified |
-| 11 | `TimerTimeout(_NTO_TIMEOUT_SEND \| _NTO_TIMEOUT_REPLY)` before a `devctl()` detects a stopped resource manager in exactly the timeout: a `SIGSTOP`ped memgov was reported "status request not received within 1500 ms". A server stuck *inside* a handler stays reply-blocked (it never handles the unblock pulse), so memgov-guard also watches the probe thread. | Doc + Verified |
+| 11 | `TimerTimeout(_NTO_TIMEOUT_SEND \| _NTO_TIMEOUT_REPLY)` before a `devctl()` detects a stopped resource manager in exactly the timeout: a `SIGSTOP`ped MANGO was reported "status request not received within 1500 ms". A server stuck *inside* a handler stays reply-blocked (it never handles the unblock pulse), so mango-guard also watches the probe thread. | Doc + Verified |
 | 12 | `prlimit()` from root on another user's running process works for both `RLIMIT_DATA` and `RLIMIT_FREEMEM` (every enforcing run). | Verified |
 | 13 | Shared memory (`shm_open` + `ftruncate` + `mmap(MAP_SHARED)`) is **not** in a process's `PRIVATE_MEM` (0.56 MiB reported while holding 564 MiB) and is **not** capped by `RLIMIT_DATA` (an 8 MiB cap: the process kept growing from 40 to 130 MiB with no failure). It **is** stopped by `RLIMIT_FREEMEM`: the background tier (75%) made its allocations fail at 75% system use (318 failures). Tiers are therefore the defense against shared-memory leaks. | Verified (scenario `shm-gap` and a direct test) |
 

@@ -1,9 +1,9 @@
 /*
- * memgov_state.h - the journal of limits memgov has in force, shared by memgov and memgov-guard.
+ * memgov_state.h - the journal of limits memgov has in force, shared by memgov and mango-guard.
  * Portable C (no QNX calls), so the host tests check the format, the checksum and the restore rule.
  *
  * Why a journal: memgov changes other processes' soft limits. If it dies without undoing them
- * (SIGKILL, crash), memgov-guard or the next memgov must put back exactly what each process had,
+ * (SIGKILL, crash), mango-guard or the next memgov must put back exactly what each process had,
  * and only on the process memgov changed, not on a new process that reuses the PID.
  *
  * Layout: two slots of MG_STATE_SLOT bytes in one file. Each save goes to the other slot than the

@@ -3,19 +3,19 @@
 > **Retired harness.** The Python runners, wrappers and tests named on this page were removed on
 > 2026-12-12, when the repository was consolidated to C and C++; their commands below record how this
 > run was made, and the code is in the git history. What carries on (the OpenAI advisor in the studio,
-> `memgov-studio verify-evidence`) is listed in [README.md](README.md#what-remains-runnable).
+> `mango-studio verify-evidence`) is listed in [README.md](README.md#what-remains-runnable).
 
 The benchmark compares three
 ways to control the same QNX cache workload:
 
 | Mode | What runs |
 | --- | --- |
-| `rules` | The configured memgov rules and cooperative cache, without host policy updates |
+| `rules` | The configured MANGO rules and cooperative cache, without host policy updates |
 | `solver` | Those same initial settings plus the live advisor's solver |
 | `hybrid` | Solver first; one asynchronous OpenAI proposal, with the existing fresh-state evaluation, trial and rollback guards |
 
 `rules` is not an ungoverned OS or the workload's malloc/free `baseline` mode.
-Every mode uses the same binary, initial 8 MiB cache, memgov configuration,
+Every mode uses the same binary, initial 8 MiB cache, MANGO configuration,
 512 MiB QNX guest and two emulated CPUs. AI is allowed to keep the solver's
 policy. An API response alone is not counted as an applied AI policy.
 
@@ -101,7 +101,7 @@ workloads; throughput includes pacing and should not be read as maximum capacity
 ## Measurements and comparison rules
 
 - Completion is read from the **finished workload**, including exit code,
-  request count, sequence hash, output checksum, allocation failures, memgov
+  request count, sequence hash, output checksum, allocation failures, MANGO
   connection state and cleanup. The VM is not cut off at an arbitrary duration.
 - QNX `total - free` is guest used RAM. The process `private` field is reported
   separately from cached payload. None is substituted for another or for host
@@ -192,7 +192,7 @@ effectiveness result.
 These bars use only the two complete matched groups. They do not show an AI
 memory benefit or establish the cause of timing differences.
 
-In `pair-03-rules`, the cooperative cache disconnected from memgov near request
+In `pair-03-rules`, the cooperative cache disconnected from MANGO near request
 1,533 and safely reduced capacity to zero. It still completed all 1,750 requests,
 but its lower subsequent memory is **not** a successful optimization. The whole
 third group is excluded. Existing logs did not preserve the failed IPC operation

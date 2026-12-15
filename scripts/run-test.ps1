@@ -59,9 +59,9 @@ foreach ($a in $TestArgs) {
 if (-not $Policy) { $Policy = Join-Path $Root 'config/memgov-standalone.conf' }
 if (-not $SupervisorConfig) { $SupervisorConfig = Join-Path $Root 'config/memgov-supervisor.conf' }
 $runtime = @()
-if ($MangoMode -ne 'off') { $runtime = @('mango','memgov','memgovctl','memgov-identify','memgov-guard','memgov-agent','memgov-supervisor') }
+if ($MangoMode -ne 'off') { $runtime = @('mango','mango-rm','mangoctl','mango-identify','mango-guard','mango-agent','mango-supervisor') }
 # Build the independent platform probe in every mode, even for shell-only tests.
-$build = @(@('memgov-identify') + $runtime + $Programs | Select-Object -Unique)
+$build = @(@('mango-identify') + $runtime + $Programs | Select-Object -Unique)
 $remoteUser = "root@$Target"
 function Remote([string]$Command) {
     & ssh -n @script:Ssh $remoteUser $Command
@@ -87,7 +87,7 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 if ($RemoteBase -notmatch '\A(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)+\z' -or $RemoteBase.Length -gt 45) { throw 'RemoteBase must be a short absolute path without spaces or parent traversal.' }
 $remote = "$RemoteBase/mt-$tag"
 # Refuse an occupied governor now; the target runner checks again before every trial.
-Remote 'test ! -e /dev/memgov && test ! -e /dev/name/local/memgov-run'
+Remote 'test ! -e /dev/memgov && test ! -e /dev/name/local/mango'
 # Fresh output for every invocation; all modes and trials reuse this one build.
 $bin = Join-Path $out 'bin'
 Write-Host "Cross-compiling for $($Arch): $($build -join ', ')"
@@ -125,7 +125,7 @@ Transfer $files "${remoteUser}:$remote/"
 $exe = @($build + 'run-test.sh' + @($tests | ForEach-Object { $_.file }))
 Remote "cd $remote && chmod 700 $($exe -join ' ')"
 # Probe outside the measured region and without launching a governor.
-Remote "cd $remote && ./memgov-identify --json > results/platform.json"
+Remote "cd $remote && ./mango-identify --json > results/platform.json"
 $runtimeArg = if ($runtime.Count) { $remote } else { '-' }
 $argString = ($TestArgs | ForEach-Object { "'$_'" }) -join ' '
 Write-Host "Target: $Target ($platform); MANGO mode=$MangoMode; trials=$Trials; scripts=$($tests.Count)"

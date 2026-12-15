@@ -7,10 +7,10 @@ five questions on the bare-metal QNX target:
 1. How much RAM does each management policy keep in use for the same work?
 2. Do the safety-critical functions get their memory when they need it?
 3. What do the elastic services gain from memory that would otherwise sit idle?
-4. What does the learning layer add over memgov's own reactive policy?
+4. What does the learning layer add over MANGO's own reactive policy?
 5. Can the same work run in less RAM?
 
-Every number in the results section is computed by `memgov-studio sdv-report` from memgov's
+Every number in the results section is computed by `mango-studio sdv-report` from MANGO's
 samples and the workloads' own logs. The raw data of every run is in `measurements/sdv/<run>/`. A
 compact copy is in [`docs/sessions/sdv/`](sessions/sdv/). Packet loss and deadline misses are not
 the headline: they are reported only as secondary indicators of what memory pressure costs.
@@ -34,7 +34,7 @@ The target is an AMD Ryzen 5 3500U laptop running QNX OS 8.0, with 7122 MiB visi
 `soc-carveout` holds 3026 MiB for the whole run. It is a copy of the `memload` workload in its
 `steady` pattern, and it measured 3008 MiB private. The OS and the workloads therefore share about
 4.1 GiB, the RAM of a 4 GiB-class cockpit SoC. The carve-out is a lab instrument, not a workload:
-it has no rule in memgov's policy (so it is unmanaged), and memgov never limits it or asks it for
+it has no rule in MANGO's policy (so it is unmanaged), and MANGO never limits it or asks it for
 memory. A GPU or hypervisor carve-out takes RAM from the QNX host in the same way.
 
 On QNX, anonymous memory is backed by physical pages at allocation (`MAP_LAZY` is a hint the
@@ -92,7 +92,7 @@ in-car small language models of this size: Mercedes-Benz with a pruned 4-bit Phi
 assistant ([Arm][arm-assistant]). The driver asks a question at 20 s and at 70 s of every 80 s
 cycle. Time to first token is about 1.5 s cold and 0.16 s warm (measured).
 
-**`ota-agent`.** Downloads 1 MiB chunks at 8 MB/s (a cellular link), verifies every 256 MiB segment with **QNX 8.0's real OpenSSL 3 (`libcrypto.so.3` SHA-256 + Ed25519 signature verification)**, checks CRC-32 and real **`zlib` (`libz.so.2`)** chunk compression/decompression, and writes to the inactive partition at 60 MB/s. A simple client stages each 256 MiB segment whole in RAM. A streaming client writes through a small ring sized to its memgov budget (`DCMD_MEMGOV_POLICY`). The bytes, OpenSSL digests, and CRCs are identical in every mode.
+**`ota-agent`.** Downloads 1 MiB chunks at 8 MB/s (a cellular link), verifies every 256 MiB segment with **QNX 8.0's real OpenSSL 3 (`libcrypto.so.3` SHA-256 + Ed25519 signature verification)**, checks CRC-32 and real **`zlib` (`libz.so.2`)** chunk compression/decompression, and writes to the inactive partition at 60 MB/s. A simple client stages each 256 MiB segment whole in RAM. A streaming client writes through a small ring sized to its MANGO budget (`DCMD_MEMGOV_POLICY`). The bytes, OpenSSL digests, and CRCs are identical in every mode.
 
 **`fleet-sync`.** Generates 24 MiB of candump-format CAN log (8 message types on three buses), then
 compresses it with **the real liblzma of the QNX image** at preset 9. The QNX 8.0 `xz`
@@ -122,32 +122,32 @@ seeds), so every run does the same work.
 
 The programs and the drive are identical in every policy. Only memory management changes.
 
-| Policy | How memory is managed | memgov |
+| Policy | How memory is managed | MANGO |
 |---|---|---|
 | **static** | Fixed partitions, sized for the worst case and allocated at start (common practice for safety-relevant systems). The surround view and the assistant stay resident; the map cache is fixed at 1216 MiB (what is left of the domain after every other peak, with a margin); the OTA client streams through a 32 MiB ring. | observes only (dry-run) |
 | **uncoordinated** | Each service is elastic but uses its own local heuristic: the map cache grows while allocations succeed (up to 2 GiB), the assistant unloads after 60 s idle, the surround view allocates when reverse is engaged, the OTA client stages whole segments. | observes only (dry-run) |
-| **memgov** | The same elastic services, coordinated by memgov: the surround view and the assistant ask for their memory (`DCMD_MEMGOV_REQUEST`) and memgov reclaims it from idle donors first; the map cache grows only into free RAM above a reserve and declares its cold tiles reclaimable; the assistant declares its model reclaimable after 30 s idle; the OTA client sizes its ring to its 40 MiB budget; pressure levels and `RLIMIT_FREEMEM` tiers protect the critical class. No learned rules. | enforcing |
-| **learn** | memgov as above, plus memgov-agent and memgov-supervisor on the target (miner on, forecast planner off, no AI provider). This run produces the ruleset. | enforcing |
-| **rules** | memgov as above, plus the ruleset that the `learn` run produced, loaded from the start. No agent and no supervisor run. | enforcing |
+| **MANGO** | The same elastic services, coordinated by memgov: the surround view and the assistant ask for their memory (`DCMD_MEMGOV_REQUEST`) and MANGO reclaims it from idle donors first; the map cache grows only into free RAM above a reserve and declares its cold tiles reclaimable; the assistant declares its model reclaimable after 30 s idle; the OTA client sizes its ring to its 40 MiB budget; pressure levels and `RLIMIT_FREEMEM` tiers protect the critical class. No learned rules. | enforcing |
+| **learn** | MANGO as above, plus mango-agent and mango-supervisor on the target (miner on, forecast planner off, no AI provider). This run produces the ruleset. | enforcing |
+| **rules** | MANGO as above, plus the ruleset that the `learn` run produced, loaded from the start. No agent and no supervisor run. | enforcing |
 
-The memgov policy is [`config/memgov-sdv.conf`](../config/memgov-sdv.conf): LOW below 6 % free RAM
+The MANGO policy is [`config/memgov-sdv.conf`](../config/memgov-sdv.conf): LOW below 6 % free RAM
 (exit 8 %), CRITICAL below 3 % (exit 4 %). Background allocations fail above 97.0 % of RAM in use
 and normal ones above 98.0 %; critical processes have no limit. A grant may not take free RAM
-below 7 %. In the memgov policies the map cache does not grow into the last `-FloorPct` % of RAM
+below 7 %. In the MANGO policies the map cache does not grow into the last `-FloorPct` % of RAM
 (8 % unless stated).
 
 ## Metrics
 
-**Primary: physical memory** (from memgov's 2 Hz samples, inside the 480 s drive):
+**Primary: physical memory** (from MANGO's 2 Hz samples, inside the 480 s drive):
 
 - RAM in use (total − `pages_free`), mean and peak; the workloads' private memory, mean, peak and
   GiB·s; minimum free RAM.
 - **Memory pressure**: episodes at LOW (under 6 % free) or worse, time at LOW or worse, time at
-  CRITICAL (under 3 %). They come from memgov's level decisions. memgov arms procnto's free-memory
+  CRITICAL (under 3 %). They come from MANGO's level decisions. MANGO arms procnto's free-memory
   triggers at the thresholds, so each transition is logged when it happens, with the free bytes
-  at that moment, and not only at the next 2 Hz sample. In the dry-run policies memgov logs the
+  at that moment, and not only at the next 2 Hz sample. In the dry-run policies MANGO logs the
   same decisions without applying them, so the same rule measures every policy. Most episodes in
-  the memgov policies last 10 to 30 ms and fall between two samples; the time below LOW in the
+  the MANGO policies last 10 to 30 ms and fall between two samples; the time below LOW in the
   2 Hz samples is reported too, for comparison.
 - **Idle-resident memory**: MiB·s a service holds while it is not doing its job. For the surround
   view, outside the reversing manoeuvres; for the assistant, outside its answers (model load
@@ -161,13 +161,13 @@ token; uploads completed and memory errors; OTA bytes written and CRCs; cluster 
 
 **Cost of memgov:** its CPU time and private memory, grant waits.
 
-In the dry-run policies (static, uncoordinated) the "background freezes" are decisions memgov
+In the dry-run policies (static, uncoordinated) the "background freezes" are decisions MANGO
 logged but did not apply.
 
 **Same work:** the OTA segment CRCs, the fleet-sync output CRC of each stop, the number of route
 re-plans and questions are compared across runs.
 
-## What the experiment changed in memgov
+## What the experiment changed in MANGO
 
 Three changes came out of the first runs. Each one is backed by a measured failure.
 
@@ -175,11 +175,11 @@ Three changes came out of the first runs. Each one is backed by a measured failu
 use above which `RLIMIT_FREEMEM` refuses the class's allocations. With `tier.background=950`,
 fleet-sync's allocations failed at 95 % in use, only 1 % past the LOW line (94 % in use). In run
 `sdv-20261212-143031-memgov`, every allocation of the encoder was refused at stops 5 and 6 (11
-attempts each) while free RAM stayed above LOW: memgov reported no pressure, froze nothing and
+attempts each) while free RAM stayed above LOW: MANGO reported no pressure, froze nothing and
 asked no donor, and both uploads were lost (4 of 6 uploaded). With the background tier at 97 %
 (the CRITICAL line), a refused background allocation leaves more room to cross LOW first, so that
-memgov warns, freezes and reclaims. The normal tier moved to 98 %, past the CRITICAL line, so that
-the map cache and the assistant can still allocate a little while memgov restores free RAM;
+MANGO warns, freezes and reclaims. The normal tier moved to 98 %, past the CRITICAL line, so that
+the map cache and the assistant can still allocate a little while MANGO restores free RAM;
 critical processes have no tier. The change narrows silent starvation but does not remove it (see
 [Results](#results)).
 
@@ -187,9 +187,9 @@ critical processes have no tier. The change narrows silent starvation but does n
 granted surround-view buffer could take free RAM to the LOW line itself, and the grant then caused
 the warning it was meant to prevent. At 7 %, a grant never takes free RAM below LOW on its own.
 
-**A demand profile in memgov-supervisor.** The learning loop first mined rules from incidents.
-memgov-agent snapshots the system when an incident opens, from the 2 Hz samples. At a stop,
-however, the LOW episode lasts 10 to 30 ms: the snapshot shows the state after memgov has already
+**A demand profile in mango-supervisor.** The learning loop first mined rules from incidents.
+mango-agent snapshots the system when an incident opens, from the 2 Hz samples. At a stop,
+however, the LOW episode lasts 10 to 30 ms: the snapshot shows the state after MANGO has already
 trimmed the cache and fleet-sync has failed, not the demand that caused it. The supervisor now
 also keeps, for every program it sees start, the peak private memory in the 30 s after the start
 (`demand_profile` events, `sup-starts.kb`) and which elastic processes held reclaimable memory at
@@ -203,9 +203,9 @@ shadow, promotion). The code is in `src/supervisor/memgov_supervisor.c` (`on_sam
 
 All runs: 6 cycles (480 s), carve-out 3026 MiB (3009 MiB private, so the domain is 4114 MiB),
 2026-12-12, bare metal. The table is the output of
-`memgov-studio sdv-report <run>...` (abridged). The evidence is in [`sessions/sdv/`](sessions/sdv/).
+`mango-studio sdv-report <run>...` (abridged). The evidence is in [`sessions/sdv/`](sessions/sdv/).
 
-| Metric | static | uncoordinated | memgov | learn | rules |
+| Metric | static | uncoordinated | MANGO | learn | rules |
 |---|---:|---:|---:|---:|---:|
 | run (`sdv-20261212-…`) | 151246 | 152124 | 144605 | 145438 | 150411 |
 | **RAM in use, mean MiB** | 6245 | 6644 | **5885** | 5943 | 5981 |
@@ -230,15 +230,15 @@ All runs: 6 cycles (480 s), carve-out 3026 MiB (3009 MiB private, so the domain 
 | cache released on request (verified), MiB | 0 | 0 | 314 | 1312 | 4152 |
 | background freezes | 10 (not applied) | 9 (not applied) | 8 | 6 | 2 |
 | learned rule fired / proactive reclaim credited | – | – | – | 2 / 982 MiB | 6 / 3852 MiB |
-| memgov CPU (% of one core) / private memory | 0.089 % / 3.5 MiB | 0.095 % / 3.5 MiB | 0.102 % / 3.5 MiB | 0.119 % / 3.5 MiB | 0.108 % / 3.5 MiB |
+| MANGO CPU (% of one core) / private memory | 0.089 % / 3.5 MiB | 0.095 % / 3.5 MiB | 0.102 % / 3.5 MiB | 0.119 % / 3.5 MiB | 0.108 % / 3.5 MiB |
 
 Rows in italics are the secondary, service-level indicators.
 
-**Repeatability.** static, uncoordinated, memgov and rules were each run twice (the second runs
+**Repeatability.** static, uncoordinated, MANGO and rules were each run twice (the second runs
 are `…-153100-static-r2`, `…-153933-uncoordinated-r2`, `…-162711-memgov-r2` and
 `…-163555-rules-r2`). The pairs agree closely:
 
-| | static | uncoordinated | memgov | rules |
+| | static | uncoordinated | MANGO | rules |
 |---|---:|---:|---:|---:|
 | RAM in use, mean MiB | 6245 / 6246 | 6644 / 6645 | 5885 / 5887 | 5981 / 5992 |
 | pressure episodes | 5 / 5 | 2 / 2 | 4 / 4 | 1 / 1 |
@@ -250,13 +250,13 @@ are `…-153100-static-r2`, `…-153933-uncoordinated-r2`, `…-162711-memgov-r2
 
 Time at CRITICAL in uncoordinated was 127.7 s and 142.6 s. The drive is deterministic and the
 machine was otherwise idle, so the runs differ only by scheduling. learn ran once: it is the run
-that produces the rule. A first memgov repeat was aborted mid-run by a host-side failure (the
+that produces the rule. A first MANGO repeat was aborted mid-run by a host-side failure (the
 harness was stopped) and is not counted.
 
 **Same work.** In every run the 12 completed OTA segments have the same CRC-32s, the nav-maps
 optimizer made the same 48 re-plans, the assistant gave the same 12 answers (same checksum), and
 every fleet-sync output that was produced has the same CRC-32 as in the static run. The OTA bytes
-written by the end of the drive differ (3,388,997,632 static, 3,376,414,720 memgov, 3,221,225,472
+written by the end of the drive differ (3,388,997,632 static, 3,376,414,720 MANGO, 3,221,225,472
 uncoordinated) because the drive ends in the middle of the 13th segment and the clients buffer it
 differently: the uncoordinated client writes a 256 MiB segment only when it is complete.
 
@@ -268,7 +268,7 @@ that the uploads at the stops take free RAM down to 323 MiB, under the LOW line,
 (nothing fails, because every peak was planned). The map cache gets what is left (1216 MiB) and the
 re-planner finds only 29.9 % of its tiles: it spends 95.6 s of CPU decoding the rest.
 
-**memgov** keeps **360 MiB less RAM in use on average** than static partitions (5885 vs 6245 MiB),
+**MANGO** keeps **360 MiB less RAM in use on average** than static partitions (5885 vs 6245 MiB),
 and 138 MiB less at the peak. The saving is physical: on QNX a process's private memory is backed
 by RAM at allocation, so the drop in RAM in use is a drop in pages taken, not a smaller limit or a
 different count. It comes from the surround view (allocated only while reversing: −194 MiB on
@@ -277,13 +277,13 @@ question instead of at boot (−44 MiB). Meanwhile the cache is *larger* when it
 2 GiB while driving and gives tiles back at stops, so the re-planner finds 86.4 % of its tiles and
 decodes 5.1× less (18.6 s instead of 95.6 s).
 
-The rules policy keeps 96 MiB more than memgov alone (5981 MiB): fewer tiles are thrown away at
+The rules policy keeps 96 MiB more than MANGO alone (5981 MiB): fewer tiles are thrown away at
 stops (see below). That is still 264 MiB less than static, with 89.3 % hits. This difference is **8.15% of mean domain usage** (3,236.35 to 2,972.63 MiB) or **4.22% of mean whole-machine usage** (6,245.12 to 5,981.40 MiB). Subtract `memory.carveout_mean_mib` from `memory.used_mean_mib` for each run before computing the domain reduction. Both percentages use the corresponding static baseline and unrounded measurements.
 
 ### 2. Are the critical functions protected
 
-In every policy, all 6 reversing manoeuvres showed the first frame within 2.0 s. Under memgov the
-surround view asks for its 240 MiB when reverse is engaged; memgov grants it at once when free RAM
+In every policy, all 6 reversing manoeuvres showed the first frame within 2.0 s. Under MANGO the
+surround view asks for its 240 MiB when reverse is engaged; MANGO grants it at once when free RAM
 allows, and otherwise first reclaims idle cache tiles (credited only when the cache's private
 memory actually drops). Grant waits were 0 to 14 ms; time to first frame was 104 to 133 ms, against
 12 to 28 ms for the static policy's preallocated buffers. That 100 ms is the cost of allocating on
@@ -297,23 +297,23 @@ happened to leave about 360 MiB free when reverse was engaged; nothing reserved 
 
 ### 3. What the elastic services gain
 
-Idle RAM is worth CPU here. With memgov the map cache uses the RAM that static partitions leave
+Idle RAM is worth CPU here. With MANGO the map cache uses the RAM that static partitions leave
 idle: re-plan hits rise from 29.9 % to 86.4 % (89.3 % with the learned rule) and decode CPU falls
 from 95.6 s to 18.6 s (14.6 s). The uncoordinated cache, which never gives memory back, reaches
 94.2 % hits, at the price of 128 s at CRITICAL and five lost uploads.
 
 ### 4. What the learning layer adds
 
-On its own memgov only reacts, and fleet-sync (third-party code that does not talk to memgov) is
-the hard case. At stops 2 to 5 of the memgov run, fleet-sync's allocations take free RAM under the
-LOW line for 18 to 24 ms. memgov warns, freezes the background class (fleet-sync for about 5.3 s,
+On its own MANGO only reacts, and fleet-sync (third-party code that does not talk to MANGO) is
+the hard case. At stops 2 to 5 of the MANGO run, fleet-sync's allocations take free RAM under the
+LOW line for 18 to 24 ms. MANGO warns, freezes the background class (fleet-sync for about 5.3 s,
 the OTA client for 5 to 40 s), and the map cache trims every tile idle for more than 5 s (6.1 GiB
 in total over the drive). At stops 2 to 4 fleet-sync needed 4 or 5 attempts and uploaded 8 to 11 s
 late. At stop 6 its tier refused all 11 attempts, each a large allocation refused whole while free
-RAM stayed above LOW: memgov never saw pressure, and the upload was lost (silent starvation; the
+RAM stayed above LOW: MANGO never saw pressure, and the upload was lost (silent starvation; the
 earlier tiers lost two uploads this way).
 
-In the **learn** run memgov-supervisor measured fleet-sync's peak demand after each start
+In the **learn** run mango-supervisor measured fleet-sync's peak demand after each start
 (744,304,640 bytes) and which process held reclaimable memory at that moment, and proposed:
 
 ```
@@ -324,9 +324,9 @@ The candidate passed the grammar and static-safety checks and replay (2 of 2 inc
 fired in shadow at stop 4, and was promoted. Active at stops 5 and 6, it reclaimed 360 MiB and
 622 MiB of cold tiles in 19 and 33 ms, and both uploads succeeded at the first attempt.
 
-With the ruleset loaded from the start (**rules**), compared with memgov alone:
+With the ruleset loaded from the start (**rules**), compared with MANGO alone:
 
-| | memgov | rules |
+| | MANGO | rules |
 |---|---:|---:|
 | fleet-sync refused allocations | 22 | **0** |
 | uploads completed (at the first attempt) | 5/6 (2/6) | **6/6 (6/6)** |
@@ -347,10 +347,10 @@ thrown away under pressure.
 ### 5. The same work in less RAM
 
 The carve-out was raised by 512 MiB (`-CarveMiB 3538`), leaving a 3602 MiB domain. The static
-policy then has to shrink its map cache from 1216 to 704 MiB to keep the same margin; memgov and
+policy then has to shrink its map cache from 1216 to 704 MiB to keep the same margin; MANGO and
 the rules need no change.
 
-| | static, 4114 MiB | static, 3602 MiB | memgov, 3602 MiB | rules, 3602 MiB |
+| | static, 4114 MiB | static, 3602 MiB | MANGO, 3602 MiB | rules, 3602 MiB |
 |---|---:|---:|---:|---:|
 | run (`sdv-20261212-…`) | 151246 | 164443-static-m512 | 165321-memgov-m512 | 170156-rules-m512 |
 | workloads' private memory, mean MiB | 2754 | 2271 | 2118 | 2168 |
@@ -360,7 +360,7 @@ the rules need no change.
 | pressure episodes / time at LOW or worse | 5 / 108.0 s | 6 / 129.0 s | 6 / 0.103 s | 3 / 0.080 s |
 | cache trimmed on LOW, MiB | 0 | 0 | 6434 | 2974 |
 
-In 512 MiB less RAM, memgov does the same work as static partitions with the full domain (same
+In 512 MiB less RAM, MANGO does the same work as static partitions with the full domain (same
 CRCs, every upload, every reversing image within 2 s) and serves the re-planner better: 55.7 %
 of tiles found instead of 29.9 %, 37 % less decode CPU. Static partitions in the same smaller
 domain find 2.7 %. In this tighter domain the learned rule (trained in the 4114 MiB domain)
@@ -368,7 +368,7 @@ halves the refused allocations (16 → 7), the pressure episodes (6 → 3) and t
 under pressure (6.4 → 3.0 GiB), but it does not improve the cache's hit rate: 710 MiB is a larger
 share of a smaller cache. Each of these three runs ran once.
 
-What "AI" means here: the learning layer is memgov-agent and memgov-supervisor (statistics over
+What "AI" means here: the learning layer is mango-agent and mango-supervisor (statistics over
 incidents and demand profiles, a rule miner, replay and shadow verification), supporting configurable
 AI operating modes (`ai.mode = disabled | failure_triggered | event_driven | unrestricted`, verified
 end to end in [`tests/memgov_ai_modes_test.c`](../tests/memgov_ai_modes_test.c)). No external LLM API key is required for autonomous operation;
@@ -384,9 +384,9 @@ lockdown) with **real OpenSSL 3 (`libcrypto.so.3` SHA-256 + Ed25519) + `zlib` (`
 verification enabled in `ota-agent` (12/12 segments cryptographically verified in every run, identical
 CRC-32s, 0 ms stall). The frozen rule learned solely on Seed 7 (`sdv-20261212-145438-learn`) was
 evaluated unmodified on Seed 99 against `memgov` alone, a live forecast planner (`plan=1`, no learned
-rule), and a **mid-run controller kill (`SIGKILL memgov-supervisor memgov-agent` at `t = 200 s`)**:
+rule), and a **mid-run controller kill (`SIGKILL mango-supervisor mango-agent` at `t = 200 s`)**:
 
-| Metric (Unseen Seed 99, 4114 MiB domain) | memgov alone (reactive) | memgov + live forecast planner (`plan=1`) | memgov + frozen Seed-7 rule | Mid-run `SIGKILL` disconnect (`t = 200 s`) |
+| Metric (Unseen Seed 99, 4114 MiB domain) | MANGO alone (reactive) | MANGO + live forecast planner (`plan=1`) | MANGO + frozen Seed-7 rule | Mid-run `SIGKILL` disconnect (`t = 200 s`) |
 |---|---:|---:|---:|---:|
 | run (`sdv-20261212-…`) | `175131-memgov-heldout` | `182032-planner-heldout` | `180004-rules-heldout` | `180839-learn-disconnect-t200` |
 | **pressure episodes (LOW or worse)** | 4 (`0.063 s`) | 6 (`0.532 s`) | **0 (`0.000 s`)** | **0 (`0.000 s`)** |
@@ -398,23 +398,23 @@ rule), and a **mid-run controller kill (`SIGKILL memgov-supervisor memgov-agent`
 | *reversing: first image within 2 s (max ms)* | 6/6 (113 ms) | 6/6 (119 ms) | 6/6 (131 ms) | 6/6 (136 ms) |
 | *OTA OpenSSL3 Ed25519 + zlib segments* | 12/12 (0 ms stall) | 12/12 (0 ms stall) | 12/12 (0 ms stall) | 12/12 (0 ms stall) |
 | proactive reclaim credited, MiB (rules fired) | 0 (0) | 2,022 (0) | **4,260 (6/6)** | **3,464 (6/6)** |
-| memgov CPU (% of 1 core) / private MiB | 0.106 % / 3.5 | 0.117 % / 3.5 | 0.103 % / 3.5 | 0.106 % / 3.5 |
+| MANGO CPU (% of 1 core) / private MiB | 0.106 % / 3.5 | 0.117 % / 3.5 | 0.103 % / 3.5 | 0.106 % / 3.5 |
 
 Key takeaways from the held-out ablation:
 - **Route transfer (same uploader & stop cadence):** The frozen rule trained on Seed 7 eliminated **100%** of LOW pressure episodes (4 → 0), background freezes (8 → 0), panic cache trims (7,054 → 0 MiB), and `fleet-sync` refused allocations (31 → 0) on the unseen Seed 99 route, lifting uploads from **4/6 to 6/6** and route cache hits from **78.9% to 83.7%** (−22% decode CPU).
 - **Why precursor rules beat pure time-series forecasting:** The live forecast planner (`plan=1`) proactively reclaimed 2,022 MiB and lifted uploads to 6/6 (with 0 ms surround-view grant wait), but still suffered 26 refused allocations and 6 LOW episodes because pure free-RAM trend forecasting cannot anticipate an uncooperative third-party binary before its first allocation.
-- **Autonomous controller-kill survival:** Killing the target-side `memgov-supervisor` and `memgov-agent` daemons with `SIGKILL` at `t = 200 s` (between stops 2 and 3) caused zero degradation: the persisted CRC32 ruleset inside `memgov` kept firing on stops 3–6 (`6/6` rule firings, `6/6` uploads, `0` refused allocations, `0` pressure episodes, `6/6` FMVSS 111 deadlines). (Separate PC-supervisor network disconnect survival is archived in [docs/experiments.md](experiments.md).)
+- **Autonomous controller-kill survival:** Killing the target-side `mango-supervisor` and `mango-agent` daemons with `SIGKILL` at `t = 200 s` (between stops 2 and 3) caused zero degradation: the persisted CRC32 ruleset inside `memgov` kept firing on stops 3–6 (`6/6` rule firings, `6/6` uploads, `0` refused allocations, `0` pressure episodes, `6/6` FMVSS 111 deadlines). (Separate PC-supervisor network disconnect survival is archived in [docs/experiments.md](experiments.md).)
 
 ## Limitations
 
 - One machine and two deterministic drive routes (Seed 7 and held-out Seed 99). `static`, `uncoordinated`, `memgov`, and `rules` ran twice on Seed 7 (nearly identical); held-out Seed 99, mid-run disconnect, planner, and the three smaller-domain runs ran once each.
 - `fleet-sync` runs QNX 8.0's real `liblzma -9` and `ota-agent` runs QNX 8.0's real OpenSSL 3 (`libcrypto.so.3` SHA-256 + Ed25519) + `zlib` (`libz.so.2`); `surround-view`, `nav-maps`, and `assistant` model real subsystems' documented physical memory footprints and access patterns rather than running live camera sensors or neural weights. In ISO 26262 production cockpits, the baseline rear-view camera display path would stay statically pre-allocated while heavy multi-camera ML obstacle-detection buffers (~240 MiB) use admission-controlled dynamic memory.
 - The rule was learned on Seed 7 and transferred to one held-out route (Seed 99) with the same uploader and stop cadence. It generalizes only as far as the recurrence it found (a program that starts and needs about 700 MiB within 5 s); a different uploader or burst cadence needs its own learning run, which the pipeline does on its own. Note also that the earlier Seed 7 and 3,602 MiB runs used CRC-32 verification in `ota-agent`, while the Seed 99 runs in Section 6 used the upgraded real OpenSSL 3 SHA-256/Ed25519 + `zlib` `ota-agent`.
-- Silent starvation is not solved by memgov alone: a background allocation refused by its tier
+- Silent starvation is not solved by MANGO alone: a background allocation refused by its tier
   while free RAM is above LOW is invisible to it. The learned rule avoids it here by freeing memory
   before the allocation; a general fix would need procnto to report refused `RLIMIT_FREEMEM`
   allocations.
-- Pressure episodes are 10 to 30 ms long. They are measured from memgov's level decisions, which
+- Pressure episodes are 10 to 30 ms long. They are measured from MANGO's level decisions, which
   procnto's free-memory triggers make exact; the agent's incident snapshots (2 Hz) miss them, which
   is why the supervisor learns from demand profiles.
 - The assistant's model stayed resident after its first load in every policy: no grant needed its

@@ -3,8 +3,8 @@
 # Modes (docs/experiments.md):
 #   plain   memgov alone, no learned rules (the baseline)
 #   rules   memgov alone with the learned ruleset of an earlier run (-Kb): autonomous, offline
-#   A       memgov + memgov-agent + memgov-supervisor, all on the target, no network, no AI
-#   C       memgov + memgov-agent on the target, memgov-supervisor on this PC over SSH, no AI
+#   A       memgov + mango-agent + mango-supervisor, all on the target, no network, no AI
+#   C       memgov + mango-agent on the target, mango-supervisor on this PC over SSH, no AI
 #   B       like C with ai.provider=api (OpenAI by default: needs OPENAI_API_KEY in this PC's environment)
 #   D       like C, but after -CutAfter iterations the PC side is killed: the target goes on alone
 #   E, F    link failures without a workload, -Repeat times: E kills the target-side link process,
@@ -37,8 +37,8 @@ $kbDir = "$Dir/kb-$kbName"
 $tDir = "$Dir/runs/$run"
 $Out = Join-Path $Root "measurements\learning\$run"
 New-Item -ItemType Directory -Force $Out | Out-Null
-$Supervisor = Join-Path $Root '.build\host\memgov-supervisor.exe'
-$Report = Join-Path $Root '.build\host\memgov-learn-report.exe'
+$Supervisor = Join-Path $Root '.build\host\mango-supervisor.exe'
+$Report = Join-Path $Root '.build\host\mango-learn-report.exe'
 $SshOpts = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5')
 # a QEMU guest started by scripts\target.ps1 is reached through its own ssh config
 $SshF = ''
@@ -67,7 +67,7 @@ $meta = [ordered]@{ run = $run; mode = $Mode; host = $HostAddress; iterations = 
 Note "run $run on $HostAddress (mode $Mode, knowledge base kb-$kbName)"
 $prep = @"
 cd $Dir || exit 1
-for p in memgov-supervisor memgov-agent memgovctl memgov-guard memgov map-updater map-tiles media-thumbs hmi-app; do slay -s TERM `$p >/dev/null 2>&1; done
+for p in mango-supervisor mango-agent mangoctl mango-guard mango-rm map-updater map-tiles media-thumbs hmi-app; do slay -s TERM `$p >/dev/null 2>&1; done
 sleep 1
 mkdir -p $kbDir $tDir
 rm -f /dev/shmem/memgov.state
@@ -88,15 +88,15 @@ $meta.total_mib = $totalMiB; $meta.free_mib_at_start = $freeMiB; $meta.fill_mib 
 Note "RAM $totalMiB MiB, free $freeMiB MiB; hmi-app fill $fill MiB, donors 2 x $Tiles MiB, burst $BurstMiB MiB"
 
 # ---- memgov, its stream, and (for every mode but plain/rules) the agent
-$agent = if ($Mode -in @('plain', 'rules')) { '' } else { "(nohup ./memgov-agent -k $kbDir -v > $tDir/agent.log 2>&1 < /dev/null &)" }
+$agent = if ($Mode -in @('plain', 'rules')) { '' } else { "(nohup ./mango-agent -k $kbDir -v > $tDir/agent.log 2>&1 < /dev/null &)" }
 $start = @"
 cd $Dir || exit 1
-(nohup ./memgov -c memgov-learned.conf -r $kbDir/ruleset.mgr > $tDir/memgov.log 2>&1 < /dev/null &)
+(nohup ./mango-rm -c memgov-learned.conf -r $kbDir/ruleset.mgr > $tDir/memgov.log 2>&1 < /dev/null &)
 sleep 1
-(nohup ./memgovctl stream 0 > $tDir/stream.ndjson 2> $tDir/stream.err < /dev/null &)
+(nohup ./mangoctl stream 0 > $tDir/stream.ndjson 2> $tDir/stream.err < /dev/null &)
 $agent
 sleep 1
-./memgovctl status | head -3
+./mangoctl status | head -3
 "@
 Invoke-Target 'root' $start | ForEach-Object { Note "  $_" }
 
@@ -105,7 +105,7 @@ $hostSup = $null
 $stopFile = Join-Path $Out 'stop'
 $perIt = 10 + 18 + $Gap + 3
 $runS = 60 + $Iterations * $perIt + 120
-$link = "ssh $SshF-T -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 root@$HostAddress $Dir/memgov-agent --link"
+$link = "ssh $SshF-T -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=1 -o ServerAliveCountMax=3 root@$HostAddress $Dir/mango-agent --link"
 function Start-HostSupervisor([string]$extra) {
     if (-not (Test-Path $Supervisor)) { throw "build the host programs first: scripts\build-host.ps1" }
     $kbHost = Join-Path $Out 'sup-kb'
@@ -130,7 +130,7 @@ function Stop-HostSupervisor($p, [switch]$Kill) {
 
 if ($Mode -eq 'A') {
     $extra = $SupervisorArgs
-    Invoke-Target 'root' "cd $Dir; (nohup ./memgov-supervisor name=sup-target kb_dir=$kbDir/sup 'link=unix:$Dir/agent.sock' log=$tDir/supervisor.ndjson run_s=$runS stop_file=$tDir/stop 'plan.donors=m*-t*' $extra > $tDir/summary.json 2> $tDir/supervisor.err < /dev/null &); sleep 2; tail -3 $tDir/supervisor.ndjson" | ForEach-Object { Note "  $_" }
+    Invoke-Target 'root' "cd $Dir; (nohup ./mango-supervisor name=sup-target kb_dir=$kbDir/sup 'link=unix:$Dir/agent.sock' log=$tDir/supervisor.ndjson run_s=$runS stop_file=$tDir/stop 'plan.donors=m*-t*' $extra > $tDir/summary.json 2> $tDir/supervisor.err < /dev/null &); sleep 2; tail -3 $tDir/supervisor.ndjson" | ForEach-Object { Note "  $_" }
 } elseif ($Mode -in @('B', 'C', 'D', 'E', 'F')) {
     $extra = if ($Mode -eq 'B') { 'ai.provider=openai' } else { '' }
     $hostSup = Start-HostSupervisor $extra
@@ -154,16 +154,16 @@ if ($Mode -in @('E', 'F')) {
         # wait for the PC supervisor to hold the lease again, then break its link on the target side
         $ok = $false
         for ($w = 0; $w -lt 40 -and -not $ok; $w++) {
-            $st = Invoke-Target 'root' "cd $Dir; ./memgovctl status | grep -i lease | head -2"
+            $st = Invoke-Target 'root' "cd $Dir; ./mangoctl status | grep -i lease | head -2"
             if (($st -join ' ') -match 'sup-pc') { $ok = $true } else { Start-Sleep -Milliseconds 500 }
         }
         if (-not $ok) { Note "repeat ${r}: the supervisor did not get the lease back within 20 s"; continue }
         Start-Sleep -Seconds 2
         $o = Invoke-Target 'root' @"
 cd $Dir
-pid=`$(pidin -F '%a %A' | awk '/memgov-agent --link/ {print `$1}' | head -1)
+pid=`$(pidin -F '%a %A' | awk '/mango-agent --link/ {print `$1}' | head -1)
 test -n "`$pid" || { echo nolink; exit 1; }
-./memgov-agent --signal `$pid $sig
+./mango-agent --signal `$pid $sig
 "@
         $line = ($o | Where-Object { $_ -like '{*' } | Select-Object -First 1)
         if (-not $line) { Note "repeat ${r}: no link process found ($o)"; continue }
@@ -174,7 +174,7 @@ test -n "`$pid" || { echo nolink; exit 1; }
         if ($Mode -eq 'F') {
             # resume the stalled link: its ssh session is gone, so it sees end of input and exits;
             # its stale lease token is refused by memgov (fencing)
-            Invoke-Target 'root' "cd $Dir; for p in `$(pidin -F '%a %A' | awk '/memgov-agent --link/ {print `$1}'); do kill -CONT `$p; done" | Out-Null
+            Invoke-Target 'root' "cd $Dir; for p in `$(pidin -F '%a %A' | awk '/mango-agent --link/ {print `$1}'); do kill -CONT `$p; done" | Out-Null
             Start-Sleep -Seconds 3
         }
     }
@@ -193,13 +193,13 @@ test -n "`$pid" || { echo nolink; exit 1; }
 if ($hostSup) { Stop-HostSupervisor $hostSup }
 $stop = @"
 cd $Dir
-for p in memgov memgov-agent memgov-supervisor memgovctl; do pidin -P `$p times 2>/dev/null | tail -n +2; done > $tDir/cpu.txt
+for p in mango-rm mango-agent mango-supervisor mangoctl; do pidin -P `$p times 2>/dev/null | tail -n +2; done > $tDir/cpu.txt
 touch $tDir/stop
 sleep 3
-for p in memgov-supervisor memgov-agent; do slay -s TERM `$p >/dev/null 2>&1; done
+for p in mango-supervisor mango-agent; do slay -s TERM `$p >/dev/null 2>&1; done
 sleep 2
-slay -s TERM memgovctl >/dev/null 2>&1
-slay -s TERM memgov >/dev/null 2>&1
+slay -s TERM mangoctl >/dev/null 2>&1
+slay -s TERM mango-rm >/dev/null 2>&1
 sleep 1
 cp -r $kbDir $tDir/kb
 ls $tDir

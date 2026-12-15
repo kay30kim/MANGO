@@ -1,9 +1,9 @@
-// memgov-studio: host viewer, recorder, policy solver and fallback controller for memgov on QNX 8.0.
+// mango-studio: host viewer, recorder, policy solver and fallback controller for memgov on QNX 8.0.
 //
-// Live mode keeps one SSH session open running `memgovctl stream --commands`: telemetry arrives as
+// Live mode keeps one SSH session open running `mangoctl stream --commands`: telemetry arrives as
 // NDJSON on its stdout, policy commands and the control-lease heartbeat go to its stdin. Planning
 // runs on the host on a fallback ladder (control.hpp): MILP solver -> memgov's own
-// rules -> plain QNX (memgov-guard on the target). Nothing a planner proposes is applied without
+// rules -> plain QNX (mango-guard on the target). Nothing a planner proposes is applied without
 // the host guards and memgov's own guards.
 #pragma once
 #include <atomic>
@@ -30,7 +30,7 @@ struct Args {
     // the target the caller asked for (qemu, bare-metal...); recorded next to what memgov detected
     std::optional<std::string> target_profile;
     std::optional<std::string> identity, known_hosts;
-    std::string ctl = "/data/home/root/memgov/memgovctl";
+    std::string ctl = "/data/home/root/memgov/mangoctl";
     std::optional<std::string> record;
     std::string sessions = "sessions";
     bool optimizer = true, dry_run = false;
@@ -94,7 +94,7 @@ struct Shared : std::enable_shared_from_this<Shared> {
     void ingest(const std::string &line);
     void host_record(const Value &v);
     uint64_t t_ns();
-    // Sends a command line to memgovctl. `quiet` lines (lease renewals) are not recorded.
+    // Sends a command line to mangoctl. `quiet` lines (lease renewals) are not recorded.
     Status send_line(const std::string &line, bool quiet);
     Status send_command(const std::string &line) { return send_line(line, false); }
     bool studio_hung();

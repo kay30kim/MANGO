@@ -33,7 +33,7 @@ Previous phases (0–7) are complete and verified (`57/57` bare-metal checks on 
 
 - Core QNX resource manager (`/dev/memgov`), `procmgr_value_notify_add`, `PROCMGR_EVENT_CONTIG_ALLOC_FAIL` subscription ([memgov.c](../src/memgov/memgov.c)), `iofuncs.unblock` (`MsgInfo(_NTO_MI_UNBLOCK_REQ)` + `MsgError(EINTR)`), `MsgVerifyEvent`, `_NTO_CHF_FIXED_PRIORITY`.
 - Admission grants (`DCMD_MEMGOV_REQUEST`) with **pending reservation accounting already implemented** (`mg_headroom(st.free, grant_reserve(), grants_outstanding())` in [memgov.c](../src/memgov/memgov.c)) and PID-reuse validation (`start_ns` + program name in [memgov_proc.h](../src/memgov/memgov_proc.h)).
-- Fenced `LEASE2` (`epoch` + `nonce`), shadow-verified rule learning (`memgov-agent` + `memgov-supervisor` in portable C11), OpenSSL 3 + `zlib` `ota-agent`, real `liblzma -9` `fleet-sync`, SDV cockpit experiment (`static` vs `uncoordinated` vs `memgov`).
+- Fenced `LEASE2` (`epoch` + `nonce`), shadow-verified rule learning (`mango-agent` + `mango-supervisor` in portable C11), OpenSSL 3 + `zlib` `ota-agent`, real `liblzma -9` `fleet-sync`, SDV cockpit experiment (`static` vs `uncoordinated` vs `memgov`).
 
 ---
 
@@ -48,7 +48,7 @@ Every item below was experimentally verified on bare metal (`QNX qnx-amd 8.0.0 x
 | `RLIMIT_AS` on `MAP_SHARED` & `MAP_STACK` | Setting `RLIMIT_AS` above or even **below** current `as_stats.map_size` keeps existing SHM writable and **blocks new `mmap(MAP_SHARED)` (`SHM_ANON` & named) and `mmap(MAP_STACK)` with `ENOMEM`**. Note: `ftruncate()` on an unmapped SHM fd wires RAM without growing `map_size`. | Use per-PID `RLIMIT_AS` on freeze/SHM/stack leaks; keep `RLIMIT_FREEMEM` + `RLIMIT_NOFILE` as backstop for unmapped-fd `ftruncate` leaks. |
 | `DCMD_PROC_MAPINFO` on `SHM_ANON` | Exposes anonymous SHM (`MAP_SHARED`, `dev`, `ino`, `size`) at 19.1 µs/proc (~1.8 ms system-wide). | Group `MAP_SHARED` by `(dev, ino)` on incidents/probes for exact `SHM_ANON` attribution + deduplicated SHM + PSS. |
 | `procmgr_ability()` non-root drop | 8-ability `PROCMGR_ADN_NONROOT \| PROCMGR_AOP_ALLOW \| PROCMGR_AOP_LOCK` allowlist (`RLIMIT_PEER`, `RLIMIT`, `SIGNAL`, `PATHSPACE`, `XPROCESS_QUERY`, `EVENT`, `PRIORITY`, `PUBLIC_CHANNEL`) + `DENY \| LOCK \| EOL` + `setgid`/`setuid` works 100% on root targets while blocking `fork()` (`EPERM`). | Replace `memgov`'s `uid=0` 15-item denylist with true non-root allowlist drop. |
-| QNX 8.0 `malloc` / `mallopt` / `mallinfo` | `MALLOC_ARENA_CACHE_*` (QNX 7.1) is **deprecated** and returns `0`. Active options: `M_TRIM_THRESHOLD` (returns `1`), `M_MMAP_THRESHOLD` (256 KiB), `M_GRANULARITY`. Freeing 16,383/16,384 × 1 KiB blocks retains **100% (17.17 MiB, `fordblks=17.05 MiB`)** when 1 tail block pins the arena. | Never use `MALLOC_ARENA_CACHE_*`. Wire `mallinfo()` into `libmemgov.h` so `memgov-agent` diagnoses pinned-tail fragmentation live. |
+| QNX 8.0 `malloc` / `mallopt` / `mallinfo` | `MALLOC_ARENA_CACHE_*` (QNX 7.1) is **deprecated** and returns `0`. Active options: `M_TRIM_THRESHOLD` (returns `1`), `M_MMAP_THRESHOLD` (256 KiB), `M_GRANULARITY`. Freeing 16,383/16,384 × 1 KiB blocks retains **100% (17.17 MiB, `fordblks=17.05 MiB`)** when 1 tail block pins the arena. | Never use `MALLOC_ARENA_CACHE_*`. Wire `mallinfo()` into `libmemgov.h` so `mango-agent` diagnoses pinned-tail fragmentation live. |
 | `POSIX_MADV_DISCARD_NP` & `MAP_LAZY` | `POSIX_MADV_DISCARD_NP` returns `0` with `priv_drop=0, free_gain=0` (all QNX 8.0 memory is wired). | Cooperative reclaim must continue using `munmap()`. |
 | `SHMCTL_REVOCABLE` + `shm_revoke()` | Works (`shm_ctl=0, shm_revoke=0`), dissociates mappings (`SIGSEGV` on access), `ftruncate(0)` returns `EINVAL`, RAM freed only on `close(fd)`. | **Do not** use on arbitrary apps; document as future opt-in broker research only. |
 | APS & Resource Constraint Thresholds (RCT) | APS is removed in QNX 8.0. `sysconf(_SC_RCT_MEM)` returns `-1` on target; `sys/procmgr.h` defines `PROCMGR_AID_RCONSTRAINT` while QNX 8.0 Security Guide marks it *Not used*. | Do not rely on APS or RCT as active guarantees; document the verified RCT discrepancy in `docs/research.md`. |
@@ -65,12 +65,12 @@ The repository currently mixes **7 languages across 150+ code files (~32,500 LOC
 | Language | Current Files / LOC | Action | Target State |
 |---|---:|---|---|
 | **C (`.c`, `.h`)** | 36 / 13,668 | Keep & harden (Phases 1–3) + port image auditor | **Primary language** (all QNX target binaries + core host tools) |
-| **C++ (`.cpp`, `.hpp`)** | 9 / 1,334 | Expand to replace Rust `memgov-studio` with native HiGHS C++ API (Phase 5); optionally port `src/workloads/` to C11 if pure-C QNX target is desired | **Host Studio + HiGHS MILP** (~3,800 LOC, 8 files; shares `src/common/`) |
+| **C++ (`.cpp`, `.hpp`)** | 9 / 1,334 | Expand to replace Rust `mango-studio` with native HiGHS C++ API (Phase 5); optionally port `src/workloads/` to C11 if pure-C QNX target is desired | **Host Studio + HiGHS MILP** (~3,800 LOC, 8 files; shares `src/common/`) |
 | **Rust (`.rs`, `.toml`)** | 21 / 7,405 | **Port to C++17 & remove (Phase 5).** `Cargo.toml` only depends on `serde_json` and `good_lp` (which compiles **C++ HiGHS** via CMake + `libclang`!). Delete `shadow_main.rs` (Python bridge) and `manual_advisor.rs` (~2,100 LOC eliminated outright). | **0 files** (eliminates `rustc`, `cargo`, `libclang`, `bindgen`) |
-| **Python (`.py`)** | 42 / 6,794 | **Retire legacy AI campaign & port utilities (Phase 4).** ~80% is Sprint 4–6 OpenAI campaign code superseded by C11 `memgov-supervisor` (which already calls OpenAI via `curl`). Port `audit_elf.py`/`validate_image.py` → `src/tools/memgov_img_audit.c` (C11). Preserve committed `docs/evidence/` data. | **0 files** (eliminates Python runtime dependency) |
+| **Python (`.py`)** | 42 / 6,794 | **Retire legacy AI campaign & port utilities (Phase 4).** ~80% is Sprint 4–6 OpenAI campaign code superseded by C11 `mango-supervisor` (which already calls OpenAI via `curl`). Port `audit_elf.py`/`validate_image.py` → `src/tools/memgov_img_audit.c` (C11). Preserve committed `docs/evidence/` data. | **0 files** (eliminates Python runtime dependency) |
 | **PowerShell (`.ps1`)** | 43 / 2,642 | **Delete 22 legacy advisor/manual wrappers; consolidate remaining 21 → ~6 thin scripts** (`build-qnx`, `build-host`, `deploy`, `test-memgov`, `run-experiments`, `qemu-target` + image build/flash). Keep `Makefile` for POSIX. | **~6 thin OS scripts** (~900 LOC) |
 | **POSIX Shell (`.sh`)** | 4 / 150 | **Keep as-is** (`scripts/target/*.sh`, `image/scripts/validate_target.sh`, `image/qemu-aarch64/build.sh`). | **4 tiny target scripts** (150 LOC) |
-| **HTML/JS (`.html`)** | 2 / 1,011 | Keep `web/index.html` (884 LOC) embedded inside C++ `memgov-studio`; delete obsolete `benchmark_dashboard.html`. | **1 embedded UI file** (884 LOC, zero Node.js) |
+| **HTML/JS (`.html`)** | 2 / 1,011 | Keep `web/index.html` (884 LOC) embedded inside C++ `mango-studio`; delete obsolete `benchmark_dashboard.html`. | **1 embedded UI file** (884 LOC, zero Node.js) |
 
 > **Execution order:** Phases 1–3 (QNX fixes in C11) come first because they change what the target does; Phases 4–5 (languages) only change the host side and were done in parallel once the 65-check suite passed. Phase 6 closes. The repo stays shippable after every phase.
 
@@ -78,8 +78,8 @@ The repository currently mixes **7 languages across 150+ code files (~32,500 LOC
 
 | Language | Files / LOC | Where |
 |---|---:|---|
-| C (`.c`, `.h`) | 38 / 15,276 | QNX target programs, `memgov-supervisor`, host tools and their tests |
-| C++ (`.cpp`, `.hpp`) | 44 / 13,128 | `memgov-studio` (HiGHS fetched by CMake), `memory_workload` and its tests |
+| C (`.c`, `.h`) | 38 / 15,276 | QNX target programs, `mango-supervisor`, host tools and their tests |
+| C++ (`.cpp`, `.hpp`) | 44 / 13,128 | `mango-studio` (HiGHS fetched by CMake), `memory_workload` and its tests |
 | PowerShell (`.ps1`) | 25 / 2,651 | Windows build, deploy, test and image scripts |
 | POSIX shell (`.sh`) | 5 / 193 | target-side scripts |
 | HTML (`.html`) | 1 / 904 | the studio UI, embedded at build time |
@@ -101,11 +101,11 @@ The repository currently mixes **7 languages across 150+ code files (~32,500 LOC
   5. Audit `RLIMIT_FREEMEM` per-mille rounding against managed `page_count * page_size` in `memgov_policy.h`.
 - **Verification:** Unit test in `memgov_policy_test.c` + bare-metal probe (8 MiB `.bss` + 8×512 KiB threads frozen → subsequent 2 MiB `mmap(MAP_PRIVATE|MAP_ANON)` returns `ENOMEM`).
 
-#### 1.2 Fix `memgov-agent` Shared-Memory Parser, `/proc/vm/stats` Buffer & `SHM_ANON`/PSS Attribution
+#### 1.2 Fix `mango-agent` Shared-Memory Parser, `/proc/vm/stats` Buffer & `SHM_ANON`/PSS Attribution
 - **Files:** [src/agent/memgov_agent.c](../src/agent/memgov_agent.c), [src/memgov/memgov.c](../src/memgov/memgov.c), [tests/memgov_agent_test.c](../tests/memgov_agent_test.c)
 - **Changes:**
   1. Fix `vmstat_field()` in `memgov_agent.c` to match `as_stats.<key>=` and multiply by `pagesize`. Replace hardcoded `p->map_shared = -1` in `incident_close()` with real `vmstat_field(pid, "map_shared")` (and cache peak `map_shared` when `residual` climbs).
-  2. Increase `/proc/vm/stats` read buffer in `memgov_agent.c` (and `read_total_bytes()` in `memgov.c`) from 4 KiB to **16 KiB** single `read()` with truncation check; also parse `vmem_avail`, `cache_object`, `pmem_xdom_page`, and `pmem_xdom_contig` (physical fragmentation telemetry) in `memgov-agent`.
+  2. Increase `/proc/vm/stats` read buffer in `memgov_agent.c` (and `read_total_bytes()` in `memgov.c`) from 4 KiB to **16 KiB** single `read()` with truncation check; also parse `vmem_avail`, `cache_object`, `pmem_xdom_page`, and `pmem_xdom_contig` (physical fragmentation telemetry) in `mango-agent`.
   3. Make `list_shm()` recurse `/dev/shmem` subdirectories (bounded depth 4, no symlink loops) so `/dev/shmem/slogger2` and `/dev/shmem/pci` are visible.
   4. Add on-demand `DCMD_PROC_MAPINFO` scanner (`scan_shm_mapinfo()`, invoked only on `--probe shm` or incident analysis): group all `MAP_SHARED` regions by `(dev, ino)` across `/proc/*/ctl`, match named `/dev/shmem` entries, tag unmatched regions as `SHM_ANON`, compute deduplicated unique physical SHM and per-PID PSS (`size / mapper_count`).
 - **Verification:** Unit tests in `memgov_agent_test.c` + bare-metal `SHM_ANON` 16 MiB test proving exact PID attribution and `shared_memory` root-cause classification.
@@ -140,13 +140,13 @@ The repository currently mixes **7 languages across 150+ code files (~32,500 LOC
   5. **Scaling & footprint:** Raise `MAX_PROCS` to `512` with `procs_dropped` counter; flag `"truncated":true` if `emit_sample()` hits `LINE_CAP` (prioritizing managed/growing processes); shrink `RING_CAP` from `256` to `64` (saves 1.5 MiB wired RAM).
 - **Verification:** Bare-metal 10-process freeze wave <150 µs; 10 ms `DCMD_MEMGOV_REQUEST` times out in 10–15 ms; 10-minute 3-app soak records **0** `DCMD_MEMGOV_POLICY` timeouts (`errno=260`).
 
-#### 2.3 Fail-Safe Static Fallback & RT Hardening in `memgov-guard`
+#### 2.3 Fail-Safe Static Fallback & RT Hardening in `mango-guard`
 - **Files:** [src/memgov/memgov_guard.c](../src/memgov/memgov_guard.c), [src/memgov/memgov_proc.h](../src/memgov/memgov_proc.h)
 - **Changes:**
   1. **Safe static fallback on crash/restart exhaustion:** Add `--fallback-tiers normal:N,bg:B` (or read from config). When `memgov` dies or hits `max_restarts`, always clear stuck per-process `RLIMIT_DATA`/`RLIMIT_AS` freezes so no app stays deadlocked — **but preserve (or apply) safe static `RLIMIT_FREEMEM` tiers** instead of dropping the system to unprotected unlimited RAM during a crisis!
   2. Remove `calloc()` from `spawn_memgov()` (use stack/static `char *argv_buf[64]`).
-  3. Raise `memgov-guard` RT priority to `22` (above `memgov`'s `21`) when permitted.
-  4. In `write_status()`, avoid `O_TRUNC` before `write()` on `/dev/shmem/memgov-guard.status` (`O_WRONLY | O_CREAT` + `pwrite(..., 0)` + `ftruncate(fd, n)` — remember `/dev/shmem` has no `rename()`).
+  3. Raise `mango-guard` RT priority to `22` (above `memgov`'s `21`) when permitted.
+  4. In `write_status()`, avoid `O_TRUNC` before `write()` on `/dev/shmem/mango-guard.status` (`O_WRONLY | O_CREAT` + `pwrite(..., 0)` + `ftruncate(fd, n)` — remember `/dev/shmem` has no `rename()`).
 - **Verification:** Bare-metal fault test: kill `memgov` under active pressure → verify frozen `RLIMIT_DATA` is cleared while static `RLIMIT_FREEMEM` tiers remain enforced until `memgov` recovers.
 
 ---
@@ -158,7 +158,7 @@ The repository currently mixes **7 languages across 150+ code files (~32,500 LOC
 - **Changes:**
   1. Add `MG_CMD_SET_PROC` (per-PID `RLIMIT_DATA` + optional `RLIMIT_AS`, checked against `start_ns`) and `MG_CMD_BATCH` (up to 8 atomic ops validated together, single batched journal commit) to fenced `DCMD_MEMGOV_COMMAND`.
   2. Remove hardcoded `strcmp(lease.holder, "ai-live")` and unfenced `DCMD_MEMGOV_LIVE_PLAN` / legacy `DCMD_MEMGOV_LEASE` once clients migrate in Phases 4–5.
-  3. Update `memgovctl stream --commands` to speak fenced `LEASE2` + `COMMAND`.
+  3. Update `mangoctl stream --commands` to speak fenced `LEASE2` + `COMMAND`.
 - **Verification:** Unit + live tests verifying stale `epoch`/`nonce` or reused PID (`start_ns` mismatch) is rejected on `SET_PROC` and `BATCH`.
 
 #### 3.2 Wire `mallinfo()` Heap Fragmentation Reporting in `libmemgov.h`
@@ -166,7 +166,7 @@ The repository currently mixes **7 languages across 150+ code files (~32,500 LOC
 - **Changes:**
   1. Add `memgov_report_heap(int fd)` helper in `libmemgov.h` calling `mallinfo()` (`arena`, `uordblks`, `fordblks`) and sending `DCMD_MEMGOV_HINT`.
   2. Add `--pattern frag` to `memload.c` (16,384 × 1 KiB alloc, free 16,383 leaving 1 tail block pinned, call `memgov_report_heap()`) to reproduce and verify QNX 8.0 heap-arena retention live.
-- **Verification:** Bare-metal `memgov-agent` classifies `memload --pattern frag` as `heap_fragmentation` with ~17 MiB `fordblks`.
+- **Verification:** Bare-metal `mango-agent` classifies `memload --pattern frag` as `heap_fragmentation` with ~17 MiB `fordblks`.
 
 #### 3.3 Rule-Miner Donor Safety, Pre-Tier Advisory Reclaim & Dynamic `ota-agent`
 - **Files:** [src/supervisor/memgov_supervisor.c](../src/supervisor/memgov_supervisor.c), [src/memgov/memgov.c](../src/memgov/memgov.c), [config/memgov-sdv.conf](../config/memgov-sdv.conf), [config/memgov-supervisor.conf](../config/memgov-supervisor.conf), [src/sdv/ota_agent.c](../src/sdv/ota_agent.c)
@@ -190,7 +190,7 @@ The repository currently mixes **7 languages across 150+ code files (~32,500 LOC
   - `scripts/advisor/*.{py,ps1}` (30 files) and `scripts/manual/*.{py,ps1}` (4 files)
   - `tests/test_*.py` (12 files)
   - `host/memgov-studio/src/shadow_main.rs` (only existed as a Python↔Rust bridge)
-- **Keep needed functionality in C/C++:** Optional OpenAI advice already runs in C11 inside `memgov-supervisor` via `curl` (no Python). Replace `docs/evidence/multi-benchmark/verify.py` with a `--verify-evidence` mode in `src/tools/memgov_learn_report.c` (C11) if still needed.
+- **Keep needed functionality in C/C++:** Optional OpenAI advice already runs in C11 inside `mango-supervisor` via `curl` (no Python). Replace `docs/evidence/multi-benchmark/verify.py` with a `--verify-evidence` mode in `src/tools/memgov_learn_report.c` (C11) if still needed.
 
 #### 4.3 Consolidate PowerShell Scripts (43 → ~6 Thin Scripts)
 - Keep only thin Windows host scripts: `scripts/build-qnx.ps1`, `scripts/build-host.ps1`, `scripts/deploy.ps1`, `scripts/test-memgov.ps1`, `scripts/run-experiments.ps1` (unifying `run-sdv`, `run-learning`, `run-battery`, `ram-sweep`, `demo`), `scripts/qemu-target.ps1`, plus `image/build-and-flash.ps1`. Keep root `Makefile` in sync for Linux/macOS/WSL.
@@ -227,7 +227,7 @@ Eliminates `rustc`, `cargo`, `good_lp`, `libclang`, and `bindgen` completely.
 
 ### Phase 6: Final Bare-Metal Validation, Static-`RLIMIT_FREEMEM` Ablation & Doc Sync
 
-1. **Full Bare-Metal Suite (`qnx-amd.local`):** Run all host C/C++ unit tests + live QNX integration checks (including new `RLIMIT_DATA` freeze-gap, `RLIMIT_AS` SHM/stack containment, non-root `uid`, `memgov-guard` static-tier fallback, `SHM_ANON` attribution, `mallinfo()` fragmentation, 10 ms grant deadline, and 10-minute soak with **0** `DCMD_MEMGOV_POLICY` timeouts).
+1. **Full Bare-Metal Suite (`qnx-amd.local`):** Run all host C/C++ unit tests + live QNX integration checks (including new `RLIMIT_DATA` freeze-gap, `RLIMIT_AS` SHM/stack containment, non-root `uid`, `mango-guard` static-tier fallback, `SHM_ANON` attribution, `mallinfo()` fragmentation, 10 ms grant deadline, and 10-minute soak with **0** `DCMD_MEMGOV_POLICY` timeouts).
 2. **4-Arm Benchmark Matrix (`n = 3` repeats, Seed 7 & Seed 99, unified OpenSSL 3 + `zlib` `ota-agent`)**:
    - `uncoordinated` (plain QNX, no limits)
    - `static-rlimit` (**NEW:** static QNX `RLIMIT_FREEMEM` tiers only, no cooperative reclaim / grants / learned rules — directly answers *"what does `memgov` add over plain static `prlimit`?"*)
@@ -245,7 +245,7 @@ Eliminates `rustc`, `cargo`, `good_lp`, `libclang`, and `bindgen` completely.
 ## 5. Explicitly Deferred / Rejected Items (Do Not Build Before Dec 15)
 
 - **Full `memgov` Memory Broker (`shm_create_handle` + `SHMCTL_REVOCABLE` + `_IO_MMAP`):** Revoking SHM delivers `SIGSEGV` unless every client implements fault-safe handlers, and physical RAM is only freed on `close(fd)`. Keep as documented future research.
-- **Replacing `memgov-guard` with QNX HAM (`ham`):** HAM is not on the target image and does not manage `memgov`'s `prlimit` journal or static-tier fallback.
+- **Replacing `mango-guard` with QNX HAM (`ham`):** HAM is not on the target image and does not manage `memgov`'s `prlimit` journal or static-tier fallback.
 - **Standalone MPC rewrite or LLM in the real-time loop:** Feeding `ml_forecaster` into HiGHS MILP (Phase 5.2) already forms a constrained receding-horizon predictive controller; 30-job benchmarks already proved LLMs belong strictly out-of-band.
 - **Hardware DMA / Typed-Memory Camera Fragmentation Demo:** Target x86_64 laptop lacks a hardware DMA camera typed-memory pool; `PROCMGR_EVENT_CONTIG_ALLOC_FAIL` + `pmem_xdom_*` telemetry covers physical fragmentation observability without fake hardware mocks.
 - **Optional P2 stretch (only after Phase 6):** `tracelogger` ring snapshot on `CRITICAL` transition for Momentics IDE post-mortem export.
@@ -283,11 +283,11 @@ Eliminates `rustc`, `cargo`, `good_lp`, `libclang`, and `bindgen` completely.
   `image/build-image.ps1`, which already needs PowerShell. Their outputs were checked byte for byte against
   the Python originals (the generated buildfiles, `operator.pub`, `image.json`, the audit report), a flipped
   byte is caught by both, and the QEMU check passed 11/11. `build-image.ps1 -Virtual` runs the QEMU check.
-- **2026-12-12, Phase 4.2.** `docs/evidence/multi-benchmark/verify.py` became `memgov-studio
+- **2026-12-12, Phase 4.2.** `docs/evidence/multi-benchmark/verify.py` became `mango-studio
   verify-evidence` (C++), not a mode of `memgov_learn_report.c`: it needs ZIP reading and SHA-256, which
   the studio already has. It reproduces CPython's float sums and `statistics.mean` exactly, gives the same
   verdict as `verify.py` on all 4 archives and rejects the same tampered files.
-- **2026-12-12, Phase 4.2.** Kay's Python OpenAI advisor for the studio became `memgov-studio
+- **2026-12-12, Phase 4.2.** Kay's Python OpenAI advisor for the studio became `mango-studio
   advisor-openai` (same contract, strict schema, key on curl's stdin). On 2026-12-13 it became `advisor-api`
   (the old name still works) and, with the supervisor, accepts any OpenAI-compatible endpoint (`--api
   responses|chat`, `--base-url`, `--key-env`); the default stays OpenAI with `gpt-6.1-terra`, the model of the
@@ -311,7 +311,7 @@ Eliminates `rustc`, `cargo`, `good_lp`, `libclang`, and `bindgen` completely.
   `bounded_cache.h`, `buffer_pool.h`, `telemetry.h`, `mt19937.h` and their C tests, replacing our C++
   ones; target code stays C), the integration suite as one C program (`tests/memgov_integration_test.c`,
   extended here with the 17 checks the PowerShell suite had added, so it is the full 65), the standalone
-  runtime `memgov-run` with its test, the C grid solver in the supervisor (`solver=1`) with its golden
+  runtime `mango` with its test, the C grid solver in the supervisor (`solver=1`) with its golden
   test, fenced `MEMGOV_OP_SET_CAP`, `scripts/target.ps1` and `deploy.ps1 -Standalone`. Kay's C tests
   were written against an older memgov: they expected journal format 3 and exact RLIMIT_DATA caps, and
   now accept `MGSTATE 4` and the cap minus `data_gap`, as the PowerShell suite did. Not kept: Kay's

@@ -24,7 +24,7 @@ machine-specific build files and generated status pages are omitted.
 From the repository root, after `scripts\build-host.ps1` (or `make studio`):
 
 ```powershell
-.build\studio\memgov-studio.exe verify-evidence docs/evidence/multi-benchmark/20261207-221800-3a3433.zip
+.build\studio\mango-studio.exe verify-evidence docs/evidence/multi-benchmark/20261207-221800-3a3433.zip
 ```
 
 The verifier was first written in Python (`verify.py`, retired on 2026-12-12 with the rest of the
@@ -71,7 +71,7 @@ Archive SHA-256:
 ```
 
 ```powershell
-.build\studio\memgov-studio.exe verify-evidence docs/evidence/multi-benchmark/20261207-233235-4d05d6.zip
+.build\studio\mango-studio.exe verify-evidence docs/evidence/multi-benchmark/20261207-233235-4d05d6.zip
 ```
 
 Expected: ten completed jobs replayed, 12 API summaries checked, 129 hashes
@@ -98,7 +98,7 @@ aa08b575297e5ad197749bb851b749a9414561e875e38af7be0cbee53e1fc02d
 ```
 
 ```powershell
-.build\studio\memgov-studio.exe verify-evidence docs/evidence/multi-benchmark/20261208-083237-0c0ddb.zip
+.build\studio\mango-studio.exe verify-evidence docs/evidence/multi-benchmark/20261208-083237-0c0ddb.zip
 ```
 
 Expected: 12 completed jobs replayed, 12 API summaries checked, 132 hashes
@@ -132,7 +132,7 @@ ca71568fd17ee5bb3039998a2e5fb195f92b85a118435df8b792c7f86237653b
 ```
 
 ```powershell
-.build\studio\memgov-studio.exe verify-evidence docs/evidence/multi-benchmark/20261208-152717-5c8305.zip
+.build\studio\mango-studio.exe verify-evidence docs/evidence/multi-benchmark/20261208-152717-5c8305.zip
 ```
 
 Expected: 29 completed jobs replayed, 30 API summaries checked, 304 hashes

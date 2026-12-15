@@ -1,5 +1,5 @@
 /*
- * memgov_api.h - the /dev/memgov interface, shared by memgov, memgovctl and libmemgov.
+ * memgov_api.h - the /dev/memgov interface, shared by memgov, mangoctl and libmemgov.
  *
  * Every message is a devctl() on a file descriptor opened on /dev/memgov.
  * Sizes are exact bytes. Tiers are RLIMIT_FREEMEM values in tenths of a percent of total RAM
@@ -195,7 +195,7 @@ typedef struct {
 typedef union { memgov_live_plan_t in; memgov_result_t out; } memgov_live_plan_msg_t;
 #define DCMD_MEMGOV_LIVE_PLAN __DIOTF(_DCMD_MISC, 0x4b, memgov_live_plan_msg_t)
 
-/* ---------- v5: fenced supervisory control (memgov-agent, memgov-supervisor) ----------
+/* ---------- v5: fenced supervisory control (mango-agent, mango-supervisor) ----------
  *
  * DCMD_MEMGOV_LEASE2: a fenced lease. Acquire with token (0, 0); memgov answers with a token (epoch,
  * nonce) that every later control request must carry. A holder with a higher priority preempts a
@@ -277,7 +277,7 @@ typedef struct {
 } memgov_rules_status_t;
 #define DCMD_MEMGOV_RULES_STATUS __DIOF(_DCMD_MISC, 0x4f, memgov_rules_status_t)
 
-/* DCMD_MEMGOV_PLATFORM: where memgov runs, as memgov-identify classified it when memgov started:
+/* DCMD_MEMGOV_PLATFORM: where memgov runs, as mango-identify classified it when memgov started:
  * one JSON object (mg_platform.h: detected, reasons, indicators, evidence without the PCI list).
  * An older memgov answers ENOTTY. */
 typedef struct {

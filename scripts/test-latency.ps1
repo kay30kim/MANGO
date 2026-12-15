@@ -2,7 +2,7 @@
 # scripts\target\latency-ab.sh there, brings the measurements back and judges them.
 #   scripts\test-latency.ps1 [-HostAddress <ip>] [-Trials 3] [-Seconds 30] [-CacheMiB 16] [-Keys 64] [-BlockKiB 256]
 #                            [-MaxP99Percent 25] [-NoBuild] [-Arch x86_64|aarch64le]
-# One 60 fps renderer and three cache services run together, once with memgov OFF and once ON (memgov-run with
+# One 60 fps renderer and three cache services run together, once with memgov OFF and once ON (mango with
 # config\memgov-standalone.conf), alternating the order in every trial. The test fails when
 #   - a cache service does not complete, or does not connect to memgov in an ON run;
 #   - memgov ON loses more renderer frames than OFF;
@@ -19,7 +19,7 @@ $Root = Split-Path $PSScriptRoot -Parent
 $HostAddress = Resolve-VmAddress $Root $HostAddress
 if (($CacheMiB * 1024) % $BlockKiB -ne 0) { throw '-CacheMiB must be a multiple of -BlockKiB.' }
 
-$programs = @('memgov-run', 'memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov-agent', 'memgov-supervisor',
+$programs = @('mango', 'mango-rm', 'mangoctl', 'mango-identify', 'mango-guard', 'mango-agent', 'mango-supervisor',
               'memory_workload', 'cluster')
 if (-not $NoBuild) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-qnx.ps1') -Arch $Arch -Target ($programs -join ',')
@@ -40,7 +40,7 @@ $script = Join-Path $out 'latency-ab.sh'
 $files = @($files | Where-Object { $_ -notlike '*latency-ab.sh' }) + $script
 
 $dir = '/data/home/root/memgov/latency-test'
-$prepare = 'set -e; for p in $(pidin -F %N); do case $p in memgov|memgov-guard|memgov-run) ' +
+$prepare = 'set -e; for p in $(pidin -F %N); do case $p in memgov|mango-guard|mango) ' +
     'echo Stop the existing memgov runtime or test first.; exit 1;; esac; done; ' + "mkdir -p $dir; chmod 700 $dir"
 $result = Invoke-Vm $HostAddress 'root' $prepare
 if ($result -match 'Stop the existing') { throw $result }

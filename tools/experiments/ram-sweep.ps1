@@ -8,7 +8,7 @@
 # <Out>\<size>-mib (after touching most of the free RAM once: VirtualBox backs guest RAM lazily).
 # Sizes below -LowBelow run only -LowModes (plain QNX is already known to fail
 # there and could starve sshd). At the end the VM gets its original RAM back and is booted again
-# (or left off with -LeaveOff), and memgov-studio capacity writes capacity.md / capacity.json.
+# (or left off with -LeaveOff), and mango-studio capacity writes capacity.md / capacity.json.
 # The binaries and configs must already be deployed (scripts\deploy.ps1): they live on the VM disk.
 param(
     [int[]]$Capacities = @(1024, 768, 640, 512),
@@ -24,7 +24,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-$Studio = Join-Path $Root '.build\studio\memgov-studio.exe'
+$Studio = Join-Path $Root '.build\studio\mango-studio.exe'
 $VBox = Join-Path $env:ProgramFiles 'Oracle\VirtualBox\VBoxManage.exe'
 if (-not $Out) { $Out = Join-Path $Root ('sessions\ram-sweep-' + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
 $Ssh = @('-n', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'MACs=hmac-sha2-512', '-o', 'LogLevel=ERROR')

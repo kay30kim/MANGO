@@ -1,5 +1,5 @@
-/* Real QNX lifecycle checks of memgov-run (the standalone runtime). Run as root on an idle QNX test
- * target from the directory holding memgov-run and its programs (scripts\test-memgov.ps1 does both). */
+/* Real QNX lifecycle checks of mango (the standalone runtime). Run as root on an idle QNX test
+ * target from the directory holding mango and its programs (scripts\test-memgov.ps1 does both). */
 #include <signal.h>
 #include <spawn.h>
 #include <sys/neutrino.h>
@@ -94,7 +94,7 @@ static int wait_running(int old_pid, int lease) {
     do {
         memgov_status_t s = {0};
         if (read_status(&s) && !s.dry_run && s.pid != old_pid &&
-            (!lease || (s.lease_active && !strcmp(s.lease_holder, "local"))) && contains(run_log, "memgov-run: ready;")) return 1;
+            (!lease || (s.lease_active && !strcmp(s.lease_holder, "local"))) && contains(run_log, "mango: ready;")) return 1;
         mgu_sleep_ms(100);
     } while (mgu_now_ms() < until);
     return 0;
@@ -120,7 +120,7 @@ static int control(const char *command) {
 static void detached_case(void) {
     const char *previous_log = run_log;
     char detached[PATH_MAX], log[PATH_MAX], saved[PATH_MAX], socket[PATH_MAX];
-    at(detached, data, "detached"); at(log, detached, "memgov-run.log");
+    at(detached, data, "detached"); at(log, detached, "mango.log");
     at(saved, detached, "kb/keep.txt"); at(socket, detached, "agent.sock");
     run_log = log;
     const char *policy = "/dev/shmem/detached-policy.conf", *sup = "/dev/shmem/detached-supervisor.conf";
@@ -136,7 +136,7 @@ static void detached_case(void) {
           "default startup returns only after the detached services are ready");
     check(control("status") == 0 && contains("/dev/shmem/control.log", "running pid="), "status finds the daemon without its config paths");
     long daemon = 0;
-    sscanf(text, "memgov-run: running pid=%ld", &daemon);
+    sscanf(text, "mango: running pid=%ld", &daemon);
     check(daemon > 0 && getsid((pid_t)daemon) == daemon && getpgid((pid_t)daemon) == daemon,
           "daemon has its own session and process group after the caller exits");
     check(kill((pid_t)daemon, SIGHUP) == 0, "deliver terminal hangup to detached launcher");
@@ -150,7 +150,7 @@ static void detached_case(void) {
           "restart acknowledges a fresh controller with an active local lease");
     check(getrlimit(RLIMIT_DATA, &limit) == 0 && capped_to(limit, 64ull * 1024 * 1024) &&
           contains(saved, "keep across restart"), "restart retains config paths and persistent knowledge");
-    pid_t agent_pid = service_pid("memgov-agent");
+    pid_t agent_pid = service_pid("mango-agent");
     check(agent_pid > 0 && kill(agent_pid, SIGKILL) == 0, "inject detached agent failure");
     uint64_t until = mgu_now_ms() + 8000;
     while (!contains(run_log, "degraded;") && mgu_now_ms() < until) mgu_sleep_ms(100);
@@ -159,7 +159,7 @@ static void detached_case(void) {
     unlink(policy);
     check(control("stop") == 0, "stop works even if the startup config was removed");
     detached_running = 0;
-    check(access(MEMGOV_PATH, F_OK) != 0 && access("/dev/name/local/memgov-run", F_OK) != 0 &&
+    check(access(MEMGOV_PATH, F_OK) != 0 && access("/dev/name/local/mango", F_OK) != 0 &&
           access(socket, F_OK) != 0, "stop acknowledges after services and registration are removed");
     check(getrlimit(RLIMIT_DATA, &limit) == 0 && limit.rlim_cur == original.rlim_cur && limit.rlim_max == original.rlim_max,
           "command stop restores the exact original process limit");
@@ -171,13 +171,13 @@ static void detached_case(void) {
     detached_running = 1;
     check(wait_code(launch(args, "/dev/shmem/detach-start.log"), 25000) == 0, "start detached stack after startup failure");
     write_text(sup, "unknown-setting=1\n");
-    check(control("restart") == 1 && access(MEMGOV_PATH, F_OK) != 0 && access("/dev/name/local/memgov-run", F_OK) != 0,
+    check(control("restart") == 1 && access(MEMGOV_PATH, F_OK) != 0 && access("/dev/name/local/mango", F_OK) != 0,
           "failed restart reports failure and leaves no partial controller");
     detached_running = 0;
     run_log = previous_log;
 }
 static void stop_runtime(int signal_number, int expected) {
-    pid_t g = service_pid("memgov-guard"), a = service_pid("memgov-agent"), s = service_pid("memgov-supervisor");
+    pid_t g = service_pid("mango-guard"), a = service_pid("mango-agent"), s = service_pid("mango-supervisor");
     memgov_status_t before = {0};
     read_status(&before);
     kill(runtime, signal_number);
@@ -310,7 +310,7 @@ static void solver_case(void) {
     check(cap_command(fd,bad)==ESTALE,"cap command rejects a changed policy");
     bad=cmd; bad.bytes=1;
     check(cap_command(fd,bad)==EINVAL,"cap command rejects a limit below current usage");
-    bad=cmd; bad.cap.pid=service_pid("memgov-supervisor"); bad.cap.start_ns=mg_read_start_ns(bad.cap.pid);
+    bad=cmd; bad.cap.pid=service_pid("mango-supervisor"); bad.cap.start_ns=mg_read_start_ns(bad.cap.pid);
     check(cap_command(fd,bad)==EPERM,"cap command leaves protected or unmanaged services alone");
     check(cap_command(fd,cmd)==0 && getrlimit(RLIMIT_DATA,&limit)==0 && capped_to(limit, 128ull*1024*1024),
           "fresh fenced command enforces the requested cap");
@@ -328,18 +328,18 @@ static void at(char *out, const char *dir, const char *name) {
 
 int main(int argc, char **argv) {
     int solver_only = argc == 2 && !strcmp(argv[1], "--solver-only");
-    if (argc != 1 && !solver_only) { fprintf(stderr, "usage: memgov-run-test [--solver-only] (as root, from the directory holding memgov-run)\n"); return 2; }
+    if (argc != 1 && !solver_only) { fprintf(stderr, "usage: memgov-run-test [--solver-only] (as root, from the directory holding mango)\n"); return 2; }
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (geteuid() != 0 || !getcwd(bin, sizeof bin)) { fprintf(stderr, "run as root from the deployed test directory\n"); return 2; }
-    if (access(MEMGOV_PATH, F_OK) == 0 || access("/dev/name/local/memgov-run", F_OK) == 0) {
+    if (access(MEMGOV_PATH, F_OK) == 0 || access("/dev/name/local/mango", F_OK) == 0) {
         fprintf(stderr, "stop the existing memgov runtime first\n"); return 2;
     }
-    at(run_exe, bin, "memgov-run"); at(memgov_exe, bin, "memgov"); at(workload_exe, bin, "memory_workload");
+    at(run_exe, bin, "mango"); at(memgov_exe, bin, "mango-rm"); at(workload_exe, bin, "memory_workload");
     at(advisor_exe, bin, "memgov-advisor-test"); at(policy, bin, "memgov-standalone.conf"); at(sup, bin, "memgov-supervisor.conf");
     char name[64]; snprintf(name, sizeof name, "run test's %d", (int)getpid());
     at(data, bin, name); snprintf(name, sizeof name, "another-runtime-%d", (int)getpid()); at(other_data, bin, name);
     at(sock, data, "agent.sock"); at(keep, data, "kb/keep.txt"); at(ruleset, data, "kb/ruleset.mgr");
-    at(ai_log, data, "supervisor-kb/sup-ai.kb"); at(sup_log, data, "memgov-supervisor.log");
+    at(ai_log, data, "supervisor-kb/sup-ai.kb"); at(sup_log, data, "mango-supervisor.log");
     printf("Test data: %s\n", data);
     atexit(emergency_stop);
     if (solver_only) {
@@ -362,7 +362,7 @@ int main(int argc, char **argv) {
     check(read_status(&first), "memgov is responding");
     uint64_t query_timeout = 200000000;
     TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, NULL, &query_timeout, NULL);
-    check(access("/dev/name/local/memgov-run", F_OK) == 0, "launcher registration is visible while running");
+    check(access("/dev/name/local/mango", F_OK) == 0, "launcher registration is visible while running");
     char *duplicate[] = {run_exe, "-d", other_data, NULL};
     check(wait_code(launch(duplicate, "/dev/shmem/duplicate.log"), 4000) == 1, "duplicate launcher rejected across data directories");
     check(read_status(&after) && first.pid == after.pid && after.lease_active, "duplicate start leaves running controller intact");
@@ -390,7 +390,7 @@ int main(int argc, char **argv) {
           "local policy enforces a real process memory limit");
     /* Silence is different from EOF. Keep the agent and its socket alive
      * past both the 3 s lease and the supervisor's 5 s receive timeout. */
-    pid_t stalled = service_pid("memgov-agent");
+    pid_t stalled = service_pid("mango-agent");
     check(contains(sup_log, "\"command\":\"unix:") && read_status(&first) && first.lease_active,
           "local supervisor uses a direct socket and holds the lease");
     check(stalled > 0 && kill(stalled, SIGSTOP) == 0, "suspend agent with the connection open");
@@ -405,7 +405,7 @@ int main(int argc, char **argv) {
     check(contains(sup_log, "\"reason\":\"silent\"") && wait_running(0, 1) &&
           read_status(&after) && after.pid == first.pid && after.lease_active && !strcmp(after.lease_holder, "local"),
           "supervisor detects silence, reconnects and reacquires control without a governor restart");
-    pid_t sup_pid = service_pid("memgov-supervisor");
+    pid_t sup_pid = service_pid("mango-supervisor");
     check(sup_pid > 0 && kill(sup_pid, SIGKILL) == 0, "inject supervisor crash");
     uint64_t until = mgu_now_ms() + 8000;
     do { mgu_sleep_ms(100); } while (!contains(run_log, "degraded;") && mgu_now_ms() < until);
@@ -423,7 +423,7 @@ int main(int argc, char **argv) {
 
     start_runtime("/dev/shmem/test-policy.conf", sup);
     check(wait_running(0, 1), "start after failed startup");
-    pid_t guard_pid = service_pid("memgov-guard");
+    pid_t guard_pid = service_pid("mango-guard");
     check(guard_pid > 0 && kill(guard_pid, SIGKILL) == 0, "inject guard crash");
     code = wait_code(runtime, 15000);
     if (code >= 0) runtime = -1;
@@ -433,7 +433,7 @@ int main(int argc, char **argv) {
 
     start_runtime(policy, sup);
     check(wait_running(0, 1), "start after guard crash");
-    pid_t agent_pid = service_pid("memgov-agent");
+    pid_t agent_pid = service_pid("mango-agent");
     check(agent_pid > 0 && kill(agent_pid, SIGKILL) == 0, "inject agent crash");
     until = mgu_now_ms() + 8000;
     do { mgu_sleep_ms(100); } while (!contains(run_log, "degraded;") && mgu_now_ms() < until);

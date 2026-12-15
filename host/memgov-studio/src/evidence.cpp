@@ -1,4 +1,4 @@
-// `memgov-studio verify-evidence <campaign.zip|dir>`: replays an archived multi-application
+// `mango-studio verify-evidence <campaign.zip|dir>`: replays an archived multi-application
 // benchmark campaign (docs/evidence/multi-benchmark) without a VM, an API call or extracting the ZIP.
 // It checks the SHA256SUMS manifest when there is one, rebuilds the planned jobs, recomputes every
 // completed job's application metrics (from the workload logs) and memory metrics (from the raw
@@ -508,7 +508,7 @@ Value workload_summary(const std::string &log, const Value &expected) {
                 detail = "; stage=" + f(fl, "failure_stage") + ", error=" + f(fl, "error");
                 break;
             }
-        throw Bad("Workload disconnected from memgov" + detail);
+        throw Bad("Workload disconnected from MANGO" + detail);
     }
     for (const char *k : {"elapsed_seconds", "latency_p99_us", "throughput_rps"}) {
         double v = py_float(f(summary, k));
@@ -985,7 +985,7 @@ Result<std::string> verify(const fs::path &path) {
 
 int command(const std::vector<std::string> &raw) {
     if (raw.size() != 3 || starts_with(raw[2], "--")) {
-        std::cerr << "usage: memgov-studio verify-evidence <campaign.zip | campaign dir>\n";
+        std::cerr << "usage: mango-studio verify-evidence <campaign.zip | campaign dir>\n";
         return 2;
     }
     auto r = verify(fs::u8path(raw[2]));

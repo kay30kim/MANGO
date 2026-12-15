@@ -1,12 +1,12 @@
-# memgov
+# MANGO
 
 **Memory governance for QNX 8.0.**
 
-memgov lends idle RAM to the applications that can use it and takes it back, verified, before a critical application needs it. It is a native QNX resource manager (`/dev/memgov`) with no kernel changes. The standalone build is called MANGO: `./mango` starts the whole stack on the target.
+MANGO lends idle RAM to the applications that can use it and takes it back, verified, before a critical application needs it. It is a native QNX resource manager (`/dev/memgov`) with no kernel changes. MANGO was developed under the name *memgov*, which survives in the device node, the C API (`memgov_*`) and the recorded data. The standalone build is called MANGO: `./mango` starts the whole stack on the target.
 
 On a QNX 8.0 laptop (AMD Ryzen 5 3500U), with synthetic workloads:
 
-| Test | Without memgov | With memgov |
+| Test | Without MANGO | With MANGO |
 |---|---:|---:|
 | Cluster frames lost to memory (stress test) | 1,733 | **0** |
 | Mean RAM of a six-program cockpit over an eight-minute drive | static partitions | **264 MiB (8.15 %) less**, all six uploads completed |
@@ -15,14 +15,14 @@ Limits and admission decisions do not reserve RAM or guarantee deadlines. See [l
 
 ## The problem
 
-A delivery van stops. Its log uploader starts compressing data and needs about 710 MiB just as the driver shifts into reverse. Static partitions reserve memory for the worst case, so RAM sits idle while the van moves. Sharing that memory keeps more of it useful, but an allocation can then fail exactly when the camera needs a frame buffer. memgov shares the memory and still protects the camera.
+A delivery van stops. Its log uploader starts compressing data and needs about 710 MiB just as the driver shifts into reverse. Static partitions reserve memory for the worst case, so RAM sits idle while the van moves. Sharing that memory keeps more of it useful, but an allocation can then fail exactly when the camera needs a frame buffer. MANGO shares the memory and still protects the camera.
 
 ## How it works
 
-![memgov architecture: applications, /dev/memgov, procnto, guard, supervisor and the optional Studio](docs/img/architecture.svg)
+![MANGO architecture: applications, /dev/memgov, procnto, guard, supervisor and the optional Studio](docs/img/architecture.svg)
 
 - **Enforce.** The [resource manager](src/memgov/memgov.c) uses `resmgr_attach`, a fixed-priority channel and `procmgr_value_notify_add`. It sets `RLIMIT_FREEMEM` tiers and `RLIMIT_DATA` caps with `prlimit`, so QNX itself refuses allocations beyond them.
-- **Reclaim, verified.** A [client](src/libmemgov/libmemgov.h) can ask for memory before allocating. memgov holds the reply, asks donors to release via `MsgDeliverEvent`, and credits the smaller of the reported release and the measured private-memory drop.
+- **Reclaim, verified.** A [client](src/libmemgov/libmemgov.h) can ask for memory before allocating. MANGO holds the reply, asks donors to release via `MsgDeliverEvent`, and credits the smaller of the reported release and the measured private-memory drop.
 - **Learn.** The [supervisor](src/supervisor/memgov_supervisor.c) mines recurring demand. A candidate rule must pass replay and shadow mode before it is active. The [recorded rule](docs/sessions/sdv/sdv-20261212-150411-rules/kb/ruleset.mgr) asks navigation to release 710 MiB when the uploader starts.
 - **Recover.** The [guard](src/memgov/memgov_guard.c) restarts a failed manager. A CRC-protected journal in `/dev/shmem` keeps the original limits until reboot.
 - **Optimize.** [Studio](host/memgov-studio/) forecasts demand every five seconds and solves a mixed-integer program with HiGHS (a tier per class, a budget per eligible process). One Studio session manages one target; memory is never moved between machines.
@@ -40,8 +40,8 @@ Six cockpit programs ran on the laptop over an eight-minute route with six stops
 | Policy on the same route | Mean domain RAM¹ | Saved vs. static | Route cache hits | Uploads | Rear view within 2 s |
 |---|---:|---:|---:|---:|---:|
 | [Static partitions](docs/sessions/sdv/sdv-20261212-151246-static/summary.json) | 3,236.35 MiB | reference | 29.9% | 6/6 | 6/6 |
-| [Reactive memgov](docs/sessions/sdv/sdv-20261212-144605-memgov/summary.json) | 2,876.68 MiB | 360 MiB (11.11%) | 86.4% | 5/6 | 6/6 |
-| [memgov with a learned rule](docs/sessions/sdv/sdv-20261212-150411-rules/summary.json) | 2,972.63 MiB | **264 MiB (8.15%)** | **89.3%** | **6/6** | **6/6** |
+| [Reactive MANGO](docs/sessions/sdv/sdv-20261212-144605-memgov/summary.json) | 2,876.68 MiB | 360 MiB (11.11%) | 86.4% | 5/6 | 6/6 |
+| [MANGO with a learned rule](docs/sessions/sdv/sdv-20261212-150411-rules/summary.json) | 2,972.63 MiB | **264 MiB (8.15%)** | **89.3%** | **6/6** | **6/6** |
 
 ¹ Whole-machine usage minus the simulated reservation. Each row links to the first of two runs on route seed 7. Including the reservation, the saving is 4.22% of whole-machine usage. [Method, repeats and limitations](docs/sdv-experiment.md).
 
@@ -62,7 +62,7 @@ In a [capacity sweep](docs/sessions/ram-sweep/capacity.md), a different workload
 
 ### Latency cost
 
-The [latency benchmark](docs/latency-benchmark.md) ran a 60 fps renderer and three cache services with memgov off and on: three alternating 30 s trials on the laptop. Mean request p99 was 570.8 µs off and 542.7 µs on. The ranges overlap, so the difference is noise, and no renderer frame was missed. memgov shrinks the caches on purpose, which cost up to 4.5% of cache hits.
+The [latency benchmark](docs/latency-benchmark.md) ran a 60 fps renderer and three cache services with MANGO off and on: three alternating 30 s trials on the laptop. Mean request p99 was 570.8 µs off and 542.7 µs on. The ranges overlap, so the difference is noise, and no renderer frame was missed. MANGO shrinks the caches on purpose, which cost up to 4.5% of cache hits.
 
 ## Try it
 
@@ -72,18 +72,18 @@ On Windows, from the repository root, with MinGW-w64 GCC/G++ and CMake (the firs
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-host.ps1
-.build\studio\memgov-studio.exe replay docs\sessions\battery\cockpit-managed --speed 2 --open
+.build\studio\mango-studio.exe replay docs\sessions\battery\cockpit-managed --speed 2 --open
 ```
 
 The build also runs the 72 Studio tests and 10 C/C++ suites. The replay opens in the browser: watch free RAM as a media indexer leaks, and the decisions applied once an OTA request arrives at 25 s.
 
-![memgov Studio showing the managed cockpit run](docs/img/memgov-studio.png)
+![MANGO Studio showing the managed cockpit run](docs/img/mango-studio.png)
 
 To regenerate the drive table from the recorded traces:
 
 ```powershell
 $runs = 'docs\sessions\sdv'
-.build\studio\memgov-studio.exe sdv-report --no-write "$runs\sdv-20261212-151246-static" "$runs\sdv-20261212-144605-memgov" "$runs\sdv-20261212-150411-rules"
+.build\studio\mango-studio.exe sdv-report --no-write "$runs\sdv-20261212-151246-static" "$runs\sdv-20261212-144605-memgov" "$runs\sdv-20261212-150411-rules"
 ```
 
 ### Run on QNX
@@ -95,12 +95,12 @@ powershell -ExecutionPolicy Bypass -File image\build-image.ps1 -Build -Validate
 powershell -ExecutionPolicy Bypass -File scripts\demo.ps1
 ```
 
-`demo.ps1` boots a private x86_64 guest, deploys memgov, runs the integration checks, compares the stress test with enforcement off and on, simulates controller hangs and checks a restart. The report is `sessions\demo-<stamp>\demo-report.md`.
+`demo.ps1` boots a private x86_64 guest, deploys MANGO, runs the integration checks, compares the stress test with enforcement off and on, simulates controller hangs and checks a restart. The report is `sessions\demo-<stamp>\demo-report.md`.
 
 For your own target, use `scripts\deploy.ps1 -HostAddress <target>` or the [MANGO standalone bundle](docs/standalone.md), and watch it live:
 
 ```powershell
-.build\studio\memgov-studio.exe live --host <target> --no-optimizer --record manual --open
+.build\studio\mango-studio.exe live --host <target> --no-optimizer --record manual --open
 ```
 
 On Linux or macOS, source the QNX SDP 8.0 environment and use the [Makefile](Makefile): `make qnx`, `make qnx ARCH=aarch64le`, `make test`. See also the [interactive demo](docs/manual-demo.md).

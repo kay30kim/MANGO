@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('memgov-deploy-' + [guid]::NewGuid().ToString('N'))
-$programs = @('mango', 'memgov-session', 'memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov-agent', 'memgov-supervisor', 'memory_workload')
+$programs = @('mango', 'mango-session', 'mango-rm', 'mangoctl', 'mango-identify', 'mango-guard', 'mango-agent', 'mango-supervisor', 'memory_workload')
 $configs = @('memgov-standalone.conf', 'memgov-supervisor.conf')
 $calls = New-Object System.Collections.ArrayList
 $sshCalls = 0

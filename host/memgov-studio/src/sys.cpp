@@ -567,7 +567,7 @@ std::string current_exe() {
     char buf[4096];
     ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
     if (n > 0) return std::string(buf, (size_t)n);
-    return "memgov-studio";
+    return "mango-studio";
 }
 
 void open_browser(const std::string &url) {

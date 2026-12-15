@@ -172,10 +172,10 @@ static int record(Json *j, const char *text, const char *key, const char *value,
     }
     return found;
 }
-static void status(Json *j) { run(0, "./memgovctl status"); record(j, output, "type", "hello", NULL, 1); }
+static void status(Json *j) { run(0, "./mangoctl status"); record(j, output, "type", "hello", NULL, 1); }
 static void reply(Json *j) { record(j, output, "type", "reply", NULL, 1); }
 static Limits limits(pid_t pid) {
-    Json j; run(0, "./memgovctl limits %d", pid);
+    Json j; run(0, "./mangoctl limits %d", pid);
     Limits l = {0}; l.valid = record(&j, output, NULL, NULL, NULL, 1);
     l.data = mj_u64(&j.doc, field(&j, "data.soft"), UINT64_MAX);
     l.freemem = mj_u64(&j.doc, field(&j, "freemem.soft"), UINT64_MAX);
@@ -191,14 +191,14 @@ static long long counter(const char *log, const char *key) {
     return at ? strtoll(at, NULL, 10) : -1;
 }
 static void start_governor(const char *conf, int guarded) {
-    if (guarded) guard = launch(0, "guard.log", "exec ./memgov-guard -s '%s' -o '%s/guard.status' -- ./memgov -c '%s' -s '%s'", state, work, conf, state);
-    else governor = launch(0, "memgov.log", "exec ./memgov -c '%s' -s '%s'", conf, state);
+    if (guarded) guard = launch(0, "guard.log", "exec ./mango-guard -s '%s' -o '%s/guard.status' -- ./mango-rm -c '%s' -s '%s'", state, work, conf, state);
+    else governor = launch(0, "memgov.log", "exec ./mango-rm -c '%s' -s '%s'", conf, state);
     nap(guarded ? 2000 : 1000);
 }
 static void stop_governor(int sig) { stop(governor, sig); governor = 0; }
 static void stop_guard(void) { stop(guard, SIGTERM); guard = 0; }
 static void stream(void) {
-    pid_t pid = launch(0, "stream.ndjson", "exec ./memgovctl stream 400");
+    pid_t pid = launch(0, "stream.ndjson", "exec ./mangoctl stream 400");
     nap(1000); stop(pid, SIGTERM); read_log("stream.ndjson");
 }
 static void stale_event(Json *j) {
@@ -217,8 +217,8 @@ static void copy_program(const char *source, const char *name) {
 }
 static void setup(void) {
     if (geteuid() != 0) { errno = EPERM; die("run as root on a QNX test target"); }
-    if (access("/dev/memgov", F_OK) == 0 || access("/dev/name/local/memgov-run", F_OK) == 0 ||
-        find_pid("memgov") || find_pid("memgov-guard")) {
+    if (access("/dev/memgov", F_OK) == 0 || access("/dev/name/local/mango", F_OK) == 0 ||
+        find_pid("mango-rm") || find_pid("mango-guard")) {
         errno = EBUSY; die("stop the existing memgov runtime or integration test first");
     }
     test_lock = name_attach(NULL, "memgov-integration-test", 0);
@@ -256,9 +256,9 @@ static void basic_checks(void) {
     status(&a); check(number(&a, "total") > 0, "status is valid JSON with exact totals");
     run(0, "cat /dev/memgov"); char level[32];
     check(sscanf(output, "memgov %31s", level) == 1 && !strncmp(level, "level=", 6), "cat /dev/memgov shows a status table");
-    code = run(1, "'%s/memgovctl' status", bin);
+    code = run(1, "'%s/mangoctl' status", bin);
     check(code != 0 && (strstr(output, "denied") || strstr(output, "not found") || strstr(output, "No such")),
-          "qnxuser cannot run root-only memgovctl from root home (expected: permission denied)");
+          "qnxuser cannot run root-only mangoctl from root home (expected: permission denied)");
     puts("\n== leak containment (media-indexer leaks 20 MiB/s as qnxuser)");
     pid_t leak = launch(1, "leak.log", "exec ./media-indexer --rate-mib 20 --seconds 45");
     nap(10000); stream();
@@ -269,13 +269,13 @@ static void basic_checks(void) {
     check(counter("leak.log", "fails=") > 0, "frozen leaker sees failed allocations");
     long long allocated = counter("leak.log", "allocated_bytes=");
     puts("\n== guards");
-    run(0, "./memgovctl set-proc %d class=background reason=test", find_pid("sshd")); reply(&r);
+    run(0, "./mangoctl set-proc %d class=background reason=test", find_pid("sshd")); reply(&r);
     check(r.doc.n && number(&r, "result") != 0 && strstr(r.text, "protected"), "protected process (sshd) is refused");
-    run(0, "./memgovctl set-proc %d class=critical reason=test", leak); reply(&r);
+    run(0, "./mangoctl set-proc %d class=critical reason=test", leak); reply(&r);
     check(r.doc.n && number(&r, "result") != 0 && strstr(r.text, "configuration only"), "promotion to critical is refused");
-    run(0, "./memgovctl set-tier background 100 dry reason=test"); reply(&r);
+    run(0, "./mangoctl set-tier background 100 dry reason=test"); reply(&r);
     check(number(&r, "result") == 0 && boolean(&r, "applied") == 0 && strstr(r.text, "dry-run"), "dry-run request is accepted but not applied");
-    run(0, "./memgovctl set-tier background 100 reason=test; ./memgovctl set-tier normal 925 reason=test; ./memgovctl set-tier normal 950 reason=test");
+    run(0, "./mangoctl set-tier background 100 reason=test; ./mangoctl set-tier normal 925 reason=test; ./mangoctl set-tier normal 950 reason=test");
     record(&a, output, "type", "reply", NULL, 0);
     int replies = record(&r, output, "type", "reply", NULL, 1);
     check(number(&a, "result") == 0 && strstr(a.text, "clamped"), "out-of-bounds tier is clamped to the class minimum");
@@ -296,7 +296,7 @@ static void recovery_checks(void) {
     Json a, b, r;
     puts("\n== control lease (fallback when the host controller stops)");
     start_governor("memgov-cockpit.conf", 0);
-    run(0, "./memgovctl lease 1500 holder=test mode=solver; ./memgovctl set-tier background 650 source=solver reason=test; ./memgovctl status");
+    run(0, "./mangoctl lease 1500 holder=test mode=solver; ./mangoctl set-tier background 650 source=solver reason=test; ./mangoctl status");
     record(&a, output, "type", "hello", NULL, 1);
     check(strstr(output, "granted test/solver") && number(&a, "tiers.background") == 650 && boolean(&a, "lease.active") == 1,
           "lease is granted and the controller can change a tier");
@@ -304,8 +304,8 @@ static void recovery_checks(void) {
     check(number(&a, "tiers.background") == 750 && boolean(&a, "lease.active") == 0 && number(&a, "fallbacks") >= 1,
           "expired lease: memgov puts the tier back and counts a fallback");
     pid_t leak = launch(1, "leak2.log", "exec ./media-indexer --rate-mib 4 --seconds 40"); nap(2000);
-    run(0, "./memgovctl lease 5000 holder=test mode=solver; ./memgovctl set-proc %d cap=20000000 source=solver reason=test", leak);
-    nap(1000); run(0, "./memgovctl lease 0 holder=test mode=solver"); nap(1000); stream();
+    run(0, "./mangoctl lease 5000 holder=test mode=solver; ./mangoctl set-proc %d cap=20000000 source=solver reason=test", leak);
+    nap(1000); run(0, "./mangoctl lease 0 holder=test mode=solver"); nap(1000); stream();
     record(&r, output, "action", "uncap", "media-indexer", 1);
     check(equal(&r, "source", "fallback"), "released lease: memgov removes the remote cap at once");
     puts("\n== crash recovery (memgov killed with limits in force)"); nap(1000);
@@ -316,17 +316,17 @@ static void recovery_checks(void) {
     stale_event(&r);
     check(number(&r, "cleared") >= 1, "the next memgov clears the stale limits before it starts");
     stop_governor(SIGTERM);
-    puts("\n== memgov-guard (memgov hangs or dies)");
+    puts("\n== mango-guard (memgov hangs or dies)");
     start_governor("memgov-cockpit.conf", 1); status(&a);
-    run(0, "./memgovctl fault hang-memgov"); nap(4000); status(&b);
+    run(0, "./mangoctl fault hang-memgov"); nap(4000); status(&b);
     check(number(&a, "memgov_pid") > 0 && number(&b, "memgov_pid") > 0 && number(&b, "memgov_pid") != number(&a, "memgov_pid") &&
           strstr(read_log("guard.log"), "memgov hung"), "guard detects a hung memgov (SIGSTOP) and restarts it");
-    run(0, "./memgovctl fault kill-memgov"); nap(2000);
+    run(0, "./mangoctl fault kill-memgov"); nap(2000);
     int killed = strstr(read_log("guard.log"), "killed by signal 9") != NULL;
     record(&r, read_log("guard.status"), NULL, NULL, NULL, 1);
     check(killed && equal(&r, "state", "watching"), "guard restarts a killed memgov (SIGKILL)");
     stop_guard();
-    check(strstr(read_log("guard.log"), "limits restored") && !find_pid("memgov") && !find_pid("memgov-guard"), "stopping the guard stops memgov cleanly");
+    check(strstr(read_log("guard.log"), "limits restored") && !find_pid("mango-rm") && !find_pid("mango-guard"), "stopping the guard stops memgov cleanly");
     stop(leak, SIGTERM); nap(1000);
 }
 
@@ -351,7 +351,7 @@ static void ownership_checks(void) {
     Limits a = limits(p), b = limits(q), now;
     check(a.valid && b.valid && a.data == 419430400 && b.data == 33554432 && a.start > 0,
           "test processes start with their own soft data limits (400 MiB, 32 MiB) and a readable start time");
-    pid_t broken = launch(0, "bad-journal.log", "exec ./memgov -c memgov-test-limits.conf -s '%s/missing/state'", work);
+    pid_t broken = launch(0, "bad-journal.log", "exec ./mango-rm -c memgov-test-limits.conf -s '%s/missing/state'", work);
     int code = wait_child(broken, 5000);
     now = limits(p);
     if (code < 0) stop(broken, SIGTERM);
@@ -365,7 +365,7 @@ static void ownership_checks(void) {
     snprintf(live, sizeof live, "%s/live", work);
     snprintf(offline, sizeof offline, "%s/offline", work);
     if (mkdir(live, 0700)) die("create journal fixture");
-    broken = launch(0, "lost-journal.log", "exec ./memgov -c memgov-test-limits.conf -s '%s/state'", live);
+    broken = launch(0, "lost-journal.log", "exec ./mango-rm -c memgov-test-limits.conf -s '%s/state'", live);
     nap(1000);
     int fd = open(MEMGOV_PATH, O_RDONLY);
     if (fd < 0 || rename(live, offline)) die("disconnect live journal");
@@ -381,7 +381,7 @@ static void ownership_checks(void) {
     /* memgov sets RLIMIT_DATA to the budget minus what PRIVATE_MEM counts but RLIMIT_DATA does not (data_gap) */
     Limits capped = limits(p);
     check(capped.valid && capped.data <= 67108864 && capped.data > 58720256, "the 64 MiB budget caps the process that had 400 MiB (minus the .bss/stack gap)");
-    pid_t rival = launch(0, "rival.log", "exec ./memgov-guard -s '%s' -o '%s/rival.status' -- ./memgov -c memgov-cockpit.conf -s '%s'", state, work, state);
+    pid_t rival = launch(0, "rival.log", "exec ./mango-guard -s '%s' -o '%s/rival.status' -- ./mango-rm -c memgov-cockpit.conf -s '%s'", state, work, state);
     code = wait_child(rival, 6500);
     if (code < 0) stop(rival, SIGTERM);
     now = limits(p);
@@ -397,10 +397,10 @@ static void ownership_checks(void) {
     stale_event(&r); stop_governor(SIGTERM); now = limits(p);
     check(number(&r, "cleared") >= 2 && now.valid && now.data == 419430400, "the next memgov restores the original 400 MiB from the journal");
     start_governor("memgov-test-limits.conf", 1);
-    run(0, "./memgovctl fault kill-memgov"); nap(2000); stop_guard();
+    run(0, "./mangoctl fault kill-memgov"); nap(2000); stop_guard();
     const char *at = strstr(read_log("guard.log"), "journal: "); int count = 0, restored = 0;
     if (at) sscanf(at, "journal: %d limits, %d restored", &count, &restored);
-    check(restored >= 2 && restored == count, "memgov-guard restores the journaled originals of a killed memgov");
+    check(restored >= 2 && restored == count, "mango-guard restores the journaled originals of a killed memgov");
     now = limits(p); check(now.valid && now.data == 419430400, "stopping the guard leaves the original 400 MiB");
     run(0, "./memgov_policy_test --write-journal '%s' %d 12345 data 419430400 104857600 media-indexer", state, p);
     stale_event(&r); stop_governor(SIGTERM); now = limits(p);
@@ -443,7 +443,7 @@ static void reclaim_checks(void) {
     if (ferror(in) || ferror(out) || fclose(out)) die("write grant config");
     fclose(in);
     start_governor(conf, 0);
-    pid_t watcher = launch(0, "grants.ndjson", "exec ./memgovctl stream 0");
+    pid_t watcher = launch(0, "grants.ndjson", "exec ./mangoctl stream 0");
     const char *options = "--period-s 30 --lead-s 2 --busy-s 2 --tiles 192 --rate 10 --miss-us 200 --policy adaptive --phase-s 0";
     pid_t media = launch(1, "media.log", "exec ./media-thumbs %s --cycles 2 --seed 22", options); nap(6000);
     pid_t map = launch(1, "map.log", "exec ./map-tiles %s --cycles 1 --seed 11", options); nap(7000);
@@ -561,26 +561,26 @@ static void target_checks(void) {
     check(code == 0 && strstr(output, "MEMGOV_RULES_TEST_PASS"), "learned-rule engine tests pass on QNX");
     code = run(0, "./memgov_agent_test");
     check(code == 0 && strstr(output, "MEMGOV_AGENT_TEST_PASS"), "agent investigator & KB tests pass on QNX");
-    run(0, "./memgov-identify --json"); record(&r, output, NULL, NULL, NULL, 1);
+    run(0, "./mango-identify --json"); record(&r, output, NULL, NULL, NULL, 1);
     check(equal(&r, "detected", "bare-metal") || equal(&r, "detected", "qemu") || equal(&r, "detected", "vm"),
-          "memgov-identify classifies the live QNX target platform");
+          "mango-identify classifies the live QNX target platform");
     start_governor("memgov-cockpit.conf", 0);
     ruleset_checks();
     batch_checks();
-    pid_t reader = launch(0, "unblock.ndjson", "exec ./memgovctl stream 0"); nap(1000);
+    pid_t reader = launch(0, "unblock.ndjson", "exec ./mangoctl stream 0"); nap(1000);
     kill(reader, SIGTERM); code = wait_child(reader, 2000);
     if (code < 0) stop(reader, SIGKILL);
     check(code >= 0, "io_unblock replies EINTR immediately when a blocked stream reader is signaled");
-    run(0, "./memgovctl fault hang-memgov"); nap(1000);
-    run(0, "./memgovctl fault resume-memgov"); nap(1000); status(&a);
-    check(a.doc.n > 0 && number(&a, "seq") >= 0, "memgovctl fault resume-memgov unfreezes a SIGSTOPd memgov without opening /dev/memgov");
-    run(0, "./memgovctl lease 500 holder=holderA mode=solver; ./memgovctl set-tier background 650 source=solver reason=takeover; "
-           "sleep 1; ./memgovctl lease 2000 holder=holderB mode=solver; ./memgovctl status");
+    run(0, "./mangoctl fault hang-memgov"); nap(1000);
+    run(0, "./mangoctl fault resume-memgov"); nap(1000); status(&a);
+    check(a.doc.n > 0 && number(&a, "seq") >= 0, "mangoctl fault resume-memgov unfreezes a SIGSTOPd memgov without opening /dev/memgov");
+    run(0, "./mangoctl lease 500 holder=holderA mode=solver; ./mangoctl set-tier background 650 source=solver reason=takeover; "
+           "sleep 1; ./mangoctl lease 2000 holder=holderB mode=solver; ./mangoctl status");
     record(&a, output, "type", "hello", NULL, 1);
     check(number(&a, "tiers.background") == 750 && equal(&a, "lease.holder", "holderB") && number(&a, "fallbacks") >= 1,
           "expired-lease takeover reverts old remote tier before granting the new lease");
-    run(0, "rm -f /dev/shmem/memgov_orphan_test; ./memgov-agent --test-shm memgov_orphan_test 8 1 >/dev/null; "
-           "./memgov-agent --probe shm memgov_orphan_test; rm -f /dev/shmem/memgov_orphan_test");
+    run(0, "rm -f /dev/shmem/memgov_orphan_test; ./mango-agent --test-shm memgov_orphan_test 8 1 >/dev/null; "
+           "./mango-agent --probe shm memgov_orphan_test; rm -f /dev/shmem/memgov_orphan_test");
     record(&r, output, "probe", "shm", NULL, 1);
     int list = field(&r, "list"), orphan = 0;
     for (int i = 0; i < mj_len(&r.doc, list); ++i) {
@@ -589,7 +589,7 @@ static void target_checks(void) {
                   mj_bool(&r.doc, mj_get(&r.doc, item, "orphan_candidate"), 0) == 1 &&
                   mj_int(&r.doc, mj_get(&r.doc, item, "mappers"), -1) == 0 && mj_int(&r.doc, mj_get(&r.doc, item, "size"), -1) == 8388608;
     }
-    check(orphan, "memgov-agent detects an unmapped /dev/shmem orphan via DCMD_PROC_MAPINFO");
+    check(orphan, "mango-agent detects an unmapped /dev/shmem orphan via DCMD_PROC_MAPINFO");
     stream(); record(&r, output, "kind", "start", NULL, 0);
     check(boolean(&r, "fixed_priority") == 1, "memgov reports a fixed-priority dispatch channel");
     check(boolean(&r, "abilities_locked") == 1, "memgov locks unused root abilities via QNX procmgr_ability()");
@@ -605,7 +605,7 @@ static void privilege_checks(void) {
      * Its journal goes to the qnxuser directory, the only one the dropped memgov can write. */
     memcpy(saved, state, sizeof saved);
     snprintf(state, sizeof state, "%s/memgov.state", userdir);
-    governor = launch(0, "memgov.log", "exec ./memgov -u %u:%u -c memgov-cockpit.conf -s '%s'", (unsigned)user_uid, (unsigned)user_gid, state);
+    governor = launch(0, "memgov.log", "exec ./mango-rm -u %u:%u -c memgov-cockpit.conf -s '%s'", (unsigned)user_uid, (unsigned)user_gid, state);
     nap(1000);
     pid_t leak = launch(0, "rootleak.log", "exec '%s/media-indexer' --rate-mib 20 --seconds 75", userdir);
     nap(10000); stream();
@@ -628,9 +628,9 @@ static void privilege_checks(void) {
           "a clean stop as uid 1000 restores DATA, FREEMEM and AS on the root process");
     unlink(state); memcpy(state, saved, sizeof state);
 
-    puts("\n== memgov-guard gives up: the static RLIMIT_FREEMEM tiers stay (layer 1 keeps protecting)");
-    guard = launch(0, "guard.log", "exec ./memgov-guard -r 0 -s '%s' -o '%s/guard.status' -- ./memgov -c memgov-cockpit.conf -s '%s'", state, work, state);
-    nap(2000); run(0, "./memgovctl fault kill-memgov"); nap(2000);
+    puts("\n== mango-guard gives up: the static RLIMIT_FREEMEM tiers stay (layer 1 keeps protecting)");
+    guard = launch(0, "guard.log", "exec ./mango-guard -r 0 -s '%s' -o '%s/guard.status' -- ./mango-rm -c memgov-cockpit.conf -s '%s'", state, work, state);
+    nap(2000); run(0, "./mangoctl fault kill-memgov"); nap(2000);
     record(&r, read_log("guard.status"), NULL, NULL, NULL, 1);
     now = limits(leak);
     check(equal(&r, "state", "gave_up") && number(&r, "tiers_kept") >= 1 && now.valid && now.freemem == 750 && now.data_unlimited,

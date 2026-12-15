@@ -1,5 +1,5 @@
 /*
- * memgov_proc.h - process identity on QNX, shared by memgov and memgov-guard.
+ * memgov_proc.h - process identity on QNX, shared by memgov and mango-guard.
  *
  * A PID alone does not identify a process: after it exits the number can be given to a new one.
  * memgov keys every limit it sets on (PID, program name, start time) and checks all three before it
@@ -92,7 +92,7 @@ typedef struct { int found, restored, gone, changed, failed, damaged, unreadable
 /* Restores every journaled limit that is still memgov's on the same process, then removes the
  * journal. An unreadable journal is kept and nothing is touched (fail closed). keep_tiers: leave the
  * RLIMIT_FREEMEM tiers in force (and the journal in place, so a later memgov still restores them):
- * the static kernel protection that remains when memgov-guard stops restarting memgov. */
+ * the static kernel protection that remains when mango-guard stops restarting memgov. */
 static inline mg_recovery mg_recover_journal(const char *path, int keep_tiers) {
     mg_recovery r;
     memset(&r, 0, sizeof r);

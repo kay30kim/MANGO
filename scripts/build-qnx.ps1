@@ -1,9 +1,9 @@
-# Builds memgov, memgovctl, the demo workloads and the QNX-side tests with the QNX SDP 8.0 toolchain
+# Builds memgov, mangoctl, the demo workloads and the QNX-side tests with the QNX SDP 8.0 toolchain
 # (qcc) into .build\qnx (x86_64) or .build\qnx-aarch64le (64-bit Arm).
 #   scripts\build-qnx.ps1 [-Target memgov,cluster,...] [-Arch x86_64|aarch64le] [-SdkEnv <path to qnxsdp-env.bat>]
 #   scripts\build-qnx.ps1 -Standalone [-Arch ...] builds a ready-to-copy C runtime bundle.
 # The same sources build for both: the only architecture-specific code is the CPUID probe of
-# memgov-identify (src/common/mg_platform.h), which other architectures compile out.
+# mango-identify (src/common/mg_platform.h), which other architectures compile out.
 # The SDP environment comes from, in order: -SdkEnv; $env:QNX_SDP_ENV; "SdkEnv" in qnx.local.json;
 # a shell where qnxsdp-env.bat already ran (QNX_HOST set and qcc on PATH); the SDP installer's
 # default location, %USERPROFILE%\qnx800\qnxsdp-env.bat.
@@ -31,15 +31,14 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 # Names and messages are truncated on purpose with snprintf(), so -Wformat-truncation is off.
 $Common = "-Vgcc_nto$Arch" + ' -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-format-truncation -static'
 $Programs = [ordered]@{
-    'memgov'             = 'src\memgov\memgov.c'
-    'memgovctl'          = 'src\memgov\memgovctl.c'
-    'memgov-identify'    = 'src\memgov\memgov_identify.c'
-    'memgov-guard'       = 'src\memgov\memgov_guard.c'
-    'memgov-agent'       = 'src\agent\memgov_agent.c'
-    'memgov-supervisor'  = 'src\supervisor\memgov_supervisor.c'
-    'memgov-run'         = 'src\runtime\memgov_run.c'
+    'mango-rm'          = 'src\memgov\memgov.c'
+    'mangoctl'          = 'src\memgov\memgovctl.c'
+    'mango-identify'    = 'src\memgov\memgov_identify.c'
+    'mango-guard'       = 'src\memgov\memgov_guard.c'
+    'mango-agent'       = 'src\agent\memgov_agent.c'
+    'mango-supervisor'  = 'src\supervisor\memgov_supervisor.c'
     'mango'              = 'src\runtime\memgov_run.c'
-    'memgov-session'     = 'src\tools\memgov_session_main.c'
+    'mango-session'     = 'src\tools\memgov_session_main.c'
     'memgov_session_test' = 'tests\memgov_session_test.c'
     'memgov_rules_test'  = 'tests\memgov_rules_test.c'
     'memgov_agent_test'  = 'tests\memgov_agent_test.c'
@@ -64,14 +63,14 @@ $Programs = [ordered]@{
 # Extra libraries some programs link. The BSD socket API lives in libsocket on QNX and the SDP ships
 # it only as a shared library (every target image has /lib/libsocket.so.4 for sshd), so those
 # programs are linked dynamically; everything else stays static.
-$Libs = @{ 'memgov-agent' = '-lsocket'; 'memgov-session' = '-lsocket'; 'memgov_session_test' = '-lsocket'; 'memgov-supervisor' = '-lsocket -lm'; 'memgov_agent_test' = '-lm'; 'memgov-advisor-test' = '-lsocket -lm'; 'memgov-identify' = '-lpci'; 'surround-view' = '-lm'; 'fleet-sync' = '-llzma'; 'ota-agent' = '-lcrypto -lz' }
+$Libs = @{ 'mango-agent' = '-lsocket'; 'mango-session' = '-lsocket'; 'memgov_session_test' = '-lsocket'; 'mango-supervisor' = '-lsocket -lm'; 'memgov_agent_test' = '-lm'; 'memgov-advisor-test' = '-lsocket -lm'; 'mango-identify' = '-lpci'; 'surround-view' = '-lm'; 'fleet-sync' = '-llzma'; 'ota-agent' = '-lcrypto -lz' }
 # libpci (the QNX PCI server's client library) is also shared-only; memgov itself stays static and
-# runs memgov-identify once at start.
-$Dynamic = @('memgov-session', 'memgov_session_test', 'memgov-agent', 'memgov-supervisor', 'memgov-advisor-test', 'memgov-identify', 'fleet-sync', 'ota-agent')
+# runs mango-identify once at start.
+$Dynamic = @('mango-session', 'memgov_session_test', 'mango-agent', 'mango-supervisor', 'memgov-advisor-test', 'mango-identify', 'fleet-sync', 'ota-agent')
 $selected = @($Target | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 if ($Standalone) {
     if ($selected) { throw '-Standalone builds the complete runtime; do not combine it with -Target.' }
-    $selected = @('mango', 'memgov-session', 'memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov-agent', 'memgov-supervisor', 'memory_workload')
+    $selected = @('mango', 'mango-session', 'mango-rm', 'mangoctl', 'mango-identify', 'mango-guard', 'mango-agent', 'mango-supervisor', 'memory_workload')
 }
 if ($selected) {
     $unknown = @($selected | Where-Object { -not $Programs.Contains($_) })

@@ -118,7 +118,7 @@ static inline int memgov_my_policy(memgov_policy_t *out) {
 /* The caller's own malloc arena (mallinfo()): bytes the heap holds and how many of them are free inside
  * it. On QNX 8.0 one live block can pin a whole arena (16,383 of 16,384 1 KiB blocks freed kept the
  * memory, measured on bare metal): no limit fixes that. Sent as the REPORT items "heap_free" and
- * "heap_arena", memgov-agent's investigator tells heap fragmentation from a leak. */
+ * "heap_arena", mango-agent's investigator tells heap fragmentation from a leak. */
 static inline void memgov_heap_usage(int64_t *free_bytes, int64_t *arena_bytes) {
     struct mallinfo mi = mallinfo();
     *free_bytes = (int64_t)mi.fordblks;

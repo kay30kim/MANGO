@@ -1,7 +1,7 @@
 /*
  * memgov_rules.h - learned rules: a small, bounded, typed rule language that memgov evaluates on its
  * tick. Portable C99 with no QNX calls: the same compiler and evaluator run in memgov (target), in
- * memgov-agent, in memgov-supervisor (target or host, for verification and replay) and in the host
+ * mango-agent, in mango-supervisor (target or host, for verification and replay) and in the host
  * unit tests (tests/memgov_rules_test.c).
  *
  * Rules are data, never code. Whoever writes them (an operator, the deterministic miner, an AI

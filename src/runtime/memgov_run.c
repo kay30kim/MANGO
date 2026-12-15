@@ -1,7 +1,7 @@
 /* QNX launcher: guard/memgov -> agent -> local supervisor.
  * Detached by default; stop/restart use the existing QNX name registration.
  * Shutdown stops only our children, in reverse order, restoring owned limits.
- * memgov-guard owns memgov's restart policy; this program does not duplicate it. */
+ * mango-guard owns memgov's restart policy; this program does not duplicate it. */
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -23,12 +23,16 @@
 #include "../memgov/memgov_api.h"
 #include "../memgov/memgov_proc.h"
 
+/* The launcher is one program, MANGO, whatever the build flags say. */
+#ifndef MANGO_STANDALONE
+#define MANGO_STANDALONE 1
+#endif
 extern char **environ;
 /* Keep the shared QNX registration name so both launchers see the same owner. */
 #ifdef MANGO_STANDALONE
 #define RUN_NAME "mango"
 #else
-#define RUN_NAME "memgov-run"
+#define RUN_NAME "mango"
 #endif
 static volatile sig_atomic_t stop_requested;
 static void on_signal(int sig) { (void)sig; stop_requested = 1; }
@@ -93,7 +97,7 @@ static bool detach_stdio(const char *data) {
 static int control(int command) {
     uint64_t timeout = 2000000000ull;
     TimerTimeout(CLOCK_MONOTONIC, _NTO_TIMEOUT_SEND | _NTO_TIMEOUT_REPLY, NULL, &timeout, NULL);
-    int coid = name_open("memgov-run", 0);
+    int coid = name_open("mango", 0);
     if (coid < 0) {
         if (errno == ENOENT) { puts(RUN_NAME ": not running"); return command == RUN_STOP ? 0 : 1; }
         perror(RUN_NAME ": control connection"); return 1;
@@ -140,7 +144,7 @@ static int receive_control(name_attach_t *lock, bool degraded, int *command) {
 }
 
 typedef struct { const char *name; pid_t pid; } service_t;
-static service_t guard = {"memgov-guard", -1}, agent = {"memgov-agent", -1}, supervisor = {"memgov-supervisor", -1};
+static service_t guard = {"mango-guard", -1}, agent = {"mango-agent", -1}, supervisor = {"mango-supervisor", -1};
 
 static bool path_join(char *out, size_t size, const char *dir, const char *name) {
     int n = snprintf(out, size, "%s/%s", dir, name);
@@ -290,7 +294,7 @@ int main(int argc, char **argv) {
 #ifdef MANGO_STANDALONE
     if (argc >= 2 && !strcmp(argv[1], "serve")) {
         char bin[PATH_MAX], viewer[PATH_MAX];
-        if (!executable_dir(bin) || !path_join(viewer, sizeof viewer, bin, "memgov-session")) {
+        if (!executable_dir(bin) || !path_join(viewer, sizeof viewer, bin, "mango-session")) {
             fprintf(stderr, RUN_NAME ": cannot locate the Studio server\n");
             return 1;
         }
@@ -338,7 +342,7 @@ int main(int argc, char **argv) {
         if (code >= 0) return code;
     }
     /* A QNX name registration disappears with the process; no stale PID lock. */
-    name_attach_t *lock = name_attach(NULL, "memgov-run", 0);
+    name_attach_t *lock = name_attach(NULL, "mango", 0);
     if (!lock) { fprintf(stderr, RUN_NAME ": another launcher is running or the QNX name service is unavailable\n"); notify_start(1); return 1; }
     int result = 1, pending = -1, command = 0;
     bool cleanup_ok = true;
@@ -359,7 +363,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, RUN_NAME ": agent socket already exists: %s; leaving it unchanged\n", socket_path); goto unlock;
     }
     if (chdir(bin) != 0) { perror(bin); goto unlock; }
-    const char *programs[] = {"./memgov-guard", "./memgov", "./memgov-agent", "./memgov-supervisor"};
+    const char *programs[] = {"./mango-guard", "./mango-rm", "./mango-agent", "./mango-supervisor"};
     for (size_t i = 0; i < sizeof programs / sizeof *programs; ++i)
         if (access(programs[i], X_OK) != 0) { perror(programs[i]); goto unlock; }
     /* Check the pipe service before starting any policy controller. */
@@ -369,9 +373,9 @@ int main(int argc, char **argv) {
     char link[sizeof "link=unix:" + sizeof socket_path], kb_arg[280];
     snprintf(link, sizeof link, "link=unix:%s", socket_path);
     snprintf(kb_arg, sizeof kb_arg, "kb_dir=%s", sup_kb);
-    char *guard_args[] = {"./memgov-guard", "-s", state, "-o", guard_status, "--", "./memgov", "-c", policy, "-s", state, "-r", rules, NULL};
-    char *agent_args[] = {"./memgov-agent", "-k", kb, "-s", socket_path, NULL};
-    char *sup_args[] = {"./memgov-supervisor", "-c", sup_config, "-v", link, kb_arg, "name=local", "role=primary",
+    char *guard_args[] = {"./mango-guard", "-s", state, "-o", guard_status, "--", "./mango-rm", "-c", policy, "-s", state, "-r", rules, NULL};
+    char *agent_args[] = {"./mango-agent", "-k", kb, "-s", socket_path, NULL};
+    char *sup_args[] = {"./mango-supervisor", "-c", sup_config, "-v", link, kb_arg, "name=local", "role=primary",
                        "log=", "stop_file=", "run_s=0", NULL};
     printf(RUN_NAME ": data=%s\n", data);
 start:

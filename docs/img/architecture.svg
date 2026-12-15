@@ -23,7 +23,7 @@
     <text x="130" y="291" font-size="11" fill="#57606a">sessions, replay, reports</text>
   </g>
   <path d="M130 112 V136 M130 228 V252" stroke="#8796a3" stroke-width="1.4"/>
-  <text x="130" y="332" font-size="11" text-anchor="middle" fill="#57606a">memgov-studio, one session per target</text>
+  <text x="130" y="332" font-size="11" text-anchor="middle" fill="#57606a">mango-studio, one session per target</text>
 
   <!-- Target panel -->
   <rect x="360" y="20" width="520" height="330" rx="3" fill="#80b6ba" fill-opacity=".07" stroke="#80b6ba"/>
@@ -44,12 +44,12 @@
     <text x="795" y="202" font-size="11" fill="#57606a">enforces the limits</text>
 
     <rect x="380" y="262" width="180" height="66" fill="#fff" stroke="#4aa36b"/>
-    <text x="470" y="285" font-size="13" font-weight="700" fill="#24292f">memgov-guard</text>
+    <text x="470" y="285" font-size="13" font-weight="700" fill="#24292f">mango-guard</text>
     <text x="470" y="302" font-size="11" fill="#57606a">restarts the manager,</text>
     <text x="470" y="316" font-size="11" fill="#57606a">limits from a journal</text>
 
     <rect x="590" y="262" width="270" height="66" fill="#fff" stroke="#4aa36b"/>
-    <text x="725" y="285" font-size="13" font-weight="700" fill="#24292f">memgov-supervisor + agent</text>
+    <text x="725" y="285" font-size="13" font-weight="700" fill="#24292f">mango-supervisor + agent</text>
     <text x="725" y="302" font-size="11" fill="#57606a">local solver, rule learning,</text>
     <text x="725" y="316" font-size="11" fill="#57606a">replay and shadow validation</text>
   </g>

@@ -1,6 +1,6 @@
-# The memgov platform: distributed, autonomous, optionally AI-assisted
+# The MANGO platform: distributed, autonomous, optionally AI-assisted
 
-memgov already governs RAM on one QNX target: classes, budgets, pressure levels, verified reclaim, a
+MANGO already governs RAM on one QNX target: classes, budgets, pressure levels, verified reclaim, a
 journal and a fallback ladder. This document describes the layer built on top of it:
 
 * evidence about where memory goes and why incidents happen;
@@ -13,9 +13,9 @@ The [protocol](protocol.md) and the [experiments](experiments.md) have their own
 
 ## Principles
 
-1. **The target keeps final authority.** memgov re-checks everything it is told (bounds, tokens,
+1. **The target keeps final authority.** MANGO re-checks everything it is told (bounds, tokens,
    time-to-live, grammar, activation guard) and can always act alone.
-2. **Network-independent enforcement.** memgov formats records in a bounded ring and handles
+2. **Network-independent enforcement.** MANGO formats records in a bounded ring and handles
    devctls. Socket work, external providers and optimization run in other processes.
 3. **Location is configuration.** The supervisor is one portable C program. Whether it runs on the
    target or on a PC is decided by one line (`link=`), not by a different implementation.
@@ -32,15 +32,15 @@ The [protocol](protocol.md) and the [experiments](experiments.md) have their own
 flowchart LR
   subgraph target["QNX target"]
     memgov["memgov<br/>(resource manager, RT path)<br/>policy, leases, learned rules"]
-    agent["memgov-agent<br/>evidence, incidents, investigator,<br/>knowledge base, protocol endpoint"]
+    agent["mango-agent<br/>evidence, incidents, investigator,<br/>knowledge base, protocol endpoint"]
     kb[("knowledge base<br/>ruleset.mgr (CRC)<br/>incidents, fingerprints,<br/>profiles, rule stats")]
-    supT["memgov-supervisor<br/>(configuration A)"]
+    supT["mango-supervisor<br/>(configuration A)"]
     apps["applications<br/>(libmemgov: budgets,<br/>grants, reclaim)"]
   end
   subgraph pc["engineering PC (configurations B, C)"]
-    supP["memgov-supervisor<br/>lease, forecast, planner,<br/>miner, verification, AI gate"]
+    supP["mango-supervisor<br/>lease, forecast, planner,<br/>miner, verification, AI gate"]
     ai["AI provider<br/>(openai via curl, command, replay)"]
-    studio["memgov-studio<br/>(MILP, battery, UI)"]
+    studio["mango-studio<br/>(MILP, battery, UI)"]
   end
   apps <-- "devctl, pulses" --> memgov
   memgov -- "telemetry ring<br/>(DCMD_MEMGOV_STREAM)" --> agent
@@ -48,23 +48,23 @@ flowchart LR
   agent <--> kb
   memgov -- "loads at start" --> kb
   supT <-- "mgp/1 over a Unix socket" --> agent
-  supP <-- "mgp/1 over ssh<br/>(memgov-agent --link)" --> agent
+  supP <-- "mgp/1 over ssh<br/>(mango-agent --link)" --> agent
   supP --> ai
-  studio -- "memgovctl stream / live plan (existing)" --> memgov
+  studio -- "mangoctl stream / live plan (existing)" --> memgov
 ```
 
 | Component | Where | Language | Role | New or existing |
 |---|---|---|---|---|
-| memgov | target | C | enforcement. Added: fenced lease (LEASE2), fenced commands, learned-rule evaluation with target-side guards, ruleset loading, cached process identity. | existing, extended |
+| MANGO | target | C | enforcement. Added: fenced lease (LEASE2), fenced commands, learned-rule evaluation with target-side guards, ruleset loading, cached process identity. | existing, extended |
 | libmemgov / workloads | target | C | budgets, grants, verified reclaim. The tile services are the cooperative donors. | existing |
-| memgov-agent | target | C (QNX) | evidence probes, incident detection and investigation, rule-outcome measurement, knowledge base, protocol endpoint, `--link` bridge | new |
-| memgov-supervisor | target or PC | portable C11 (qcc / MinGW) | lease client (primary, standby, observer), forecaster, planner, miner, verification pipeline, AI gate and providers, supervisor knowledge | new |
-| memgov-learn-report | PC | portable C11 | exact metrics of an experiment run | new |
-| memgov-studio | PC | C++17 | HiGHS MILP planning, offline Adaptive ML evaluation (`forecast-bench`), `sdv-report`, `verify-evidence`, battery, live UI | integrated |
+| mango-agent | target | C (QNX) | evidence probes, incident detection and investigation, rule-outcome measurement, knowledge base, protocol endpoint, `--link` bridge | new |
+| mango-supervisor | target or PC | portable C11 (qcc / MinGW) | lease client (primary, standby, observer), forecaster, planner, miner, verification pipeline, AI gate and providers, supervisor knowledge | new |
+| mango-learn-report | PC | portable C11 | exact metrics of an experiment run | new |
+| mango-studio | PC | C++17 | HiGHS MILP planning, offline Adaptive ML evaluation (`forecast-bench`), `sdv-report`, `verify-evidence`, battery, live UI | integrated |
 
 No new language, framework or service was introduced. The C parts share three headers:
 
-* `memgov_rules.h`: the rule language, its parser and its evaluator, compiled into memgov, the
+* `memgov_rules.h`: the rule language, its parser and its evaluator, compiled into MANGO, the
   agent, the supervisor and the tests;
 * `mg_json.h`: a bounded JSON reader and writer;
 * `mg_util.h`: atomic and CRC-checked files, time, the line splitter, the Wilson bound.
@@ -89,12 +89,12 @@ flowchart TB
   end
 ```
 
-| | memgov | agent | supervisor | AI | what the target can still do without the PC |
+| | MANGO | agent | supervisor | AI | what the target can still do without the PC |
 |---|---|---|---|---|---|
 | A | target | target | target (`link=unix:/data/home/root/memgov/agent.sock`) | none | everything |
 | B | target | target | PC (`link=ssh ... --link`) | openai (or command) | everything except AI consultation |
 | C | target | target | PC | none | everything |
-| D | target | target | lost | — | memgov's policy and every learned rule already validated and stored on the target. Learning new rules pauses until a supervisor is back (one can also run on the target: A). |
+| D | target | target | lost | — | MANGO's policy and every learned rule already validated and stored on the target. Learning new rules pauses until a supervisor is back (one can also run on the target: A). |
 
 Monitoring, enforcement, the kernel-event path, safety checks, local fallback, validation of
 authorized actions, the safety-critical rules, telemetry and incident records always stay on the
@@ -104,7 +104,7 @@ verification, promotion, AI and knowledge management — can run on either side.
 
 ## Evidence
 
-memgov-agent collects evidence, all bounded and measured on the bare-metal target (7 GiB,
+mango-agent collects evidence, all bounded and measured on the bare-metal target (7 GiB,
 26 processes):
 
 * **Accounting.** `/proc/vm/stats` gives page_count, pages_allocated, pages_free, pages_kernel and
@@ -127,17 +127,17 @@ memgov-agent collects evidence, all bounded and measured on the bare-metal targe
   unused: a process may hold only a file descriptor, or map it later. The agent reports orphan
   candidates; removing one is an operator decision.
 * **Heap fragmentation.** Cooperative processes can report `heap_free` and `heap_arena` (mallinfo)
-  through memgov's report channel. The investigator flags a heap that holds a lot of free memory it
+  through MANGO's report channel. The investigator flags a heap that holds a lot of free memory it
   cannot return.
 * **Diagnostics at an incident.** At the trigger, the agent takes accounting, the `/dev/shmem`
-  listing and the mapping owners (a few ms). During the incident it keeps memgov's own per-process
+  listing and the mapping owners (a few ms). During the incident it keeps MANGO's own per-process
   history: 80 samples × 96 processes.
-* **Identity caching.** memgov reads a process's start time once at discovery and again on exec,
+* **Identity caching.** MANGO reads a process's start time once at discovery and again on exec,
   instead of on every sample.
 
 ## Incidents, the investigator and the knowledge base
 
-memgov's own decisions open an incident: pressure level LOW or CRITICAL, a leak freeze, a
+MANGO's own decisions open an incident: pressure level LOW or CRITICAL, a leak freeze, a
 termination, a denied grant, or a failed contiguous allocation. The incident closes after 5 s back at
 OK (or after 120 s). The deterministic investigator (`memgov_invest.h`) then names one of a fixed set
 of causes — `demand_burst`, `private_leak`, `aggregate_demand`, `shared_memory`,
@@ -154,7 +154,7 @@ of causes — `demand_burst`, `private_leak`, `aggregate_demand`, `shared_memory
 
 The knowledge base on the target (`kb/`):
 
-* `ruleset.mgr`: the validated ruleset memgov loads at start;
+* `ruleset.mgr`: the validated ruleset MANGO loads at start;
 * `incidents.kb`: the last 32 incident records;
 * `fingerprints.kb`: recurrence counts;
 * `profiles.kb`: per program, the peak, the fastest rise, and the reclaim asked and credited;
@@ -198,14 +198,14 @@ flowchart LR
   against them. A rule that would have held in none of them is rejected. For `started()` conditions
   it also uses the supervisor's own count of that program's starts and how many were followed by an
   incident within 30 s: with 4 or more starts, a precision below 50 % is rejected.
-* **Shadow.** The rule runs in memgov in shadow mode. memgov emits `rule_would_fire` and does
+* **Shadow.** The rule runs in MANGO in shadow mode. MANGO emits `rule_would_fire` and does
   nothing. The agent judges every firing 30 s later and reports `rule_outcome`: an incident followed
   (a hit, with its lead time) or none (a false alarm).
 * **Promotion.** The supervisor promotes on `promote.min_shadow_hits` hits with at most
   `promote.max_false` false alarms (defaults 1 and 0) and records the Wilson 95 % lower bound of the
-  precision. memgov independently refuses to activate a rule that has not fired in shadow on this
+  precision. MANGO independently refuses to activate a rule that has not fired in shadow on this
   target, with the same id, version and text.
-* **Runtime monitoring.** memgov demotes an active rule to shadow on its own if it flaps (4 firings
+* **Runtime monitoring.** MANGO demotes an active rule to shadow on its own if it flaps (4 firings
   within 2 minutes) or if its reclaims release nothing three times in a row. The agent rewrites the
   persisted ruleset so that a restart does not reactivate it. The supervisor disables a rule demoted
   twice.
@@ -221,8 +221,8 @@ raise `promote.min_shadow_hits`.
 The supervisor forecasts free RAM `plan.horizon_ms` ahead with a Hedge (multiplicative weights)
 mixture of four simple experts: persistence, the 2 s trend, the 10 s trend and a damped trend. Every
 forecast is scored when its time comes, the weights are updated, and each score is logged (exact
-values: `forecast_check`). When the mixture forecasts free RAM below memgov's LOW threshold plus a
-margin, and memgov is not already at LOW, the planner sends a fenced `reclaim` command for the
+values: `forecast_check`). When the mixture forecasts free RAM below MANGO's LOW threshold plus a
+margin, and MANGO is not already at LOW, the planner sends a fenced `reclaim` command for the
 configured donors. The command carries the target-clock time of the sample it was based on and a
 2 s time-to-live. The planner is reactive to trends: it cannot see a burst before free RAM starts
 to move. That is what learned rules are for.
@@ -265,17 +265,17 @@ to move. That is what learned rules are for.
 
 | Hazard | Mitigation | Residual risk |
 |---|---|---|
-| two controllers steer at once (split brain) | lease in memgov with epoch and nonce; supervisor commands and deployments present the token; Studio still uses a legacy lease and is refused while a fenced lease is live | a controller that holds a valid token can still send bad commands: bounded by memgov's checks below |
+| two controllers steer at once (split brain) | lease in MANGO with epoch and nonce; supervisor commands and deployments present the token; Studio still uses a legacy lease and is refused while a fenced lease is live | a controller that holds a valid token can still send bad commands: bounded by MANGO's checks below |
 | a stale command arrives late (partition heals) | basis time and TTL on the target clock; token fencing | none known within TTL resolution (one tick) |
-| a learned or AI rule hurts a safety-relevant process | actions cannot target critical, protected or unmanaged processes (checked by the supervisor's static safety and by memgov at every firing); only note, reclaim (cooperative and verified) and freeze (cap at current usage, standard unfreeze policy) exist; nothing irreversible | a freeze can still slow a normal-class program; reclaim makes a cache colder |
-| a rule fires too often or does nothing | cooldown per rule; memgov demotes on flapping or zero credit; the supervisor disables after two demotions | demotion needs 3–4 bad firings first |
+| a learned or AI rule hurts a safety-relevant process | actions cannot target critical, protected or unmanaged processes (checked by the supervisor's static safety and by MANGO at every firing); only note, reclaim (cooperative and verified) and freeze (cap at current usage, standard unfreeze policy) exist; nothing irreversible | a freeze can still slow a normal-class program; reclaim makes a cache colder |
+| a rule fires too often or does nothing | cooldown per rule; MANGO demotes on flapping or zero credit; the supervisor disables after two demotions | demotion needs 3–4 bad firings first |
 | a wrong rule is promoted | shadow first on this target; measured outcomes; target activation guard; promotion thresholds configurable | with the lenient defaults, one coincidental hit can promote a rule (see above) |
 | AI prompt injection through process names or probe data | data marked untrusted; strict schema; only typed probes; rules re-verified from grammar up; no direct actions | the model can still be misled into a wrong explanation; explanations are advisory |
 | AI unavailable, slow or wrong | the gate never blocks control; the worker thread has a timeout; failures are logged | none for control |
 | orphaned shared memory removed wrongly | never removed automatically | the memory stays used until an operator acts |
 | knowledge base corrupted | atomic replace with fsync; CRC on every file; damaged files ignored | the knowledge in a damaged file is lost (defaults apply) |
-| network loss | agent releases the lease when the link closes; memgov's lease expires on a stall; validated rules stay on the target | learning pauses without a supervisor (unless one runs on the target) |
-| agent or supervisor overload | bounded queues that drop telemetry first; rate-limited probes; 4 controllers at most; memgov never blocks on readers | telemetry gaps for a slow controller (reported) |
+| network loss | agent releases the lease when the link closes; MANGO's lease expires on a stall; validated rules stay on the target | learning pauses without a supervisor (unless one runs on the target) |
+| agent or supervisor overload | bounded queues that drop telemetry first; rate-limited probes; 4 controllers at most; MANGO never blocks on readers | telemetry gaps for a slow controller (reported) |
 
 Nothing here is formally verified. The guarantees are the checks listed, the unit tests
 (`tests/memgov_rules_test.c`, `tests/memgov_agent_test.c`, `tests/memgov_policy_test.c`) and the
@@ -293,6 +293,6 @@ measured experiments.
 | miner and verification pipeline (grammar, static safety, replay, shadow, promotion, demotion) | implemented; exercised in the experiments (docs/experiments.md) |
 | AI gate, R1–R3, providers (openai, command, replay) | implemented. Verified end-to-end on bare-metal QNX with the `replay` provider (`tests/fixtures/ai-replay.ndjson`, labelled `replay`: valid rule accepted into shadow, unsafe `freeze(io-*)` rejected by static safety; see `docs/experiments.md`). Live OpenAI runs require `OPENAI_API_KEY` on the host. |
 | R4 configuration tuning | proposed, not implemented |
-| heap reports from cooperative processes (mallinfo) | the channel exists (memgov report items); the demo workloads do not report heap statistics yet |
+| heap reports from cooperative processes (mallinfo) | the channel exists (MANGO report items); the demo workloads do not report heap statistics yet |
 | trace black box (kernel event ring around incidents) | proposed, not implemented |
 | formal verification of rules | not claimed |

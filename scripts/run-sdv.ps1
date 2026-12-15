@@ -5,7 +5,7 @@
 #   uncoordinated  elastic services, each with its own local heuristics; memgov observes (dry-run)
 #   memgov         elastic services coordinated by memgov (admission, verified reclaim, levels,
 #                  tiers, budgets), no learned rules: the autonomous, non-learning system
-#   learn          like memgov, plus memgov-agent and memgov-supervisor on the target: incidents are
+#   learn          like memgov, plus mango-agent and mango-supervisor on the target: incidents are
 #                  investigated and mined into rules (shadow, then active); its knowledge base is
 #                  what -Kb names in later runs. The supervisor's forecast planner is off (plan=0),
 #                  so that only the rule miner acts.
@@ -66,7 +66,7 @@ Note "run $run on $HostAddress (policy $Policy, knowledge base kb-$kbName)"
 $ours = 'soc-carveout cluster surround-view nav-maps assistant ota-agent fleet-sync'
 $prep = @"
 cd $Dir || exit 1
-for p in memgov-supervisor memgov-agent memgovctl memgov-guard memgov $ours; do slay -s TERM `$p >/dev/null 2>&1; done
+for p in mango-supervisor mango-agent mangoctl mango-guard mango-rm $ours; do slay -s TERM `$p >/dev/null 2>&1; done
 sleep 2
 mkdir -p $kbDir $tDir
 rm -f /dev/shmem/memgov.state
@@ -89,23 +89,23 @@ if ($Policy -in @('learn', 'planner')) {
     $planFlag = if ($Policy -eq 'planner') { 'plan=1 plan.low_pct=8 plan.margin_pct=4 plan.max_mib=768 plan.donors=nav-maps miner=0 deploy=0 promote=0' } else { 'plan=0' }
     $disconnectCmd = ''
     if ($DisconnectAt -gt 0) {
-        $disconnectCmd = "(sleep $DisconnectAt; echo '@@DISCONNECT t='`$(date +%s); slay -s KILL memgov-supervisor memgov-agent >/dev/null 2>&1) > $tDir/disconnect.log 2>&1 &"
+        $disconnectCmd = "(sleep $DisconnectAt; echo '@@DISCONNECT t='`$(date +%s); slay -s KILL mango-supervisor mango-agent >/dev/null 2>&1) > $tDir/disconnect.log 2>&1 &"
     }
     $learn = @"
-(nohup ./memgov-agent -k $kbDir -v > $tDir/agent.log 2>&1 < /dev/null &)
+(nohup ./mango-agent -k $kbDir -v > $tDir/agent.log 2>&1 < /dev/null &)
 sleep 1
-(nohup ./memgov-supervisor name=sup-target kb_dir=$kbDir/sup 'link=unix:$Dir/agent.sock' log=$tDir/supervisor.ndjson run_s=$runS stop_file=$tDir/stop $planFlag ai.mode=$AiMode $SupervisorArgs > $tDir/summary.json 2> $tDir/supervisor.err < /dev/null &)
+(nohup ./mango-supervisor name=sup-target kb_dir=$kbDir/sup 'link=unix:$Dir/agent.sock' log=$tDir/supervisor.ndjson run_s=$runS stop_file=$tDir/stop $planFlag ai.mode=$AiMode $SupervisorArgs > $tDir/summary.json 2> $tDir/supervisor.err < /dev/null &)
 $disconnectCmd
 "@
 }
 $start = @"
 cd $Dir || exit 1
-(nohup ./memgov $dry -c memgov-sdv.conf -r $kbDir/ruleset.mgr > $tDir/memgov.log 2>&1 < /dev/null &)
+(nohup ./mango-rm $dry -c memgov-sdv.conf -r $kbDir/ruleset.mgr > $tDir/memgov.log 2>&1 < /dev/null &)
 sleep 1
-(nohup ./memgovctl stream 0 > $tDir/stream.ndjson 2> $tDir/stream.err < /dev/null &)
+(nohup ./mangoctl stream 0 > $tDir/stream.ndjson 2> $tDir/stream.err < /dev/null &)
 $learn
 sleep 2
-./memgovctl status | head -4
+./mangoctl status | head -4
 test -f $kbDir/ruleset.mgr && { echo ruleset:; cat $kbDir/ruleset.mgr; } || echo 'ruleset: none'
 "@
 Invoke-Target 'root' $start | ForEach-Object { Note "  $_" }
@@ -119,15 +119,15 @@ $drive | ForEach-Object { Note "  $_" }
 # ---- stop memgov and its helpers, collect
 $stop = @"
 cd $Dir
-for p in memgov memgov-agent memgov-supervisor memgovctl; do pidin -P `$p times 2>/dev/null | tail -n +2; done > $tDir/cpu.txt
-for p in memgov memgov-agent memgov-supervisor; do pidin -P `$p mem 2>/dev/null | head -2 | tail -1; done > $tDir/mem.txt
+for p in mango-rm mango-agent mango-supervisor mangoctl; do pidin -P `$p times 2>/dev/null | tail -n +2; done > $tDir/cpu.txt
+for p in mango-rm mango-agent mango-supervisor; do pidin -P `$p mem 2>/dev/null | head -2 | tail -1; done > $tDir/mem.txt
 touch $tDir/stop
 sleep 3
-for p in memgov-supervisor memgov-agent; do slay -s TERM `$p >/dev/null 2>&1; done
+for p in mango-supervisor mango-agent; do slay -s TERM `$p >/dev/null 2>&1; done
 sleep 2
-slay -s TERM memgovctl >/dev/null 2>&1
-./memgovctl status 2>/dev/null | head -3 > $tDir/status-end.txt
-slay -s TERM memgov >/dev/null 2>&1
+slay -s TERM mangoctl >/dev/null 2>&1
+./mangoctl status 2>/dev/null | head -3 > $tDir/status-end.txt
+slay -s TERM mango-rm >/dev/null 2>&1
 sleep 1
 cp -r $kbDir $tDir/kb
 "@

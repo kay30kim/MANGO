@@ -6,7 +6,7 @@
  * bounded by the token count. Strings are not unescaped until mj_str() copies one out.
  * Writer: an snprintf-based buffer that stops cleanly when full (overflow flag).
  *
- * Used by memgov-agent and memgov-supervisor for the controller protocol (docs/protocol.md), where
+ * Used by mango-agent and mango-supervisor for the controller protocol (docs/protocol.md), where
  * every message is one line of JSON from a peer that is authenticated but still not trusted.
  */
 #ifndef MG_JSON_H

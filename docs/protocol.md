@@ -1,25 +1,25 @@
-# memgov controller protocol (mgp/1)
+# MANGO controller protocol (mgp/1)
 
-This is the contract between a target and its supervisory controllers. Every target runs memgov (the
-resource manager that enforces memory policy) and memgov-agent, the gateway that implements this
-protocol. A supervisory controller is memgov-supervisor or any other program that speaks mgp/1.
+This is the contract between a target and its supervisory controllers. Every target runs MANGO (the
+resource manager that enforces memory policy) and mango-agent, the gateway that implements this
+protocol. A supervisory controller is mango-supervisor or any other program that speaks mgp/1.
 
 The design rules come first, because the rest follows from them:
 
-1. **The target keeps final authority.** Controllers propose; memgov decides. Every command and
-   every ruleset is re-checked by memgov itself (token, age, bounds, grammar, activation guard),
+1. **The target keeps final authority.** Controllers propose; MANGO decides. Every command and
+   every ruleset is re-checked by MANGO itself (token, age, bounds, grammar, activation guard),
    whatever the controller already checked.
-2. **No network dependency in enforcement.** memgov formats NDJSON into a bounded in-memory
+2. **No network dependency in enforcement.** MANGO formats NDJSON into a bounded in-memory
    ring and accepts binary devctl requests. The agent and supervisor handle sockets and protocol
    parsing. A remote controller can run the SSH bridge separately.
-3. **Losing every controller is a normal state.** When the lease is not renewed, memgov falls back to
+3. **Losing every controller is a normal state.** When the lease is not renewed, MANGO falls back to
    its own policy and to the validated rules stored on the target.
 
 ## Transport, identity, authentication
 
 | Layer | Local controller | Remote controller |
 |---|---|---|
-| byte stream | Unix socket `/data/home/root/memgov/agent.sock` (umask 077, root-owned directory) | `ssh root@target /data/home/root/memgov/memgov-agent --link` bridges stdin/stdout to that socket |
+| byte stream | Unix socket `/data/home/root/memgov/agent.sock` (umask 077, root-owned directory) | `ssh root@target /data/home/root/memgov/mango-agent --link` bridges stdin/stdout to that socket |
 | authentication | the socket's file permissions (root) | OpenSSH public key (root's `authorized_keys`) |
 | encryption | not needed (same host) | OpenSSH |
 | liveness | agent heartbeat every 1 s | the same, plus `ServerAliveInterval=1 ServerAliveCountMax=3` on ssh |
@@ -32,7 +32,7 @@ The SSH server's own authentication settings apply. Roles are self-declared by t
 * **Role.** In `hello` the controller declares `observer`, `standby` or `primary`. An observer cannot
   hold the lease, send commands or deploy rules.
 * **Lease.** Commands and deployments need the fenced lease (below).
-* **memgov's own checks.** Fenced cap commands exclude critical, protected and unmanaged processes.
+* **MANGO's own checks.** Fenced cap commands exclude critical, protected and unmanaged processes.
   Tier and cap changes share a rate limit. Rule size, grammar and activation are checked separately.
   A CRC detects accidental corruption. The boot rules file is trusted and needs filesystem protection.
 
@@ -69,17 +69,17 @@ records process identities and limits.
 
 | Item | Bound |
 |---|---|
-| controller request without an answer | the controller gives up after 5 s (memgov-supervisor logs a timeout) |
+| controller request without an answer | the controller gives up after 5 s (mango-supervisor logs a timeout) |
 | link silence | 5 s without any message (heartbeats are every 1 s): the controller drops and reconnects the link with backoff 1, 2, 4 ... 30 s |
 | agent output queue per controller | 1 MiB. Above 75 % full, telemetry is dropped first (counted in `tel_dropped` and reported in every heartbeat). If even an essential message (ack, incident, rule outcome) does not fit, the controller is not reading and is disconnected. |
 | controllers per agent | 4. A fifth connection is refused with `error/busy`. |
 | probes | 4 per second per controller; each result at most 24 KiB |
-| memgov's telemetry ring | 256 records. A slow reader loses the oldest ones and gets an `overflow` record; memgov never blocks on a reader. |
+| MANGO's telemetry ring | 256 records. A slow reader loses the oldest ones and gets an `overflow` record; MANGO never blocks on a reader. |
 | supervisor send queue | 256 messages, written by its own thread, so a stalled network never blocks the control loop |
 
 ## Arbitration: the fenced lease
 
-**memgov owns the lease.** A live fenced lease excludes other writers. The older Studio
+**MANGO owns the lease.** A live fenced lease excludes other writers. The older Studio
 and administrative paths remain available without a fenced holder and rely on trusted writers.
 Use one legacy writer at a time. For a standalone target use Studio with `--no-optimizer`.
 
@@ -89,7 +89,7 @@ Use one legacy writer at a time. For a standalone target use Studio with `--no-o
   * `granted`: the lease was free;
   * `renewed`: the right token;
   * `released`: the right token with ms = 0;
-  * `preempted`: a strictly higher priority took it from a live holder; memgov first falls back,
+  * `preempted`: a strictly higher priority took it from a live holder; MANGO first falls back,
     then grants;
   * `busy`: a live holder with equal or higher priority;
   * `stale`: a wrong or expired token.
@@ -100,12 +100,12 @@ Use one legacy writer at a time. For a standalone target use Studio with `--no-o
   (`EBUSY` or `EPERM`). A supplied rules token always requires a matching live lease, even
   on a retry. Only a permitted local devctl caller may use a zero token with no active controller.
 * **Split brain.** Two controllers can both believe they are primary, for example on both sides of a
-  partition. Only the one whose token memgov accepts can act. The other sees `stale`, `busy` or
+  partition. Only the one whose token MANGO accepts can act. The other sees `stale`, `busy` or
   `fenced` and steps down.
-* **Expiry and fallback.** If the holder does not renew within `ms`, memgov falls back on its own
+* **Expiry and fallback.** If the holder does not renew within `ms`, MANGO falls back on its own
   tick. It restores configured classes and tiers, drops remote caps and runs its rules. If the
   controller's link closes, the agent releases the lease at once instead of waiting.
-* **Hysteresis.** memgov-supervisor, as standby, takes a free lease only after it has stayed free for
+* **Hysteresis.** mango-supervisor, as standby, takes a free lease only after it has stayed free for
   `standby.takeover_ms` (2 s). As primary, it preempts a lower-priority holder only after its own link
   has been up for `primary.preempt_after_ms` (5 s). A flapping primary therefore does not keep
   preempting the standby.
@@ -118,7 +118,7 @@ Controller to agent (requests):
 |---|---|---|
 | `hello` | `controller`, `role` (primary/standby/observer), `priority`, `telemetry` (all/events/none) | capability negotiation; must come first |
 | `lease` | `op` (acquire/renew/release), `ms`, `mode` | relayed to `DCMD_MEMGOV_LEASE2` with the session's token (the token stays on the target) |
-| `command` | `epoch`, `op` (ping/set_tier/set_cap/reclaim), `cls`, `tier`, `glob`, `mib`, `basis_t_ns`, `ttl_ms`, `reason` | relayed to `DCMD_MEMGOV_COMMAND`. The agent refuses an epoch that is not the session's own (fencing at the agent too). memgov refuses stale or out-of-bounds commands. |
+| `command` | `epoch`, `op` (ping/set_tier/set_cap/reclaim), `cls`, `tier`, `glob`, `mib`, `basis_t_ns`, `ttl_ms`, `reason` | relayed to `DCMD_MEMGOV_COMMAND`. The agent refuses an epoch that is not the session's own (fencing at the agent too). MANGO refuses stale or out-of-bounds commands. |
 | `rules` | `epoch`, `text` (a whole ruleset, at most 10 KiB including its canonical storage form) | Requires this session's current epoch. The agent forwards its token to `DCMD_MEMGOV_RULES`. Check both `installed` and `persisted` in the reply. |
 | `probe` | `probe` (accounting/shm/vmstat/history/incidents/profiles/rules/ruleset/heap), `glob`, `seconds`, `n` | typed, bounded diagnostics; rate-limited |
 | `ping` | | `pong` |
@@ -137,8 +137,8 @@ Agent to controller:
 | type | content |
 |---|---|
 | `ack` | `re`, `ok`, `code` (errno), `message`, plus request-specific fields: `outcome`, `epoch`, `holds` for leases, `applied` for commands, `installed`, `set_version`, `persisted` for rules, `probe` and `data` for probes |
-| `tel` | `rec`: one memgov record (sample, decision, event, lease event) as memgov published it |
-| `hb` | every 1 s: memgov up, level, free, total, lease holder and time left, `you_hold`, `epoch`, `queue`, `tel_dropped`, `incident_open` |
+| `tel` | `rec`: one MANGO record (sample, decision, event, lease event) as MANGO published it |
+| `hb` | every 1 s: MANGO up, level, free, total, lease holder and time left, `you_hold`, `epoch`, `queue`, `tel_dropped`, `incident_open` |
 | `incident` | `phase: open` (trigger, bounded evidence at the trigger) and `phase: close` (the full record with investigator finding, recurrence, novelty, recovered status, contiguous failures and up to eight typed failure-log events) |
 | `rule_outcome` | a learned rule's firing judged 30 s later: `incident_followed` (with lead time), `no_incident`, `during_incident` |
 | `agent` | `memgov_up` / `memgov_down` |
@@ -146,13 +146,13 @@ Agent to controller:
 
 ## Telemetry, snapshots, reconciliation
 
-* Telemetry is memgov's own record stream, wrapped in `tel` and forwarded without being reinterpreted.
+* Telemetry is MANGO's own record stream, wrapped in `tel` and forwarded without being reinterpreted.
   `telemetry: events` sends only decisions and events, for low-bandwidth links.
   Samples include configured tier bounds, critical exit percentage and minimum cap,
   so a planner connecting after startup can use the actual target configuration.
 * A snapshot of the target's state is available at any time:
-  * `hello` ack: memgov status, lease, ruleset version, knowledge-base counts;
-  * the `rules` and `ruleset` probes: what memgov runs and what is persisted;
+  * `hello` ack: MANGO status, lease, ruleset version, knowledge-base counts;
+  * the `rules` and `ruleset` probes: what MANGO runs and what is persisted;
   * the `incidents` and `profiles` probes: recent incidents and workload knowledge.
 * **Reconciliation.** On connection, governor restart and takeover the supervisor refreshes the
   agent's persisted snapshot. Deployment waits for a matching probe sequence and a CRC-checked
@@ -167,16 +167,16 @@ Agent to controller:
 
 | Component | Bound |
 |---|---|
-| memgov-agent | static buffers; 4 controllers × (1 MiB output + 64 KiB input); 80 samples × 96 processes of history; 32 incidents, 64 fingerprints, 64 profiles, 32 rule statistics |
+| mango-agent | static buffers; 4 controllers × (1 MiB output + 64 KiB input); 80 samples × 96 processes of history; 32 incidents, 64 fingerprints, 64 profiles, 32 rule statistics |
 | a `/dev/shmem` mapping scan | at most 512 processes × 1024 mappings |
-| memgov's learned rules | at most 32 rules × 4 conditions, 64 distinct globs, 10 KiB of text. Evaluation costs O(rules × conditions × processes) bit tests per tick. |
+| MANGO's learned rules | at most 32 rules × 4 conditions, 64 distinct globs, 10 KiB of text. Evaluation costs O(rules × conditions × processes) bit tests per tick. |
 
 ## Failure behaviour (measured: docs/experiments.md)
 
 | Failure | What happens |
 |---|---|
-| controller process dies or the PC disappears (TCP closes) | the link process sees end of input; the agent closes the session and releases the lease at once; memgov falls back |
-| network stalls (no FIN, no RST) | the lease is no longer renewed; memgov's lease expires after `ms` and memgov falls back on its own tick; the stalled controller's late messages are refused by fencing |
-| memgov-agent dies | the lease is not renewed and memgov falls back on expiry; telemetry for controllers stops; memgov is unaffected |
-| memgov restarts | it reloads the validated ruleset from the knowledge base (CRC-checked); the agent reconnects its stream (`memgov_down`/`memgov_up`) |
+| controller process dies or the PC disappears (TCP closes) | the link process sees end of input; the agent closes the session and releases the lease at once; MANGO falls back |
+| network stalls (no FIN, no RST) | the lease is no longer renewed; MANGO's lease expires after `ms` and MANGO falls back on its own tick; the stalled controller's late messages are refused by fencing |
+| mango-agent dies | the lease is not renewed and MANGO falls back on expiry; telemetry for controllers stops; MANGO is unaffected |
+| MANGO restarts | it reloads the validated ruleset from the knowledge base (CRC-checked); the agent reconnects its stream (`memgov_down`/`memgov_up`) |
 | a knowledge file is damaged | its CRC fails, it is ignored and reported, and the defaults apply |

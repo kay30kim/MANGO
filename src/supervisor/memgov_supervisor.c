@@ -1,9 +1,9 @@
 /*
- * memgov-supervisor - the supervisory controller of the memgov platform (portable C11: QNX 8.0 and
+ * mango-supervisor - the supervisory controller of the memgov platform (portable C11: QNX 8.0 and
  * Windows/MinGW; the same program runs on the target or on an engineering PC).
  *
- * It talks to one target through memgov-agent (docs/protocol.md): locally (a Unix socket on QNX) or
- * remotely (`ssh root@target memgov-agent --link`). Where it runs is configuration, not a different
+ * It talks to one target through mango-agent (docs/protocol.md): locally (a Unix socket on QNX) or
+ * remotely (`ssh root@target mango-agent --link`). Where it runs is configuration, not a different
  * implementation. The target keeps final authority: memgov arbitrates control with a fenced lease,
  * re-checks every command (token, age, bounds) and every ruleset (grammar, activation guard), and
  * falls back to its own rules the moment this program disappears.
@@ -27,7 +27,7 @@
  *               the project already uses, through the curl program), command (any local program),
  *               replay (recorded answers for tests; reported as replay, never as AI output), none.
  *
- * Usage: memgov-supervisor [-c file.conf] [-v] [key=value ...]   (keys: see config/memgov-supervisor.conf)
+ * Usage: mango-supervisor [-c file.conf] [-v] [key=value ...]   (keys: see config/memgov-supervisor.conf)
  */
 #include <errno.h>
 #include <math.h>
@@ -63,7 +63,7 @@ extern char **environ;
 #include "../agent/memgov_invest.h"
 #include "memgov_solver.h"
 
-#define SUP_VERSION     "memgov-supervisor 1"
+#define SUP_VERSION     "mango-supervisor 1"
 #define LINE_MAX_IN     (128 * 1024)
 #define LQ_CAP          4096
 #define MAX_PV          256
@@ -103,7 +103,7 @@ static void cfg_defaults(void) {
 #ifdef __QNXNTO__
     snprintf(cfg.link, sizeof cfg.link, "unix:/data/home/root/memgov/agent.sock");
 #else
-    snprintf(cfg.link, sizeof cfg.link, "/data/home/root/memgov/memgov-agent --link");
+    snprintf(cfg.link, sizeof cfg.link, "/data/home/root/memgov/mango-agent --link");
 #endif
     snprintf(cfg.kb_dir, sizeof cfg.kb_dir, "supervisor-kb");
     snprintf(cfg.telemetry, sizeof cfg.telemetry, "all");
@@ -150,11 +150,11 @@ static int cfg_set(const char *k, const char *v) {
         if (!strcmp(k, ints[i].k)) {
             char *end;
             long x = strtol(v, &end, 10);
-            if (*end || x < ints[i].lo || x > ints[i].hi) { fprintf(stderr, "memgov-supervisor: %s=%s out of range [%d, %d]\n", k, v, ints[i].lo, ints[i].hi); return 0; }
+            if (*end || x < ints[i].lo || x > ints[i].hi) { fprintf(stderr, "mango-supervisor: %s=%s out of range [%d, %d]\n", k, v, ints[i].lo, ints[i].hi); return 0; }
             *ints[i].p = (int)x;
             return 1;
         }
-    fprintf(stderr, "memgov-supervisor: unknown setting %s\n", k);
+    fprintf(stderr, "mango-supervisor: unknown setting %s\n", k);
     return 0;
 }
 
@@ -165,14 +165,14 @@ static int cfg_line(char *line) {
     while (n && (p[n - 1] == '\r' || p[n - 1] == '\n' || p[n - 1] == ' ')) p[--n] = 0;
     if (!*p || *p == '#') return 1;
     char *eq = strchr(p, '=');
-    if (!eq) { fprintf(stderr, "memgov-supervisor: expected key=value: %s\n", p); return 0; }
+    if (!eq) { fprintf(stderr, "mango-supervisor: expected key=value: %s\n", p); return 0; }
     *eq = 0;
     return cfg_set(p, eq + 1);
 }
 
 static int cfg_load(const char *path) {
     FILE *f = fopen(path, "r");
-    if (!f) { fprintf(stderr, "memgov-supervisor: cannot read %s\n", path); return 0; }
+    if (!f) { fprintf(stderr, "mango-supervisor: cannot read %s\n", path); return 0; }
     char line[1024];
     int ok = 1;
     while (fgets(line, sizeof line, f)) ok = cfg_line(line) && ok;
@@ -360,7 +360,7 @@ static int child_reap(child_t *c, int ms) {
     return code;
 }
 
-/* ================= the link to memgov-agent ================= */
+/* ================= the link to mango-agent ================= */
 
 typedef struct {
     child_t ch;
@@ -872,7 +872,7 @@ static void kb_save(void) {
     char path[300];
     mw_buf w;
     mw_init(&w, buf, sizeof buf - 32);
-    mw(&w, "memgov-supervisor candidates 1\ntarget_rules\t%u\n", S.target_rules_version);
+    mw(&w, "mango-supervisor candidates 1\ntarget_rules\t%u\n", S.target_rules_version);
     for (int i = 0; i < ncands; ++i) {
         cand_t *c = &cands[i];
         sanitize(c->reason);
@@ -882,7 +882,7 @@ static void kb_save(void) {
     kb_path(path, sizeof path, "sup-candidates.kb");
     if (!w.overflow) mgu_kb_write(path, buf, w.len, sizeof buf);
     mw_init(&w, buf, sizeof buf - 32);
-    mw(&w, "memgov-supervisor starts 1\n");
+    mw(&w, "mango-supervisor starts 1\n");
     for (int i = 0; i < nstarts; ++i)
         mw(&w, "%s\t%u\t%u\t%u\t%llu\t%llu\n", starts[i].name, starts[i].starts, starts[i].followed, starts[i].profiled,
            (unsigned long long)starts[i].demand_min, (unsigned long long)starts[i].demand_max);
@@ -892,7 +892,7 @@ static void kb_save(void) {
     kb_path(path, sizeof path, "sup-starts.kb");
     if (!w.overflow) mgu_kb_write(path, buf, w.len, sizeof buf);
     mw_init(&w, buf, sizeof buf - 32);
-    mw(&w, "memgov-supervisor incidents 1\n");
+    mw(&w, "mango-supervisor incidents 1\n");
     for (int k = 0; k < ninc; ++k) {
         const char *s = incs[(inc_head - ninc + k + MAX_INC) % MAX_INC];
         if (s) mw(&w, "%s\n", s);
@@ -921,7 +921,7 @@ static void kb_load(void) {
     if (n > 0) {
         char *save = NULL;
         for (char *line = strtok_r(buf, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
-            if (!strncmp(line, "memgov-supervisor", 17)) continue;
+            if (!strncmp(line, "mango-supervisor", 17)) continue;
             if (!strncmp(line, "target_rules\t", 13)) { S.target_rules_version = (uint32_t)strtoul(line + 13, NULL, 10); continue; }
             if (ncands >= MAX_CANDS) break;
             char *f[13];
@@ -951,7 +951,7 @@ static void kb_load(void) {
     if (n > 0) {
         char *save = NULL;
         for (char *line = strtok_r(buf, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
-            if (!strncmp(line, "memgov-supervisor", 17)) continue;
+            if (!strncmp(line, "mango-supervisor", 17)) continue;
             if (!strncmp(line, "weights\t", 8)) {
                 double sum = 0, v[FX];
                 if (sscanf(line + 8, "%lf\t%lf\t%lf\t%lf", &v[0], &v[1], &v[2], &v[3]) == FX) {
@@ -1004,7 +1004,7 @@ static void ailog_load(void) {
     if (n <= 0) return;
     char *save = NULL;
     char *line = strtok_r(buf, "\n", &save);
-    if (!line || strcmp(line, "memgov-supervisor ai 1")) return;
+    if (!line || strcmp(line, "mango-supervisor ai 1")) return;
     static mj_tok t[1024];
     while ((line = strtok_r(NULL, "\n", &save)) != NULL) {
         mj_doc d;
@@ -1020,7 +1020,7 @@ static void ailog_add(const char *json) {
     static char buf[640 * 1024];
     mw_buf w;
     mw_init(&w, buf, sizeof buf - 32);
-    mw(&w, "memgov-supervisor ai 1\n");
+    mw(&w, "mango-supervisor ai 1\n");
     for (int k = 0; k < nailog; ++k) { const char *s = ailog[(ailog_head - nailog + k + 64) % 64]; if (s) mw(&w, "%s\n", s); }
     char path[300];
     kb_path(path, sizeof path, "sup-ai.kb");
@@ -1624,7 +1624,7 @@ static char *chat_extract(const char *resp, char *err, size_t errn) {
     return text;
 }
 
-/* Extracts the single output_text of a Responses API reply (same checks as memgov-studio advisor-api). */
+/* Extracts the single output_text of a Responses API reply (same checks as mango-studio advisor-api). */
 static char *openai_extract(const char *resp, char *err, size_t errn) {
     static mj_tok t[16384];
     mj_doc d;
@@ -2557,20 +2557,20 @@ int main(int argc, char **argv) {
         if (!strcmp(argv[i], "-c") && i + 1 < argc) { if (!cfg_load(argv[++i])) return 2; }
         else if (!strcmp(argv[i], "-v")) verbose = 1;
         else if (strchr(argv[i], '=')) { char tmp[1024]; snprintf(tmp, sizeof tmp, "%s", argv[i]); if (!cfg_line(tmp)) return 2; }
-        else { fprintf(stderr, "usage: memgov-supervisor [-c file.conf] [-v] [key=value ...]\n"); return 2; }
+        else { fprintf(stderr, "usage: mango-supervisor [-c file.conf] [-v] [key=value ...]\n"); return 2; }
     }
-    if (strcmp(cfg.role, "primary") && strcmp(cfg.role, "standby") && strcmp(cfg.role, "observer")) { fprintf(stderr, "memgov-supervisor: role must be primary, standby or observer\n"); return 2; }
+    if (strcmp(cfg.role, "primary") && strcmp(cfg.role, "standby") && strcmp(cfg.role, "observer")) { fprintf(stderr, "mango-supervisor: role must be primary, standby or observer\n"); return 2; }
     if (!cfg.priority) cfg.priority = !strcmp(cfg.role, "primary") ? 3 : 2;
     if (strcmp(cfg.ai_provider, "none") && strcmp(cfg.ai_provider, "api") && strcmp(cfg.ai_provider, "openai") &&
         strcmp(cfg.ai_provider, "command") && strcmp(cfg.ai_provider, "replay")) {
-        fprintf(stderr, "memgov-supervisor: ai.provider must be none, api (openai), command or replay\n");
+        fprintf(stderr, "mango-supervisor: ai.provider must be none, api (openai), command or replay\n");
         return 2;
     }
-    if (strcmp(cfg.ai_api, "responses") && strcmp(cfg.ai_api, "chat")) { fprintf(stderr, "memgov-supervisor: ai.api must be responses or chat\n"); return 2; }
+    if (strcmp(cfg.ai_api, "responses") && strcmp(cfg.ai_api, "chat")) { fprintf(stderr, "mango-supervisor: ai.api must be responses or chat\n"); return 2; }
     size_t url_len = strlen(cfg.ai_base_url);
     while (url_len && cfg.ai_base_url[url_len - 1] == '/') cfg.ai_base_url[--url_len] = 0;
     if (!ai_url_kind(cfg.ai_base_url)) {
-        fprintf(stderr, "memgov-supervisor: ai.base_url must be https://..., or http:// to localhost, 127.0.0.1 or [::1]\n");
+        fprintf(stderr, "mango-supervisor: ai.base_url must be https://..., or http:// to localhost, 127.0.0.1 or [::1]\n");
         return 2;
     }
 #ifdef _WIN32

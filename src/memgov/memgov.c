@@ -12,7 +12,7 @@
  * Falls back: a host controller holds a lease (DCMD_MEMGOV_LEASE). When it expires, memgov undoes
  *            the controller's tiers and caps and its own rules decide alone. Every limit in force is
  *            also written to a state file, so a memgov that dies without restoring them (SIGKILL,
- *            crash) is cleaned up by memgov-guard or by the next memgov start.
+ *            crash) is cleaned up by mango-guard or by the next memgov start.
  *
  * Single-threaded: every input (kernel pulses, timer, client messages) arrives in one dispatch loop,
  * so no locks are needed. Run as root (prlimit() on other processes needs PROCMGR_AID_RLIMIT_PEER).
@@ -21,7 +21,7 @@
  *   -n  dry-run: decide and log, but never change a limit, warn or kill
  *   -k  keep the limits memgov set when it exits (default: restore them)
  *   -s  where to keep the list of limits in force (default /dev/shmem/memgov.state; "" for none)
- *   -R  why this memgov was started (memgov-guard says what it recovered from); goes in the start event
+ *   -R  why this memgov was started (mango-guard says what it recovered from); goes in the start event
  */
 struct mg_ocb;
 #define IOFUNC_OCB_T struct mg_ocb
@@ -1292,7 +1292,7 @@ static void rules_install(const mgr_set *next, const char *source, uint64_t now)
     (void)now;
 }
 
-/* The target's own validated ruleset (written by memgov-agent, CRC-checked). Rules in it are trusted as
+/* The target's own validated ruleset (written by mango-agent, CRC-checked). Rules in it are trusted as
  * promoted: they keep working with no controller and no network. A damaged file loads nothing. */
 static void load_ruleset_file(uint64_t now) {
     if (!ruleset_path) return;
@@ -1385,7 +1385,7 @@ static IOFUNC_OCB_T *ocb_calloc(resmgr_context_t *ctp, IOFUNC_ATTR_T *a) {
         if (ocbs[i]) used++;
         else if (slot < 0) slot = i;
     }
-    /* Reserve the last 16 OCB slots for privileged callers (memgov-guard, memgovctl, memgov-agent). */
+    /* Reserve the last 16 OCB slots for privileged callers (mango-guard, mangoctl, mango-agent). */
     if (slot < 0 || (used >= MAX_OCBS - 16 && !caller_allowed(ctp))) { errno = EMFILE; return NULL; }
     struct mg_ocb *o = calloc(1, sizeof *o);
     if (!o) return NULL;
@@ -2135,13 +2135,13 @@ static void usage(void) {
     fprintf(stderr, "usage: memgov [-c config] [-i interval_ms] [-n] [-k] [-v] [-p priority] [-s state_file] [-R restart_note] [-r ruleset] [-I identify] [-u uid[:gid]]\n"
                     "  -n dry-run (decide and log, change nothing)   -k keep limits on exit\n"
                     "  -u run as this non-root user after setup, keeping only the abilities memgov uses\n"
-                    "  -I the memgov-identify program (default: next to memgov; \"\" to skip PCI evidence)\n");
+                    "  -I the mango-identify program (default: next to memgov; \"\" to skip PCI evidence)\n");
 }
 
 /* ---------- platform: where does this target run? ---------- */
 
 
-/* Runs memgov-identify once, before memgov registers (it needs libpci, which a static memgov
+/* Runs mango-identify once, before memgov registers (it needs libpci, which a static memgov
  * cannot load), and classifies its evidence here with the same code (mg_platform.h). Bounded to
  * 5 s. Without the helper, memgov still reads CPUID and the system page itself: the result is then
  * "unknown" with the reason, never a guess. */
@@ -2150,8 +2150,8 @@ static void probe_platform(const char *helper) {
     static char out[16384];
     char why[96] = "";
     size_t n = 0;
-    if (!helper || !helper[0]) snprintf(why, sizeof why, "memgov-identify not used (-I \"\")");
-    else if (access(helper, X_OK) != 0) snprintf(why, sizeof why, "memgov-identify not found at %s", helper);
+    if (!helper || !helper[0]) snprintf(why, sizeof why, "mango-identify not used (-I \"\")");
+    else if (access(helper, X_OK) != 0) snprintf(why, sizeof why, "mango-identify not found at %s", helper);
     else {
         int fds[2];
         pid_t child = -1;
@@ -2184,14 +2184,14 @@ static void probe_platform(const char *helper) {
                 /* end of output normally means it is exiting: reap it, within what is left of the 5 s */
                 int st = 0, done = 0;
                 while (!(done = waitpid(child, &st, WNOHANG) == child) && now_ns() < deadline) usleep(10000);
-                if (!done) { kill(child, SIGKILL); waitpid(child, &st, 0); snprintf(why, sizeof why, "memgov-identify did not finish in 5 s"); n = 0; }
-                else if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) { snprintf(why, sizeof why, "memgov-identify failed (status %d)", st); n = 0; }
+                if (!done) { kill(child, SIGKILL); waitpid(child, &st, 0); snprintf(why, sizeof why, "mango-identify did not finish in 5 s"); n = 0; }
+                else if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) { snprintf(why, sizeof why, "mango-identify failed (status %d)", st); n = 0; }
             } else snprintf(why, sizeof why, "cannot start %s", helper);
         } else snprintf(why, sizeof why, "pipe: %s", strerror(errno));
     }
     out[n] = 0;
     if (n == 0 || mgp_parse(out, n, &e) != 0) {
-        if (!why[0]) snprintf(why, sizeof why, "memgov-identify gave no usable evidence");
+        if (!why[0]) snprintf(why, sizeof why, "mango-identify gave no usable evidence");
         memset(&e, 0, sizeof e);
         mgp_collect_cpuid(&e);
         mgp_collect_syspage(&e);
@@ -2267,7 +2267,7 @@ int main(int argc, char **argv) {
     signal(SIGHUP, SIG_IGN);
     signal(SIGPIPE, SIG_IGN);
     if (!identify) {
-        /* next to this program: prefer /proc/self/exefile so PATH launches also find memgov-identify */
+        /* next to this program: prefer /proc/self/exefile so PATH launches also find mango-identify */
         char selfexe[PATH_MAX] = "";
         int sfd = open("/proc/self/exefile", O_RDONLY);
         if (sfd != -1) {
@@ -2277,7 +2277,7 @@ int main(int argc, char **argv) {
         }
         const char *ref = selfexe[0] ? selfexe : argv[0];
         const char *slash = strrchr(ref, '/');
-        snprintf(identify_default, sizeof identify_default, "%.*s/memgov-identify", slash ? (int)(slash - ref) : 1, slash ? ref : ".");
+        snprintf(identify_default, sizeof identify_default, "%.*s/mango-identify", slash ? (int)(slash - ref) : 1, slash ? ref : ".");
         identify = identify_default;
     }
     probe_platform(identify);

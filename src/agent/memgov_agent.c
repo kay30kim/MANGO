@@ -1,8 +1,8 @@
 /*
- * memgov-agent - the target-side gateway between memgov and supervisory controllers (QNX 8.0).
+ * mango-agent - the target-side gateway between memgov and supervisory controllers (QNX 8.0).
  *
  * memgov (the resource manager) stays the real-time enforcement layer and never talks to a network.
- * memgov-agent runs beside it at a normal priority and does everything that is not time-critical:
+ * mango-agent runs beside it at a normal priority and does everything that is not time-critical:
  *
  *   evidence     system memory accounting and its residual, shared-memory objects in /dev/shmem and
  *                which processes map them (DCMD_PROC_MAPINFO dev/ino), /proc/<pid>/vmstat, heap
@@ -15,14 +15,14 @@
  *                each learned rule's measured precision. It survives restarts and disconnections.
  *   controllers  one endpoint for supervisory controllers, local or remote: newline-delimited JSON
  *                (docs/protocol.md) on a Unix socket that only root can open. A remote controller
- *                reaches it through SSH (`ssh root@target memgov-agent --link`), so the network
+ *                reaches it through SSH (`ssh root@target mango-agent --link`), so the network
  *                transport is authenticated and encrypted by OpenSSH, not by this program. memgov
  *                arbitrates control itself (fenced lease, DCMD_MEMGOV_LEASE2): the agent only relays.
  *
- * Usage: memgov-agent [-k kb_dir] [-s socket] [-v]       the daemon
- *        memgov-agent --link [-s socket]                 bridge stdin/stdout to the daemon
- *        memgov-agent --probe <name> [glob]              print one evidence probe (tests, operators)
- *        memgov-agent --test-shm <name> <MiB> <hold_s>   create a named shm object, map it for hold_s,
+ * Usage: mango-agent [-k kb_dir] [-s socket] [-v]       the daemon
+ *        mango-agent --link [-s socket]                 bridge stdin/stdout to the daemon
+ *        mango-agent --probe <name> [glob]              print one evidence probe (tests, operators)
+ *        mango-agent --test-shm <name> <MiB> <hold_s>   create a named shm object, map it for hold_s,
  *                                                        then unmap and close it WITHOUT unlinking
  *                                                        (verifies orphan detection; test use only)
  */
@@ -53,7 +53,7 @@
 #include "memgov_invest.h"
 #include "memgov_failure_log.h"
 
-#define AGENT_VERSION   "memgov-agent 1"
+#define AGENT_VERSION   "mango-agent 1"
 #define PROTO_VERSION   1
 #define MAX_CLIENTS     4
 #define IN_LINE_MAX     (64 * 1024)
@@ -570,7 +570,7 @@ static void kb_load(void) {
     if (n > 0 && (memchr(rtext, 0, (size_t)n) || !mgr_parse_set(&kb_rules, rtext, 1, err, sizeof err))) {
         corrupt++; mgr_set_init(&kb_rules);
     }
-    if (corrupt) fprintf(stderr, "memgov-agent: %d knowledge file(s) failed their CRC check and were ignored\n", corrupt);
+    if (corrupt) fprintf(stderr, "mango-agent: %d knowledge file(s) failed their CRC check and were ignored\n", corrupt);
     logv("agent: knowledge loaded: %d fingerprints, %d profiles, %d rule stats, %d incidents, ruleset v%u (%d rules)\n", kb_nfp, kb_nprof, kb_nrs, kb_ninc,
          kb_rules.version, kb_rules.nrules);
 }
@@ -1526,15 +1526,15 @@ static int daemon_main(void) {
     for (int i = 0; i < MAX_CLIENTS; ++i) client_reset(&clients[i]);
     mkdir(kb_dir, 0700);
     kb_load();
-    if (pipe(stream_pipe) == -1) { perror("memgov-agent: pipe"); return 1; }
+    if (pipe(stream_pipe) == -1) { perror("mango-agent: pipe"); return 1; }
     listen_fd = open_listener();
-    if (listen_fd == -1) { fprintf(stderr, "memgov-agent: cannot listen on %s: %s\n", sock_path, strerror(errno)); return 1; }
+    if (listen_fd == -1) { fprintf(stderr, "mango-agent: cannot listen on %s: %s\n", sock_path, strerror(errno)); return 1; }
     pthread_t th;
-    if (pthread_create(&th, NULL, stream_thread, NULL) != 0) { perror("memgov-agent: thread"); return 1; }
+    if (pthread_create(&th, NULL, stream_thread, NULL) != 0) { perror("mango-agent: thread"); return 1; }
     static char sbuf[16384];
     mgu_lines sl;
     mgu_lines_init(&sl, sbuf, sizeof sbuf);
-    fprintf(stdout, "memgov-agent: listening on %s, knowledge in %s\n", sock_path, kb_dir);
+    fprintf(stdout, "mango-agent: listening on %s, knowledge in %s\n", sock_path, kb_dir);
     fflush(stdout);
     uint64_t last_hb = 0, last_acct = 0;
     while (!stop_requested) {
@@ -1606,7 +1606,7 @@ static int link_main(void) {
     a.sun_family = AF_UNIX;
     snprintf(a.sun_path, sizeof a.sun_path, "%s", sock_path);
     if (fd == -1 || connect(fd, (struct sockaddr *)&a, (socklen_t)SUN_LEN(&a)) == -1) {
-        printf("{\"v\":1,\"type\":\"error\",\"code\":\"no_agent\",\"message\":\"memgov-agent is not running (%s)\"}\n", strerror(errno));
+        printf("{\"v\":1,\"type\":\"error\",\"code\":\"no_agent\",\"message\":\"mango-agent is not running (%s)\"}\n", strerror(errno));
         fflush(stdout);
         return 1;
     }
@@ -1706,9 +1706,9 @@ int main(int argc, char **argv) {
             return r == 0 ? 0 : 1;
         }
         else {
-            fprintf(stderr, "usage: memgov-agent [-k kb_dir] [-s socket] [-v]\n       memgov-agent --link [-s socket]\n"
-                            "       memgov-agent --probe accounting|shm|vmstat|history|incidents|profiles|rules|heap [glob]\n"
-                            "       memgov-agent --test-shm <name> <MiB> <hold_s>\n       memgov-agent --signal <pid> <signo>\n");
+            fprintf(stderr, "usage: mango-agent [-k kb_dir] [-s socket] [-v]\n       mango-agent --link [-s socket]\n"
+                            "       mango-agent --probe accounting|shm|vmstat|history|incidents|profiles|rules|heap [glob]\n"
+                            "       mango-agent --test-shm <name> <MiB> <hold_s>\n       mango-agent --signal <pid> <signo>\n");
             return 2;
         }
     }

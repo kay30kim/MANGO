@@ -1,4 +1,4 @@
-/* Advisor checks of memgov-supervisor: the answer contract, the rule safety gate, the API providers
+/* Advisor checks of mango-supervisor: the answer contract, the rule safety gate, the API providers
  * (Responses and Chat Completions, endpoint and key checks) and, on QNX, the provider processes.
  * Provider answers are fixtures, never real AI, and no network is used: on QNX a link named curl to
  * this program stands in for curl. Its scratch files go next to the program. */
@@ -62,7 +62,7 @@ static void strategic_memory_checks(void) {
     // An invalid checksum cannot seed strategic memory.
     FILE *f = fopen(path, "wb");
     check(f != NULL, "open scratch memory file for corruption test");
-    fputs("memgov-supervisor ai 1\n{}\ncrc32 00000000\n", f);
+    fputs("mango-supervisor ai 1\n{}\ncrc32 00000000\n", f);
     fclose(f);
     ailog_load();
     check(nailog == 0, "corrupt strategic memory is ignored");

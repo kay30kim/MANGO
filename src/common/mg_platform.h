@@ -41,7 +41,7 @@
 #include <string.h>
 #include "mg_json.h"
 
-#define MGP_VERSION "memgov-identify 1"
+#define MGP_VERSION "mango-identify 1"
 #define MGP_MAX_IND 24
 #define MGP_MAX_WHY 8
 #define MGP_ANY_DID 0xffffu

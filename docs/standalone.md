@@ -50,11 +50,11 @@ On the QNX console, as root (the deploy script already sets executable permissio
 
 ```sh
 cd /data/home/root/mango
-chmod +x mango memgov-session memgov memgovctl memgov-identify memgov-guard memgov-agent memgov-supervisor memory_workload
+chmod +x mango mango-session memgov mangoctl mango-identify mango-guard mango-agent mango-supervisor memory_workload
 ./mango
 ```
 
-`ready` means memgov responds and the local supervisor holds the control lease.
+`ready` means MANGO responds and the local supervisor holds the control lease.
 The start command then returns; the C launcher runs in its own session with logs in
 `runtime/mango.log`. Closing SSH or the terminal leaves it running. Manage it
 from a QNX console or a new root SSH session:
@@ -83,7 +83,7 @@ Both deployment modes preserve existing supervisor settings and install defaults
 | Location | Programs and tools |
 | --- | --- |
 | QNX laptop | C runtime bundle, Studio web files, configs and persistent `runtime/` data. A supported local browser can display Studio. |
-| Development PC (optional) | Browser and SSH for the C-hosted Studio; optional memgov-studio (C++17) and the host tests, PowerShell build/deploy launchers. The studio is built by `scripts\build-host.ps1` (also run by `deploy.ps1` without `-Standalone`, and by `demo.ps1`). |
+| Development PC (optional) | Browser and SSH for the C-hosted Studio; optional mango-studio (C++17) and the host tests, PowerShell build/deploy launchers. The studio is built by `scripts\build-host.ps1` (also run by `deploy.ps1` without `-Standalone`, and by `demo.ps1`). |
 
 PC tools are not copied by standalone deployment. Its launcher starts local
 control; it does not start a viewer or install a local model.
@@ -111,7 +111,7 @@ Optional paths (relative to your current directory):
 From another QNX console, inspect status or run a managed workload:
 
 ```sh
-./memgovctl status
+./mangoctl status
 ./memory_workload --mode cache --memgov --live-cache --bytes 262144 --pool-blocks 64 --cache-bytes 16777216 --requests 200
 ```
 
@@ -122,16 +122,16 @@ Apps start separately. Each service writes `runtime/<program>.log`.
 After starting `mango`, run these on QNX:
 
 ```sh
-./memgov-session status
-./memgov-session record runtime/sessions --name demo --duration 60
+./mango-session status
+./mango-session record runtime/sessions --name demo --duration 60
 ```
 
 The recorder prints the new session directory. Use that path below:
 
 ```sh
-./memgov-session replay <session-directory> --speed 2
-./memgov-session report <session-directory>
-./memgov-session report <baseline-directory> <managed-directory> --json
+./mango-session replay <session-directory> --speed 2
+./mango-session report <session-directory>
+./mango-session report <baseline-directory> <managed-directory> --json
 ```
 
 Recording is explicit; `mango` does not automatically record to disk.
@@ -165,7 +165,7 @@ samples/values per metric, or a 256 KiB record/report, rather than truncate data
 
 ## Studio on QNX and an external PC
 
-The same C `memgov-session` executable serves the existing Studio HTML/JavaScript
+The same C `mango-session` executable serves the existing Studio HTML/JavaScript
 and its data API. No Rust or Python process is needed to view it.
 After starting the manager, run it from the installed directory on QNX:
 
@@ -201,7 +201,7 @@ running. Start it from a persistent QNX console when the viewing SSH link may cl
 | `GET /api/records?after=0` | Raw events, a `next` cursor and status. At most 64 records per page; `reset` marks an expired/future cursor. |
 | `GET /api/sessions` | Up to 256 saved session directory names; `truncated` indicates the limit. |
 | `GET /api/report?id=SESSION_ID` | The common C report for a listed session. Without `id`, reports the active recording or the loaded replay. |
-| `GET /api/supervisor` | Complete JSON events from the last 64 KiB of `runtime/memgov-supervisor.log`, including solver and AI activity. |
+| `GET /api/supervisor` | Complete JSON events from the last 64 KiB of `runtime/mango-supervisor.log`, including solver and AI activity. |
 | `POST /api/recording` | Body `start` or `stop`; start requires a live connection. |
 
 The default is read-only. To enable recording commands, set `MEMGOV_WEB_TOKEN`
@@ -227,7 +227,7 @@ SSH tunnel for encrypted remote access, including the token.
 On the development PC, copied records can exercise the same server:
 
 ```powershell
-.build\host\memgov-session.exe serve --replay PATH_TO_SESSION --web host/memgov-studio/web
+.build\host\mango-session.exe serve --replay PATH_TO_SESSION --web host/memgov-studio/web
 ```
 
 Replay serving loads a bounded history and never controls QNX or records again.
@@ -236,7 +236,7 @@ logs are excluded from replay. Reloading a screen never restarts the manager.
 HTTP requests, responses and clients are bounded; one slow client does not block
 other clients. Reporting a stream over 16 MiB returns HTTP 413; use the existing
 `report` command for those files. Write errors stop recording and appear in `last_error`
-while viewing continues. The QNX build now links `memgov-session` to `libsocket`,
+while viewing continues. The QNX build now links `mango-session` to `libsocket`,
 which is already used by the agent and must be present on the target.
 
 ## Local C solver
@@ -286,7 +286,7 @@ Answers are validated before use. Proposed rules pass grammar, target-safety
 and incident replay checks, then shadow observation before promotion. AI-origin rules require at least four shadow hits with zero false alarms (or a higher configured hit floor); deterministic mining retains its configured threshold. Matching prior hypotheses carry observed outcomes for the same rule identity, version and body. These observations are not a causal proof of prevention. The C
 rule advisor is strategic only; Studio's tactical tier/cap advisor is retired. See [Strategic AI only](ai-strategic-only.md).
 
-Events: `runtime/memgov-supervisor.log`; answers/errors:
+Events: `runtime/mango-supervisor.log`; answers/errors:
 `runtime/supervisor-kb/sup-ai.kb`.
 
 ## Shutdown and failures
@@ -299,9 +299,9 @@ Events: `runtime/memgov-supervisor.log`; answers/errors:
   or recovery fails, the governor switches to observation only and standalone readiness fails.
   Inspect the journal and logs before restarting. A journal write failure stops enforcement
   and triggers an attempt to restore owned limits.
-- The guard restarts memgov after failure; recovery exceeding ten seconds or
+- The guard restarts MANGO after failure; recovery exceeding ten seconds or
   guard exit shuts the stack down and recovers the journal.
-- Agent/supervisor exit reports **degraded**; basic memgov policy continues.
+- Agent/supervisor exit reports **degraded**; basic MANGO policy continues.
   Stop and restart to restore the full stack.
 - Exit status: `0` success, `1` failure/degraded/not running for status or restart,
   `2` invalid arguments. After detached startup, use `status` and the logs for health.
@@ -319,7 +319,7 @@ scripts\test-memgov.ps1 -HostAddress <target>
 ```
 
 After the integration checks, this runs `memgov-run-test`, `memgov-advisor-test` and `memgov_session_test` on the
-target as root (no memgov may be running): the runtime's lifecycle, duplicate and foreign owners,
+target as root (no MANGO may be running): the runtime's lifecycle, duplicate and foreign owners,
 the crash of each helper, exact limit restoration, each advisor provider, the C solver and fenced
 `SET_CAP` on real QNX limits; then the advisor contract, provider timeouts and cleanup, and mocked
 Responses and Chat Completions exchanges. A link named `curl` to the test program stands in for curl:

@@ -156,7 +156,7 @@ Status validate(const Observation &obs, const std::vector<Model> &ms, const Plan
 Outcome optimize(const Observation &obs, const Settings &cfg);
 Outcome optimize_models(const Observation &obs, std::vector<Model> ms, const Settings &cfg);
 
-// One change for memgov, as a memgovctl command line plus a human-readable reason.
+// One change for memgov, as a mangoctl command line plus a human-readable reason.
 struct Proposal {
     std::string target, command, reason;
 };

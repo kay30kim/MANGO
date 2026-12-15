@@ -1,4 +1,4 @@
-/* Small HTTP data server for memgov-session. One loop, eight clients, no threads.
+/* Small HTTP data server for mango-session. One loop, eight clients, no threads.
  * The supervisor remains the only policy writer. HTTP can start/stop recording.
  * Included by the CLI and its C tests; not linked into Rust Studio. */
 #ifdef _WIN32
@@ -312,7 +312,7 @@ static int web_supervisor(web_server *s, mw_buf *w) {
         return 200; /* current supervisor activity does not belong to a saved replay */
     }
     char path[PATH_CAP];
-    if (!join(path, s->runtime, "memgov-supervisor.log"))
+    if (!join(path, s->runtime, "mango-supervisor.log"))
         return 500;
     FILE *f = open_file(path, "rb");
     if (!f) {
@@ -556,7 +556,7 @@ static int web_route(web_server *s, char *head, const char *body, mw_buf *w, con
         if (s->recorder || !s->connected)
             return 409;
         s->recorder = mgs_record_open(s->base, "web",
-                                      "{\"tool\":\"memgov-session\",\"mode\":\"local\"}", s->error);
+                                      "{\"tool\":\"mango-session\",\"mode\":\"local\"}", s->error);
         if (!s->recorder)
             return 500;
         const char *hello = mgs_store_hello(s->store);

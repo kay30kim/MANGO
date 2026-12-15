@@ -1,4 +1,4 @@
-# memgov-studio: host viewer, recorder, policy solver and fallback controller for memgov on QNX 8.0.
+# mango-studio: host viewer, recorder, policy solver and fallback controller for memgov on QNX 8.0.
 #
 #   cmake -S host/memgov-studio -B .build/studio -G "MinGW Makefiles"   (or Ninja / Unix Makefiles)
 #   cmake --build .build/studio -j
@@ -63,10 +63,10 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(studio_core PRIVATE -Wall -Wextra -Werror)
 endif()
 
-add_executable(memgov-studio src/main.cpp)
-target_link_libraries(memgov-studio PRIVATE studio_core)
+add_executable(mango-studio src/main.cpp)
+target_link_libraries(mango-studio PRIVATE studio_core)
 if(MINGW)
-  target_link_options(memgov-studio PRIVATE -static)
+  target_link_options(mango-studio PRIVATE -static)
 endif()
 
 add_executable(studio_test tests/studio_test.cpp)
