@@ -16,3 +16,7 @@ image/qemu-aarch64/vm/
 image/qemu-aarch64/logs/
 image/qemu-aarch64/ssh_config
 image/qemu-aarch64/known_hosts
+
+# Python bytecode
+__pycache__/
+*.pyc
