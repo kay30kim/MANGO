@@ -59,7 +59,7 @@ $qnx = Join-Path $Root $(if ($Arch -eq 'x86_64') { '.build\qnx' } else { ".build
 $dir = '/data/home/root/memgov'
 $rootPrograms = @('memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov_policy_test', 'memgov-agent', 'memgov-supervisor', 'memgov_rules_test', 'memgov_agent_test')
 $rootFiles = @($rootPrograms | ForEach-Object { Join-Path $qnx $_ }) +
-    @('memgov-cockpit.conf', 'memgov-battery.conf', 'memgov-static.conf', 'memgov-elastic.conf', 'memgov-learned.conf', 'memgov-sdv.conf', 'memgov-multi.conf' |
+    @('memgov-cockpit.conf', 'memgov-battery.conf', 'memgov-static.conf', 'memgov-elastic.conf', 'memgov-learned.conf', 'memgov-sdv.conf', 'memgov-cockpit-live.conf', 'memgov-multi.conf' |
       ForEach-Object { Join-Path $Root "config\$_" })
 $supervisorConfig = Join-Path $Root 'config/memgov-supervisor.conf'
 foreach ($file in $rootFiles + @($supervisorConfig)) {

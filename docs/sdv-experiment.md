@@ -278,7 +278,7 @@ question instead of at boot (−44 MiB). Meanwhile the cache is *larger* when it
 decodes 5.1× less (18.6 s instead of 95.6 s).
 
 The rules policy keeps 96 MiB more than memgov alone (5981 MiB): fewer tiles are thrown away at
-stops (see below). That is still 264 MiB less than static, with 89.3 % hits.
+stops (see below). That is still 264 MiB less than static, with 89.3 % hits. This difference is **8.15% of mean domain usage** (3,236.35 to 2,972.63 MiB) or **4.22% of mean whole-machine usage** (6,245.12 to 5,981.40 MiB). Subtract `memory.carveout_mean_mib` from `memory.used_mean_mib` for each run before computing the domain reduction. Both percentages use the corresponding static baseline and unrounded measurements.
 
 ### 2. Are the critical functions protected
 

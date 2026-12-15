@@ -780,7 +780,7 @@ static int battery(std::shared_ptr<const Args> a) {
     Value definitions = load_battery(*a);
     std::vector<const Value *> list;
     for (auto &s : definitions["scenarios"].items()) {
-        bool selected = a->only.empty();
+        bool selected = a->only.empty() && s["demo_only"] != true;
         for (auto &o : a->only)
             if (s["name"] == o) selected = true;
         if (selected) list.push_back(&s);
@@ -794,12 +794,27 @@ static int battery(std::shared_ptr<const Args> a) {
     }
     std::vector<std::pair<const Value *, std::vector<std::pair<size_t, std::string>>>> sched;
     for (auto sc : list) {
-        auto jobs = experiment::schedule(*sc, a->modes, a->repeats);
+        Value effective = *sc;
+        if (a->seconds) effective["seconds"] = Value(*a->seconds);
+        auto jobs = experiment::schedule(effective, a->modes, a->repeats);
         if (!jobs) {
             std::cerr << jobs.error() << "\n";
             std::exit(2);
         }
         sched.push_back({sc, jobs.value()});
+    }
+    bool isolated = false;
+    for (auto sc : list) if ((*sc)["demo_only"] == true) isolated = true;
+    if (isolated) {
+        if (list.size() != 1 || !a->host) {
+            std::cerr << "cockpit-live must be run alone on a dedicated target\n";
+            return 2;
+        }
+        auto idle = ssh_run(*a, "root", *a->host, "test ! -e /dev/memgov && echo COCKPIT_IDLE", 10);
+        if (!idle || !contains(idle.value(), "COCKPIT_IDLE")) {
+            std::cerr << "cockpit-live requires an idle target; existing governor left untouched\n";
+            return 2;
+        }
     }
     auto [shared, host] = start_live(a);
     std::thread ui = start_ui(shared, a->http, a->open);
@@ -862,7 +877,7 @@ static int battery(std::shared_ptr<const Args> a) {
         else std::cerr << "failed to save battery results in " << sys::path_str(dir) << "\n";
     }
     auto names = scenario::all_names(shared->battery);
-    ssh_run(*a, "root", host,
+    if (!isolated) ssh_run(*a, "root", host,
             "for p in memgov-guard memgov " + join(names, " ") + "; do slay -s TERM $p >/dev/null 2>&1; done; sleep 1; rm -f /dev/shmem/memgov.state", 30);
     finish(*shared, obj({{"stopped", "battery"}}));
     bool failed = false;

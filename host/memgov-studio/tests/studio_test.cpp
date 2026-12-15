@@ -690,6 +690,8 @@ TEST(services_and_the_reclaim_ledger_are_read_and_checked) {
     sys::write_file(dir / "map-tiles.log", line("map-tiles", 450, "100.0"));
     sys::write_file(dir / "media-thumbs.log", line("media-thumbs", 449, "98.5"));
     sys::write_file(dir / "cluster.log", "cluster: done frames=1\n");
+    sys::write_file(dir / "surround-view.log", "{\"service\":\"surround-view\",\"manoeuvres\":2,\"fmvss_ok\":2}\n");
+    sys::write_file(dir / "fleet-sync.log", "{\"service\":\"fleet-sync\",\"periodic\":true,\"stops\":2,\"successful\":2}\n");
     std::vector<Value> recs{J(R"({"type":"event","kind":"grant_request","id":1})"), J(R"({"type":"event","kind":"reclaim_request","id":1,"asked":100})"),
                             J(R"({"type":"event","kind":"reclaim_ack","id":1,"asked":100,"acked":100,"observed":90,"credited":90,"refused":false,"ms":1.5})"),
                             J(R"({"type":"event","kind":"reclaim_ack","id":2,"released":5,"stale":true})"),
@@ -766,6 +768,22 @@ TEST(embedded_battery_parses_and_every_scenario_is_complete) {
     CHECK(std::find(names.begin(), names.end(), "camera-pipeline") != names.end());
 }
 
+TEST(long_cockpit_is_opt_in_and_has_bounded_whole_cycles) {
+    Value b = scenario::load(std::nullopt).value();
+    auto sc = *scenario::find(b, "cockpit-live");
+    CHECK(sc["seconds"] == 480 && sc["demo_only"] == true);
+    auto m = scenario::mode_spec(sc, "managed");
+    CHECK(m && m.value().vars.at("cycles") == "6");
+    CHECK(contains(scenario::workload_command(sc, m.value().vars), "--cycles 6"));
+    sc["seconds"] = Value(160);
+    m = scenario::mode_spec(sc, "managed");
+    CHECK(m && m.value().vars.at("cycles") == "2");
+    sc["seconds"] = Value(60);
+    CHECK(!scenario::mode_spec(sc, "managed"));
+    sc["seconds"] = Value(3280);
+    CHECK(!scenario::mode_spec(sc, "managed"));
+}
+
 TEST(ram_scaling_keeps_the_reference_vm_unchanged_and_scales_marked_sizes) {
     Value b = scenario::load(std::nullopt).value();
     const Value *cockpit = scenario::find(b, "cockpit");
@@ -835,6 +853,31 @@ TEST(a_green_counter_requires_the_right_mode_workload_and_duration) {
         Value bad = good;
         bad[key] = value;
         CHECK_MSG(!scenario::assess(sc, "managed", bad), key);
+    }
+}
+
+TEST(long_cockpit_rejects_missing_service_events_and_failed_services) {
+    Value b = scenario::load(std::nullopt).value();
+    Value sc = *scenario::find(b, "cockpit-live");
+    sc["seconds"] = Value(160);
+    Value good = J(R"({"samples":320,"duration_ns":160000000000,"observed_dry_run":false,"cluster_report_span_ns":158000000000,"cluster_counter_source":"cluster.log","peak_private":{"cluster":40,"soc-carveout":40,"surround-view":40,"nav-maps":40,"assistant":40,"ota-agent":40,"fleet-sync":40},"cluster_frames_lost_to_memory":0,"sdv":{"carveout":{"target_bytes":2621440000,"min_held_bytes":2617245696,"max_held_bytes":2617245696,"span_ns":155000000000,"source":"soc-carveout.log"},"camera_events":2,"camera_failures":0,"fleet_stops":2,"fleet_successes":2,"fleet_failures":0,"assistant_questions":4,"assistant_failures":0,"nav_replans":10,"ota_segments":2,"ota_segments_verified":2,"ota_unverified":0}})");
+    auto result = scenario::assess(sc, "managed", good);
+    CHECK(result && result.value().first);
+    for (const char *key : {"min_held_bytes", "span_ns", "target_bytes"}) {
+        Value bad = good;
+        bad["sdv"]["carveout"][key] = Value(0);
+        CHECK_MSG(!scenario::assess(sc, "managed", bad), key);
+    }
+    for (const char *key : {"camera_events", "fleet_stops", "assistant_questions", "nav_replans", "ota_segments"}) {
+        Value bad = good;
+        bad["sdv"][key] = Value(0);
+        CHECK_MSG(!scenario::assess(sc, "managed", bad), key);
+    }
+    for (const char *key : {"camera_failures", "fleet_failures", "assistant_failures", "ota_unverified"}) {
+        Value bad = good;
+        bad["sdv"][key] = Value(1);
+        auto verdict = scenario::assess(sc, "managed", bad);
+        CHECK_MSG(verdict && !verdict.value().first, key);
     }
 }
 
