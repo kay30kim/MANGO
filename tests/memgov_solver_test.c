@@ -101,15 +101,19 @@ static void model_and_guards(void) {
 
 static const char *proc_json = "{\"pid\":7,\"start_ns\":55,\"name\":\"worker\",\"class\":\"background\","
     "\"private\":33554432,\"cap\":0,\"cap_reason\":\"none\",\"protected\":0,\"leak\":0}";
-static int feed(mgs_state *s, uint64_t t, uint64_t governor, const char *procs, const char *dry, int total_procs) {
+static int feed_with(mgs_state *s, uint64_t t, uint64_t governor, const char *procs, const char *dry, int total_procs,
+                     const char *extra) {
     char json[4096]; mj_tok tokens[512]; mj_doc d;
     snprintf(json,sizeof json,"{\"t_ns\":%llu,\"governor_start_ns\":%llu,\"total\":1073741824,\"free\":536870912,"
         "\"dry_run\":%s,\"tiers\":{\"normal\":900,\"background\":750},\"control\":{\"epoch\":9},"
         "\"config\":{\"tier_bounds\":{\"normal\":[850,950],\"background\":[600,850]},"
-        "\"levels_pct_free\":{\"critical_exit\":15},\"cap_min\":4194304},\"procs_total\":%d,\"procs\":[%s]}",
-        (unsigned long long)t,(unsigned long long)governor,dry,total_procs,procs);
+        "\"levels_pct_free\":{\"critical_exit\":15},\"cap_min\":4194304},\"procs_total\":%d,%s\"procs\":[%s]}",
+        (unsigned long long)t,(unsigned long long)governor,dry,total_procs,extra,procs);
     CHECK(mj_parse(&d,json,strlen(json),tokens,512)>0);
     return mgs_sample(s,&d,0,128);
+}
+static int feed(mgs_state *s, uint64_t t, uint64_t governor, const char *procs, const char *dry, int total_procs) {
+    return feed_with(s,t,governor,procs,dry,total_procs,"");
 }
 static void telemetry(void) {
     static mgs_state s;
@@ -122,6 +126,10 @@ static void telemetry(void) {
     CHECK(feed(&s,17000000000ull,45,proc_json,"false",1) && s.samples == 1); /* reorder */
     CHECK(!feed(&s,18000000000ull,45,proc_json,"true",1) && !s.samples);
     CHECK(!feed(&s,18000000000ull,45,proc_json,"false",2)); /* truncated telemetry */
+    /* A record cut short loses only unmanaged processes (they are listed last): accepted. A managed one
+     * missing from the list: rejected. */
+    CHECK(feed_with(&s,18000000000ull,45,proc_json,"false",60,"\"managed_total\":1,"));
+    CHECK(!feed_with(&s,18000000000ull,45,proc_json,"false",60,"\"managed_total\":2,"));
     char duplicate[1024]; snprintf(duplicate,sizeof duplicate,"%s,%s",proc_json,proc_json);
     CHECK(!feed(&s,18000000000ull,45,duplicate,"false",2));
     CHECK(feed(&s,18000000000ull,45,proc_json,"false",1));

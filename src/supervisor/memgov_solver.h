@@ -106,9 +106,12 @@ static inline int mgs_sample(mgs_state *s, const mj_doc *d, int rec, unsigned re
     if (s->obs.t && o.t - s->obs.t < 500000000ull) return 0;
     int arr = mj_get(d, rec, "procs"), count = mj_len(d, arr);
     if (arr < 0 || d->t[arr].type != MJ_ARR || count > MGS_PROCS) goto invalid;
-    /* An incomplete process list cannot predict critical demand safely. */
-    uint64_t listed = mgs_field(d, rec, "procs_total");
-    if (listed != UINT64_MAX && listed != (uint64_t)count) goto invalid;
+    /* An incomplete process list cannot predict critical demand safely. The governor lists managed
+     * processes first, so a record cut short loses only unmanaged ones; it is incomplete when a
+     * managed process is missing. Older records carry no managed_total and must list every process. */
+    uint64_t listed = mgs_field(d, rec, "procs_total"), managed_total = mgs_field(d, rec, "managed_total");
+    if (managed_total == UINT64_MAX && listed != UINT64_MAX && listed != (uint64_t)count) goto invalid;
+    uint64_t managed = 0;
     for (int k = 0, el = arr + 1; k < count; ++k, el = mj_skip(d, el)) {
         uint64_t pid = mgs_field(d, el, "pid"), priv = mgs_field(d, el, "private");
         uint64_t cap = mgs_field(d, el, "cap"), start = mgs_field(d, el, "start_ns");
@@ -121,6 +124,7 @@ static inline int mgs_sample(mgs_state *s, const mj_doc *d, int rec, unsigned re
         int cl = !strcmp(cls, "critical") ? MG_CRITICAL : !strcmp(cls, "normal") ? MG_NORMAL :
                  !strcmp(cls, "background") ? MG_BACKGROUND : MG_UNMANAGED;
         if (prot || cl == MG_UNMANAGED) continue;
+        managed++;
         if (!start || start == UINT64_MAX) goto invalid;
         int i;
         for (i = 0; i < s->n && s->procs[i].pid != (int)pid; ++i) {}
@@ -136,6 +140,7 @@ static inline int mgs_sample(mgs_state *s, const mj_doc *d, int rec, unsigned re
         p->head = (p->head + 1) % MGS_HISTORY;
         if (p->n < MGS_HISTORY) p->n++;
     }
+    if (managed_total != UINT64_MAX && managed != managed_total) goto invalid;
     for (int i = 0; i < s->n; ) {
         if (s->procs[i].seen != o.t) s->procs[i] = s->procs[--s->n]; else i++;
     }

@@ -638,11 +638,15 @@ static void emit_sample(uint64_t now) {
        cfg.crit_exit_pct, (unsigned long long)cfg.cap_min);
     {
         /* totals over every process, so that a reader can account for memory even when the list
-         * below is cut short (procs_listed < procs_total) */
+         * below is cut short (procs_listed < procs_total); managed_total lets a reader tell a list that
+         * lost only unmanaged processes from one that lost a managed process */
         uint64_t priv_total = 0;
-        int alive = 0;
-        for (int i = 0; i < nprocs; ++i) { priv_total += procs[i].priv; alive++; }
-        jb(&j, ",\"private_total\":%llu,\"procs_total\":%d", (unsigned long long)priv_total, alive);
+        int alive = 0, managed_total = 0;
+        for (int i = 0; i < nprocs; ++i) {
+            priv_total += procs[i].priv; alive++;
+            if (!procs[i].protected_ && procs[i].cls != MG_UNMANAGED) managed_total++;
+        }
+        jb(&j, ",\"private_total\":%llu,\"procs_total\":%d,\"managed_total\":%d", (unsigned long long)priv_total, alive, managed_total);
     }
     jb(&j, ",\"memgov\":{\"pid\":%d,\"cpu_ns\":%llu,\"private\":%llu}", (int)getpid(), (unsigned long long)cpu_ns(),
        (unsigned long long)(self >= 0 ? procs[self].priv : 0));

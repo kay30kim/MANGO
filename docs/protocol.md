@@ -150,6 +150,11 @@ Agent to controller:
   `telemetry: events` sends only decisions and events, for low-bandwidth links.
   Samples include configured tier bounds, critical exit percentage and minimum cap,
   so a planner connecting after startup can use the actual target configuration.
+  A sample record holds 8 KiB, so on a busy target its process list can be cut short. The governor
+  lists managed processes first and reports `procs_total` (every process), `procs_listed` and
+  `managed_total` (managed processes). A planner treats the list as complete when it holds every
+  managed process; a cut that loses only unmanaged processes is harmless, and a missing managed
+  process makes the sample unusable.
 * A snapshot of the target's state is available at any time:
   * `hello` ack: MANGO status, lease, ruleset version, knowledge-base counts;
   * the `rules` and `ruleset` probes: what MANGO runs and what is persisted;
