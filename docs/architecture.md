@@ -6,6 +6,12 @@ choice is in [research.md](research.md). What changed from the approved proposal
 
 ## Overview
 
+See the [QNX submission review](qnx-review.md) for the current standalone topology, native service
+inventory and before/after measurements. The diagram below describes the Studio-controlled demo.
+In standalone mode `memgov-run` owns the guard, agent and supervisor. The guard owns the governor.
+The agent streams from the governor and forwards fenced devctls. The supervisor connects directly
+over a private Unix socket. A fenced holder excludes Studio writes. Use Studio as an observer in this mode.
+
 The original Studio mock-advisor ladder below remains available. The subsequent
 [live advisor](advisor/live-advisor.md) is a separate dedicated runner that uses
 the same solver/simulator, the strict OpenAI contract, new guarded QNX batch
@@ -49,7 +55,7 @@ flowchart LR
     C <-- "one persistent SSH session" --> L
 ```
 
-Four layers, from fastest to slowest; each one keeps working if every layer above it fails:
+The following timings are observations from earlier experiments. They provide no worst-case bound.
 
 | Layer | Reacts in | When the layer above fails |
 |---|---|---|
@@ -66,7 +72,7 @@ Who decides memgov's policies at any moment, from the top:
 |---|---|---|---|
 | 1. Adaptive ML / AI advisor | built-in `advisor-ml` (online Hedge ensemble + per-program signatures + system drawdown, zero API key) or an external NDJSON advisor (`advisor-mock` also kept for deterministic fault drills) | no answer within 2 s, an invalid plan, the process exits | the solver plans alone |
 | 2. MILP solver | a thread in memgov-studio with a 1.5 s deadline (HiGHS time limit 0.8 s) | deadline missed, error, exception | the studio releases the lease: memgov undoes the controller's tiers and caps at once |
-| 3. memgov rules | memgov on the target, always on as the safety net | — (memgov hangs or dies) | memgov-guard clears every limit and restarts memgov |
+| 3. memgov rules | memgov on the target | memgov hangs or dies | memgov-guard attempts recovery of owned limits and a bounded number of restarts |
 | 4. plain QNX | procnto only, between a memgov failure and its restart (or for good after too many restarts) | — | — |
 
 The ladder is in [`control.hpp`](../host/memgov-studio/src/control.hpp) (`Ladder`, `run_with_deadline`).
@@ -83,7 +89,7 @@ reports only grants, releases and errors, so renewals do not flood the telemetry
 
 - The lease state and the fallback are portable code in [`memgov_policy.h`](../src/memgov/memgov_policy.h)
   (`mg_lease_update`, `mg_lease_expired`, `mg_fallback`), unit-tested on the host and on the target.
-- memgov checks expiry on every 500 ms tick. On expiry or release it puts the class tiers back to the
+- memgov checks expiry on every 500 ms tick. On expiry or release it puts remote class overrides and tiers back to the
   configured values and removes every cap with reason `remote`. Caps memgov set itself (leak,
   pressure) stay. The next tick's rules re-apply tiers to every process.
 - Every sample carries `"control":{"lease":..,"holder":..,"mode":..,"ms_left":..,"fallbacks":..}`; grants
@@ -95,19 +101,23 @@ reports only grants, releases and errors, so renewals do not flood the telemetry
   reads the soft limit the process had (again if someone else changed it since). memgov never loosens
   it: a stricter limit the process already had stays in force, and every restore (uncap, lease fallback,
   clean exit, recovery) puts back exactly that value, not "unlimited" (`enforce()` in `memgov.c`).
-- **The journal** ([`memgov_state.h`](../src/memgov/memgov_state.h), version 3) is
-  `/dev/shmem/memgov.state` (RAM: it survives a crash of memgov, not a reboot). Each line is one limit:
+- **The journal** ([`memgov_state.h`](../src/memgov/memgov_state.h), version 4) defaults to
+  `/dev/shmem/memgov.state` in RAM. The standalone launcher selects its private data directory.
+  The governor claims the QNX name `memgov-owner` before attaching or recovering. The guard
+  and launcher must also claim it for recovery after a failure. Each line records one limit,
   PID, process start time, program, the value memgov applied and the original. A save writes one slot
   with a header and a CRC32 (`pwrite()`; `rename()` is not supported in `/dev/shmem` on our image), and
   saves alternate between two slots, so a save torn by a crash leaves the previous record readable.
-  A new limit is journaled before it is applied; a restored one leaves the journal after.
+  A configured journal must accept a write before a new limit is applied. Write failure stops
+  enforcement and triggers restoration. Failed or unreadable recovery switches startup to
+  observation only and preserves the file. The journal does not provide power-loss durability.
 - **Identity.** A recovery restores an entry only if the same process still has memgov's value: same
   PID, same program (`/proc/<pid>/exefile`) and same start time (`DCMD_PROC_INFO`,
   [`memgov_proc.h`](../src/memgov/memgov_proc.h)). A PID reused by another process, or a limit someone
   else changed since, is left alone. On QNX an `exec` keeps the PID and the limits but gives a new start
   time, so the identity is read when a limit is applied and again when memgov sees the exec; a limit on a
   process that exec'd unseen stays (fail closed). An unreadable journal is reported and nothing is touched.
-- On a clean stop memgov restores its limits and deletes the journal. After a `SIGKILL` or a crash it
+- On a clean stop memgov attempts restoration and retains the journal on a restore error. After a `SIGKILL` or a crash it
   remains: the next memgov start (`recover_stale_limits`, event `stale_limits_cleared` with found,
   restored, gone, changed-since and damaged-slot counts) or memgov-guard restores the originals.
 - [`memgov-guard`](../src/memgov/memgov_guard.c) starts memgov as its child and checks it every 500 ms:
@@ -117,13 +127,15 @@ reports only grants, releases and errors, so renewals do not flood the telemetry
   - **stalled**: memgov answers but its telemetry sequence stops advancing.
 
   It then kills memgov if needed, restores the journaled originals (same rules as above) and restarts memgov with
-  `-R "<what happened>"`, which appears in the new start event. After 3 restarts in 60 s it stays in
-  plain mode. Its status is one JSON line in `/dev/shmem/memgov-guard.status`, which the studio reads
+  `-R "<what happened>"`, which appears in the new start event. After exhausting three restarts
+  in 60 s the guard retains journaled tiers and attempts to clear caps. In standalone mode the
+  launcher also has a ten-second recovery timeout followed by stack cleanup. The guard's default
+  status is one JSON line in `/dev/shmem/memgov-guard.status`, which the studio reads
   when the link drops.
 
 ## memgov (QNX, C)
 
-[`src/memgov/memgov.c`](../src/memgov/memgov.c). One process, one thread and one dispatch loop (`SCHED_RR` priority 21) on a **`ChannelCreate(_NTO_CHF_FIXED_PRIORITY | _NTO_CHF_UNBLOCK | _NTO_CHF_DISCONNECT)`** channel so low-priority callers can never invert memgov's real-time dispatch priority. Client warning/reclaim pulses in [`libmemgov.h`](../src/libmemgov/libmemgov.h) use explicit bounded caller priorities (never `SIGEV_PULSE_PRIO_INHERIT`), preventing background subscribers from preempting critical workloads. After hardware probing and attaching `/dev/memgov`, memgov locks down 15 unused root kernel abilities (`REBOOT`, `FORK`, `SPAWN`, `SETUID`, `SETGID`, `CHROOT`, `CLOCKSET`, `IO`, `INTERRUPT`, `POWER`, `MEM_PHYS`, `MEM_ADD`, `TRACE`, etc.) via QNX's native **`procmgr_ability()`** (`abilities_locked: true` recorded in the `start` event). Unprivileged `DCMD_MEMGOV_REPORT` callers are rate-limited per OCB (20/s) to prevent telemetry ring flooding. Everything arrives as a message or a pulse on the same channel, so there are no locks.
+[`src/memgov/memgov.c`](../src/memgov/memgov.c). One process, one thread and one dispatch loop (`SCHED_RR` priority 21 requested) on a **`ChannelCreate(_NTO_CHF_FIXED_PRIORITY | _NTO_CHF_UNBLOCK | _NTO_CHF_DISCONNECT)`** channel. This disables message priority inheritance. Queueing, kernel calls and filesystem operations can still delay replies. Client warning/reclaim pulses in [`libmemgov.h`](../src/libmemgov/libmemgov.h) use explicit bounded caller priorities (never `SIGEV_PULSE_PRIO_INHERIT`), which limits priority propagation. After hardware probing and attaching `/dev/memgov`, memgov locks down 15 unused root kernel abilities (`REBOOT`, `FORK`, `SPAWN`, `SETUID`, `SETGID`, `CHROOT`, `CLOCKSET`, `IO`, `INTERRUPT`, `POWER`, `MEM_PHYS`, `MEM_ADD`, `TRACE`, etc.) via QNX's native **`procmgr_ability()`** (`abilities_locked: true` recorded in the `start` event). Unprivileged `DCMD_MEMGOV_REPORT` callers are rate-limited per OCB (20/s) to prevent telemetry ring flooding. Everything arrives as a message or a pulse on the same channel, so there are no locks.
 
 ### Observer
 
@@ -171,7 +183,7 @@ back. Cooperative processes can therefore ask before a large allocation and give
    level), minus what earlier grants promised and is not in use yet, so the same free RAM is never
    granted twice (`mg_headroom()`). If it covers the request, memgov grants at once.
 3. **Reclaim**: otherwise memgov computes `need = mg_reclaim_need(headroom, want)` (covering both `want` AND any negative headroom deficit `-headroom` when free RAM is below reserve) and asks processes that declared idle memory (REPORT item `reclaimable`):
-   background before normal, never critical, protected or waiting ones, at most 4. Critical admission requests have 2 dedicated wait slots (`MAX_WAITING_CRIT = 6`) so proactive reclaims or non-critical requests (`MAX_WAITING = 4`) can never starve safety-critical admission. Processes with active leak/pressure/remote caps are refused grants. Failed `MsgDeliverEvent` deliveries, donor refusals, and donor disconnects immediately clear stale `reclaimable` state and wake waiting grants without stalling. It delivers
+   background before normal, never critical, protected or waiting ones, at most 4. Critical requests may join up to six waiters instead of four. They still need an available grant record and sufficient headroom. Processes with active leak/pressure/remote caps are refused grants. Failed `MsgDeliverEvent` deliveries, donor refusals, and donor disconnects immediately clear stale `reclaimable` state and wake waiting grants without stalling. It delivers
    `MEMGOV_EVENT_RECLAIM` on their subscription and holds the requester's reply (`_RESMGR_NOREPLY`).
    A donor reads what is asked (`DCMD_MEMGOV_RECLAIM_INFO`), releases idle memory (the tile services
    `munmap()` whole tiles; never memory in use) or refuses, and acknowledges (`DCMD_MEMGOV_RECLAIM_ACK`).
@@ -381,8 +393,8 @@ keeping infrastructure errors apart from policy failures
 | Level | File | Covers |
 |---|---|---|
 | Engine, host and target | [`tests/memgov_policy_test.c`](../tests/memgov_policy_test.c) | Config, glob rules, classification, hysteresis, tiers, leak vs spike vs jump vs slow growth, pressure freeze and release, backoff, sticky leak caps, termination, every remote guard, lease grant/renew/expiry/release and fallback, budgets, grants, verified credit and headroom, the journal (format, torn slots, old format, restore rule) |
-| Studio | [`tests/studio_test.cpp`](../host/memgov-studio/tests/studio_test.cpp) (71 tests) | Simulation and grid search, MILP (quiet, leak, never worse than the grid, never caps critical or memgov-capped processes, objective vs simulation, 40 processes within the time limit), Adaptive ML Hedge forecaster + system drawdown, ladder (fail, probe, backoff), deadlines (hang, exception, error) and the hung-thread limit, advisor validation, scenario file and expectations, paired statistics, elastic services and the reclaim ledger, capacity analysis, bench, recorder exactness, the OpenAI request contract, `sdv-report` and `verify-evidence` on archived runs |
-| Integration on QNX | [`scripts/test-memgov.ps1`](../scripts/test-memgov.ps1) | 65 checks over SSH, including lease expiry, release and expired-lease takeover, crash recovery, memgov-guard, `io_unblock`, `resume-memgov`, budgets and `DCMD_MEMGOV_POLICY`, original limits, PID reuse, torn journal, admission with verified reclaim, learned-rule & agent target tests, `/dev/shmem` orphan detection (`DCMD_PROC_MAPINFO`), `memgov-identify`, `_NTO_CHF_FIXED_PRIORITY` and `procmgr_ability()` lockdown, memgov as uid 1000 governing a root process, and the static tiers kept when memgov-guard gives up |
+| Studio | [`tests/studio_test.cpp`](../host/memgov-studio/tests/studio_test.cpp) (72 tests) | Simulation and grid search, MILP (quiet, leak, never worse than the grid, never caps critical or memgov-capped processes, objective vs simulation, 40 processes within the time limit), Adaptive ML Hedge forecaster + system drawdown, ladder (fail, probe, backoff), deadlines (hang, exception, error) and the hung-thread limit, advisor validation, scenario file and expectations, paired statistics, elastic services and the reclaim ledger, capacity analysis, bench, recorder exactness, the OpenAI request contract, `sdv-report` and `verify-evidence` on archived runs |
+| Integration on QNX | [`scripts/test-memgov.ps1`](../scripts/test-memgov.ps1) | 83 integration checks over SSH, including lease expiry, release and expired-lease takeover, crash recovery, memgov-guard, `io_unblock`, `resume-memgov`, budgets and `DCMD_MEMGOV_POLICY`, original limits, PID reuse, torn journal, admission with verified reclaim, learned-rule & agent target tests, `/dev/shmem` orphan detection (`DCMD_PROC_MAPINFO`), `memgov-identify`, `_NTO_CHF_FIXED_PRIORITY` and `procmgr_ability()` lockdown, memgov as uid 1000 governing a root process, and the static tiers kept when memgov-guard gives up |
 | Scenarios on the VM | [`scripts/run-battery.ps1`](../scripts/run-battery.ps1) | 10 scenarios, recorded, checked, re-judged offline with `verify`; `--repeat N` for paired rounds |
 | Minimum RAM | [`tools/experiments/ram-sweep.ps1`](../tools/experiments/ram-sweep.ps1) | `ram-contract` at several guest RAM sizes; `memgov-studio capacity` |
 

@@ -17,6 +17,172 @@
   },
   "scenarios": [
     {
+      "name": "cockpit-live",
+      "title": "Delivery cockpit: navigation, camera, voice, OTA and fleet telemetry",
+      "description": "Six SDV services repeat 80-second driving/parking cycles; real compression and cryptographic verification, synthetic vehicle inputs. Fixed 2500 MiB laboratory carve-out.",
+      "seconds": 480,
+      "cycle_seconds": 80,
+      "max_cycles": 40,
+      "min_ram_mib": 6144,
+      "demo_only": true,
+      "scale_with_ram": false,
+      "config": "memgov-cockpit-live.conf",
+      "modes": [
+        "managed"
+      ],
+      "workloads": [
+        {
+          "name": "soc-carveout",
+          "args": [
+            "--pattern",
+            "steady",
+            "--base-mib",
+            "2500",
+            "--chunk-mib",
+            "64",
+            "--churn-ms",
+            "600000",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "cluster",
+          "args": [
+            "--prealloc",
+            "3",
+            "--fps",
+            "60",
+            "--seconds",
+            "{seconds}"
+          ]
+        },
+        {
+          "name": "surround-view",
+          "args": [
+            "--mode",
+            "memgov",
+            "--cycles",
+            "{cycles}",
+            "--seed",
+            "99"
+          ]
+        },
+        {
+          "name": "nav-maps",
+          "args": [
+            "--mode",
+            "memgov",
+            "--cycles",
+            "{cycles}",
+            "--max-mib",
+            "2048",
+            "--hot-mib",
+            "128",
+            "--floor-pct",
+            "8",
+            "--seed",
+            "99"
+          ]
+        },
+        {
+          "name": "assistant",
+          "args": [
+            "--mode",
+            "memgov",
+            "--cycles",
+            "{cycles}",
+            "--seed",
+            "99",
+            "--unload-s",
+            "45"
+          ]
+        },
+        {
+          "name": "ota-agent",
+          "args": [
+            "--mode",
+            "memgov",
+            "--cycles",
+            "{cycles}",
+            "--segment-mib",
+            "128",
+            "--update-period-s",
+            "80",
+            "--update-start-s",
+            "12"
+          ]
+        },
+        {
+          "name": "fleet-sync",
+          "args": [
+            "--cycles",
+            "{cycles}",
+            "--cycle-s",
+            "80",
+            "--first-s",
+            "40",
+            "--leg",
+            "990",
+            "--log-mib",
+            "4",
+            "--preset",
+            "6",
+            "--heavy-every",
+            "3",
+            "--deadline-s",
+            "30",
+            "--log-seconds",
+            "40"
+          ]
+        }
+      ],
+      "expect": [
+        {
+          "metric": "cluster_frames_lost_to_memory",
+          "op": "==",
+          "value": 0,
+          "why": "critical display does not lose a frame to RAM"
+        },
+        {
+          "metric": "sdv.camera_failures",
+          "op": "==",
+          "value": 0,
+          "why": "observed backing events meet synthetic service deadline"
+        },
+        {
+          "metric": "sdv.ota_segments_verified",
+          "op": ">=",
+          "value": 1,
+          "why": "actual SHA-256/Ed25519 verification completed"
+        },
+        {
+          "metric": "sdv.fleet_successes",
+          "op": ">=",
+          "value": 1,
+          "why": "actual compression completed"
+        },
+        {
+          "metric": "sdv.ota_unverified",
+          "op": "==",
+          "value": 0,
+          "why": "every completed OTA segment verifies"
+        },
+        {
+          "metric": "sdv.fleet_failures",
+          "op": "==",
+          "value": 0,
+          "why": "every scheduled fleet compression completes"
+        },
+        {
+          "metric": "sdv.assistant_failures",
+          "op": "==",
+          "value": 0,
+          "why": "every scheduled assistant request completes"
+        }
+      ]
+    },
+    {
       "name": "ota-footprint",
       "alternate_starts": true,
       "title": "OTA verification with a bounded working buffer",
@@ -642,11 +808,10 @@
     {
       "name": "fallback-drill",
       "title": "Fallback ladder drill",
-      "description": "The cockpit workload while each controller in turn fails: the adaptive ML advisor hangs (10 s), then the solver hangs (20 s); faults clear (30 s) and the ladder climbs back on its own probes; the whole studio hangs for 8 s (55 s), so memgov's lease expires; finally memgov itself hangs (72 s) and memgov-guard restarts it. Control must step down one level each time and the cluster must keep every frame.",
+      "description": "The cockpit workload while each controller in turn fails: the solver hangs (20 s); faults clear (30 s) and the MILP recovers on its own probes; the whole studio hangs for 8 s (55 s), so memgov's lease expires; finally memgov itself hangs (72 s) and memgov-guard restarts it. Control must step down one level each time and the cluster must keep every frame.",
       "seconds": 90,
       "scale_with_ram": true,
       "config": "memgov-battery.conf",
-      "advisor": "ml",
       "workloads": [
         {
           "name": "cluster",
@@ -699,10 +864,6 @@
       ],
       "faults": [
         {
-          "at_s": 10,
-          "fault": "advisor-hang"
-        },
-        {
           "at_s": 20,
           "fault": "solver-hang"
         },
@@ -723,8 +884,8 @@
         {
           "metric": "control_fallbacks",
           "op": ">=",
-          "value": 2,
-          "why": "advisor -> solver and solver -> rules both happen"
+          "value": 1,
+          "why": "solver -> rules fallback happens"
         },
         {
           "metric": "control_recoveries",

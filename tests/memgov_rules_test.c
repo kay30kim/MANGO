@@ -90,6 +90,9 @@ static void test_sets(void) {
     CHECK(!mgr_parse_set(&t, "set 1\nrule a v1 shadow ai when running(x) then note\n", 1, err, sizeof err));       /* crc required */
     CHECK(!mgr_parse_set(&t, "set 1\nrule a v1 shadow ai when running(x) then note\nrule a v2 shadow ai when running(x) then note\n", 0, err, sizeof err));
     CHECK(!mgr_parse_set(&t, "set 1\nbogus line\n", 0, err, sizeof err));
+    CHECK(!mgr_parse_set(&t, "set 1\nset 2\n", 0, err, sizeof err));
+    CHECK(!mgr_parse_set(&t, "rule a v1 shadow ai when running(x) then note\n", 0, err, sizeof err));
+    CHECK(!mgr_parse_set(&t, "set 2\ncrc32 12345678extra\n", 1, err, sizeof err));
 }
 
 static mg_proc mkproc(int pid, const char *name, int cls, uint64_t priv) {
@@ -150,6 +153,10 @@ static void test_promotion_guard(void) {
     CHECK(mgr_activation_ok(&next, &old, err, sizeof err));
     CHECK(mgr_parse_set(&next, "set 2\nrule a v1 active miner when running(y) then note\n", 0, err, sizeof err));
     CHECK(!mgr_activation_ok(&next, &old, err, sizeof err));            /* same id, different text */
+    next.r[0].hash = old.r[0].hash;                                   /* simulate a CRC collision */
+    CHECK(!mgr_activation_ok(&next, &old, err, sizeof err));
+    mgr_adopt_counters(&next, &old);
+    CHECK(!next.r[0].shadow_fires);
     CHECK(mgr_parse_set(&next, "set 2\nrule b v1 active ai when running(x) then note\n", 0, err, sizeof err));
     CHECK(!mgr_activation_ok(&next, &old, err, sizeof err));            /* brand-new rule straight to active */
     CHECK(mgr_parse_set(&next, "set 2\nrule a v1 shadow miner when running(x) then note\n", 0, err, sizeof err));

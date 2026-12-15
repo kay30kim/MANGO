@@ -10,7 +10,6 @@
 #include <stdexcept>
 #include <thread>
 
-#include "advisor.hpp"
 #include "commands.hpp"
 #include "control.hpp"
 #include "ml_advisor.hpp"
@@ -250,30 +249,18 @@ TEST(cap_below_current_never_fabricates_instant_reclaim) {
 
 // ---------------------------------------------------------------- control
 
-TEST(failures_walk_down_one_level_at_a_time) {
-    Ladder l(Level::Advisor, 20.0);
+TEST(solver_failure_and_recovery_preserve_fallback_and_backoff) {
+    Ladder l(Level::Solver, 20.0);
     CHECK(l.holds_lease());
-    CHECK((l.fail(1, "advisor timeout") == std::make_pair(Level::Advisor, Level::Solver)));
-    CHECK(l.holds_lease());
-    CHECK((l.fail(2, "solver timeout") == std::make_pair(Level::Solver, Level::Rules)));
+    CHECK((l.fail(1, "solver timeout") == std::make_pair(Level::Solver, Level::Rules)));
     CHECK(!l.holds_lease());
-    CHECK((l.fail(3, "again") == std::make_pair(Level::Rules, Level::Rules)));  // never below rules
-}
-
-TEST(probes_climb_back_one_level_and_back_off_when_they_fail) {
-    Ladder l(Level::Advisor, 20.0);
-    l.fail(0, "a");
-    l.fail(1, "b");
     CHECK(!l.probe_due(20));
     CHECK(l.probe_due(21) == Level::Solver);
     l.probe_failed(21, "still hung");
-    CHECK(!l.probe_due(60));  // waits 40 s now
+    CHECK(!l.probe_due(60));
     CHECK(l.probe_due(61) == Level::Solver);
     CHECK((l.recover(61, Level::Solver) == std::make_pair(Level::Rules, Level::Solver)));
-    CHECK(!l.probe_due(80));
-    CHECK(l.probe_due(81) == Level::Advisor);
-    l.recover(81, Level::Advisor);
-    CHECK(!l.probe_due(1000));  // at the top: nothing to probe
+    CHECK(l.holds_lease() && !l.probe_due(1000));
 }
 
 TEST(without_an_advisor_the_solver_is_the_top) {
@@ -320,13 +307,6 @@ TEST(hung_planners_cannot_pile_up_threads) {
 
 // ---------------------------------------------------------------- advisors
 
-TEST(adapter_errors_are_safe_and_malformed_plans_cannot_be_truncated) {
-    CHECK(parse_answer(J(R"({"type":"error","reason":"api_timeout"})")).error() == "api_timeout");
-    CHECK(parse_answer(J(R"({"type":"error","reason":"secret value"})")).error() == "advisor_failed");
-    CHECK(!parse_answer(J(R"({"type":"plan","plan":{"tier_normal":4294968196,"tier_background":750,"caps":[]}})")));
-    CHECK(!parse_answer(J(R"({"type":"plan","plan":{"tier_normal":900,"tier_background":750,"caps":[{"pid":7,"cap":"bad"}]}})")));
-}
-
 TEST(validation_refuses_what_planners_may_not_touch) {
     auto o = obs(600, 900, 750, {proc_(1, "cluster", Class::Critical, flat(6)), proc_(2, "browser", Class::Background, flat(50))});
     auto ms = models(o);
@@ -336,14 +316,6 @@ TEST(validation_refuses_what_planners_may_not_touch) {
     CHECK(contains(v(Plan{900, 700, {{1, (uint64_t)(60.0 * MIB)}}}).error(), "may not be capped"));
     CHECK(contains(v(Plan{900, 700, {{99, 1}}}).error(), "not a managed"));
     CHECK(contains(v(Plan{900, 700, {{2, (uint64_t)(10.0 * MIB)}}}).error(), "below current usage"));
-}
-
-TEST(observation_message_carries_models_and_weights) {
-    auto o = obs(600, 900, 750, {proc_(2, "browser", Class::Background, flat(50))});
-    Value m = observation_message(o, models(o), Settings{});
-    CHECK(m["models"][0]["name"] == "browser");
-    CHECK(m["weights"]["reserve"] == W_RESERVE);
-    CHECK(m["bounds"]["background"][1] == 850);
 }
 
 static Series ramp(double start_mib, double rate_mib_s) {
@@ -391,171 +363,9 @@ TEST(profile_bank_records_oscillation_drops_and_peaks) {
     CHECK(p && p->drops == 1 && std::fabs(p->seen_peak - 200 * MIB) < 1.0);
 }
 
-TEST(ml_propose_returns_valid_plan_and_explanation) {
-    MlForecaster f;
-    auto o = obs(400, 900, 750, {proc_(1, "cluster", Class::Critical, flat(16)), proc_(2, "media-indexer", Class::Background, ramp(60, 20))});
-    auto ms = models(o);
-    auto [plan, cur, best, expl] = f.propose(o, ms, Settings{});
-    (void)cur;
-    (void)best;
-    CHECK(validate(o, ms, plan));
-    CHECK(contains(expl, "Adaptive ML"));
-}
-
-static Value studio_request() {
-    Value m = J(R"({"type":"observation","t_ns":1000000000,"total":536870912,"free":268435456,"tiers":{"normal":900,"background":750},
-        "bounds":{"normal":[850,950],"background":[600,850]},"reserve":134217728,"horizon_s":30,
-        "weights":{"critical":1000,"normal":10,"background":1,"reserve":50,"change":2,"slack":0.05,"budget_fraction":0.05},
-        "models":[{"pid":101,"name":"renderer","class":"critical","current":16777216,"slope_bps":0,"peak":16777216,"cap":0,"cap_reason":"none"},
-                  {"pid":202,"name":"cache","class":"normal","current":33554432,"slope_bps":1048576,"peak":33554432,"cap":0,"cap_reason":"none"}],
-        "rules":"data only","solver_plan":{"tier_normal":900,"tier_background":750,"caps":[]},"solver_cost":7.5})");
-    return m;
-}
-
-TEST(openai_contract_accepts_the_studio_observation_and_rejects_unsafe_plans) {
-    CHECK(openai::sha256_hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-    CHECK(openai::sha256_hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-    // the Studio's own observation (with its "slack" weight) is a valid request
-    auto o = obs(600, 900, 750, {proc_(2, "browser", Class::Background, flat(50))});
-    Value real = observation_message(o, models(o), Settings{});
-    real["solver_plan"] = Plan::keep(900, 750).to_json();
-    real["solver_cost"] = Value(1.5);
-    CHECK_MSG(openai::check_request(real), openai::check_request(real).error());
-    CHECK(openai::check_request(studio_request()));
-    auto broken = [](const std::function<void(Value &)> &f) {
-        Value m = studio_request();
-        f(m);
-        return openai::check_request(m);
-    };
-    CHECK(!broken([](Value &m) { m["solver_plan"]["caps"] = J(R"([{"pid":101,"cap":8388608}])"); }));  // critical
-    CHECK(!broken([](Value &m) { m["solver_plan"]["caps"] = J(R"([{"pid":202,"cap":1024}])"); }));     // below 4 MiB
-    CHECK(!broken([](Value &m) { m["solver_plan"]["tier_normal"] = Value(990); }));                    // out of bounds
-    CHECK(!broken([](Value &m) { m["solver_plan"]["tier_normal"] = Value(900.0); }));                  // not an integer
-    CHECK(!broken([](Value &m) { m["models"].as_array_mut()->at(1)["cap"] = Value(5000000); m["models"].as_array_mut()->at(1)["cap_reason"] = Value("leak");
-                                 m["solver_plan"]["caps"] = J(R"([{"pid":202,"cap":8388608}])"); }));  // memgov's cap
-    CHECK(!broken([](Value &m) { m["weights"]["extra"] = Value(1); }));
-    CHECK(!broken([](Value &m) { m["models"].as_array_mut()->at(1)["pid"] = Value(101); }));  // duplicate PID
-}
-
-// One HTTP exchange on a local socket: the advisor's real curl request in, a canned API reply out.
-struct FakeApi {
-    std::string request_line, headers, body;
-};
-static void serve_once(sys::Listener &listener, FakeApi &seen, const std::function<std::string(const Value &)> &reply) {
-    auto s = listener.accept();
-    if (!s) return;
-    s->set_timeouts(10, 10);
-    std::string data;
-    char buf[8192];
-    size_t head_end = std::string::npos, length = 0;
-    bool continued = false;
-    for (;;) {
-        if (head_end == std::string::npos && (head_end = data.find("\r\n\r\n")) != std::string::npos) {
-            seen.headers = data.substr(0, head_end);
-            std::string lower = seen.headers;
-            for (auto &c : lower) c = (char)tolower((unsigned char)c);
-            size_t at = lower.find("content-length:");
-            if (at != std::string::npos) length = std::stoul(lower.substr(at + 15));
-            if (lower.find("expect: 100-continue") != std::string::npos && !continued) {
-                s->write_all("HTTP/1.1 100 Continue\r\n\r\n");
-                continued = true;
-            }
-        }
-        if (head_end != std::string::npos && data.size() >= head_end + 4 + length) break;
-        long n = s->read(buf, sizeof buf);
-        if (n <= 0) return;
-        data.append(buf, (size_t)n);
-    }
-    seen.request_line = data.substr(0, data.find("\r\n"));
-    seen.body = data.substr(head_end + 4, length);
-    auto body = Value::parse(seen.body);
-    std::string answer = reply(body ? *body : Value());
-    s->write_all("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + std::to_string(answer.size()) +
-                 "\r\nConnection: close\r\n\r\n" + answer);
-}
-
-// The candidate a well-behaved model returns: the solver plan, with the request's id and digest.
-static Value keep_solver_plan(const Value &request) {
-    return obj({{"schema_version", 1}, {"type", "advisor_candidate"}, {"request_id", request["request_id"]},
-                {"snapshot_sha256", request["snapshot_sha256"]}, {"plan", request["solver_plan"]}, {"explanation", "Keep the solver plan."}});
-}
-
-TEST(api_advisor_speaks_chat_completions_and_responses_to_any_endpoint) {
-    std::string error;
-    auto listener = sys::Listener::bind("127.0.0.1:18731", &error);
-    CHECK_MSG(listener != nullptr, error);
-    if (!listener) return;
-    std::string base = "http://" + listener->local_addr() + "/v1";
-    std::string line = studio_request().dump() + "\n";
-
-    // Chat Completions to a keyless local server (Ollama, vLLM, LM Studio...)
-    FakeApi chat;
-    std::thread server([&] {
-        serve_once(*listener, chat, [](const Value &body) {
-            auto request = Value::parse(body["messages"].items().at(1)["content"].str_or(""));
-            Value content = request ? keep_solver_plan(*request) : Value();
-            return obj({{"id", "chatcmpl-fixture"}, {"model", body["model"]},
-                        {"choices", arr({obj({{"index", 0}, {"finish_reason", "stop"},
-                                              {"message", obj({{"role", "assistant"}, {"refusal", Value()}, {"content", content.dump()}})}})})},
-                        {"usage", obj({{"prompt_tokens", 10}, {"completion_tokens", 5}, {"total_tokens", 15}})}}).dump();
-        });
-    });
-    std::istringstream in(line);
-    std::ostringstream out;
-    int code = openai::run({"studio", "advisor-api", "--api", "chat", "--base-url", base, "--model", "local-model", "--key-env", ""}, in, out);
-    server.join();
-    auto result = Value::parse(out.str());
-    CHECK(code == 0);
-    CHECK_MSG(result && (*result)["type"] == "plan", out.str());
-    CHECK(starts_with(chat.request_line, "POST /v1/chat/completions "));
-    CHECK(chat.headers.find("Authorization") == std::string::npos);  // --key-env '': no key is sent
-    auto sent = Value::parse(chat.body);
-    CHECK(sent && (*sent)["model"] == "local-model" && (*sent)["response_format"]["type"] == "json_schema");
-    CHECK(result && (*result)["api"]["provider"] == listener->local_addr() && (*result)["api"]["usage"]["total_tokens"].u64_or(0) == 15);
-
-    // The Responses API with a key taken from the variable named by --key-env
-#ifdef _WIN32
-    _putenv_s("MEMGOV_TEST_AI_KEY", "fixture-key");
-#else
-    setenv("MEMGOV_TEST_AI_KEY", "fixture-key", 1);
-#endif
-    FakeApi responses;
-    std::thread server2([&] {
-        serve_once(*listener, responses, [](const Value &body) {
-            auto request = Value::parse(body["input"].str_or(""));
-            Value content = request ? keep_solver_plan(*request) : Value();
-            return obj({{"id", "resp-fixture"}, {"status", "completed"}, {"model", body["model"]},
-                        {"output", arr({obj({{"type", "message"}, {"content", arr({obj({{"type", "output_text"}, {"text", content.dump()}})})}})})}}).dump();
-        });
-    });
-    std::istringstream in2(line);
-    std::ostringstream out2;
-    code = openai::run({"studio", "advisor-api", "--base-url", base, "--model", "some-model", "--key-env", "MEMGOV_TEST_AI_KEY"}, in2, out2);
-    server2.join();
-#ifdef _WIN32
-    _putenv_s("MEMGOV_TEST_AI_KEY", "");
-#else
-    unsetenv("MEMGOV_TEST_AI_KEY");
-#endif
-    result = Value::parse(out2.str());
-    CHECK_MSG(code == 0 && result && (*result)["type"] == "plan", out2.str());
-    CHECK(starts_with(responses.request_line, "POST /v1/responses "));
-    CHECK(responses.headers.find("Bearer fixture-key") != std::string::npos);
-    CHECK(out2.str().find("fixture-key") == std::string::npos);  // the key never comes back out
-
-    // A refused or truncated chat answer is a rejection, never a plan
-    FakeApi refused;
-    std::thread server3([&] {
-        serve_once(*listener, refused, [](const Value &) {
-            return obj({{"choices", arr({obj({{"finish_reason", "stop"}, {"message", obj({{"refusal", "no"}, {"content", Value()}})}})})}}).dump();
-        });
-    });
-    std::istringstream in3(line);
-    std::ostringstream out3;
-    openai::run({"studio", "advisor-api", "--api", "chat", "--base-url", base, "--model", "local-model", "--key-env", ""}, in3, out3);
-    server3.join();
-    result = Value::parse(out3.str());
-    CHECK_MSG(result && (*result)["type"] == "error", out3.str());
+TEST(sha256_evidence_digest_matches_known_vectors) {
+    CHECK(sha256_hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    CHECK(sha256_hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
 }
 
 // ---------------------------------------------------------------- solver
@@ -680,164 +490,6 @@ TEST(preloaded_cases_score_as_archived) {
     CHECK(seen == archived.size());
 }
 
-// ---------------------------------------------------------------- the manual (paid) external advisor
-
-static Value mk_sample() {
-    return J(R"({"type":"sample","governor_start_ns":5,"t_ns":100,"dry_run":false,"level":"ok","free":536870912,"total":1073741824,
-        "control":{"lease":true,"holder":"ai-live"},"tiers":{"normal":900,"background":750},
-        "procs":[{"pid":7,"start_ns":10,"name":"cache","class":"normal","protected":0,"cap":0,"cap_reason":"none","private":4194304}]})");
-}
-static std::shared_ptr<Shared> mk_shared() {
-    auto a = std::make_shared<const Args>(parse_args_from({"studio", "live", "--advisor-command", R"(["unused-external-command"])"}));
-    auto s = new_shared(StoreStatus{}, a, Value::object());
-    s->ingest(mk_sample().dump());
-    return s;
-}
-static void healthy(Shared &s) {
-    for (int requests = 1; requests <= 5; requests++)
-        s.ingest(obj({{"type", "event"}, {"kind", "report"}, {"pid", 7},
-                      {"items", obj({{"health", 1}, {"requests", requests}, {"failures", 0}, {"p99_us", 100}, {"rps_milli", 10000}})}})
-                     .dump());
-}
-static void pending(Shared &s) {
-    std::lock_guard<std::mutex> g(s.manual_m);
-    s.manual.sent = ManualAdvisor::Sent{9, manual::identity(mk_sample(), false).value(), Plan::keep(900, 750), sys::Clock::now(), false, false, 100};
-}
-static std::string manual_status(Shared &s) {
-    std::lock_guard<std::mutex> g(s.manual_m);
-    return s.manual.status_;
-}
-
-TEST(explicit_request_is_gated_and_never_automatically_queued) {
-    auto s = mk_shared();
-    CHECK(!s->manual.pending);
-    CHECK(!manual::request(*s));
-    healthy(*s);
-    s->optimizer_on = false;
-    CHECK(contains(manual::request(*s).error(), "Planning"));
-    s->optimizer_on = true;
-    CHECK(manual::request(*s));
-    CHECK(!manual::request(*s));
-    uint64_t generation = s->manual.generation;
-    manual::cancel(*s);
-    CHECK(!s->manual.pending && s->manual.requests == 0 && s->manual.generation > generation);
-}
-
-TEST(legacy_scenarios_cannot_trigger_a_paid_request) {
-    auto s = mk_shared();
-    healthy(*s);
-    s->scenario_running = true;
-    CHECK(contains(manual::request(*s).error(), "scenario"));
-    CHECK(!s->manual.pending && s->manual.requests == 0);
-}
-
-TEST(pid_reuse_and_stale_health_block_a_new_request) {
-    auto s = mk_shared();
-    healthy(*s);
-    s->manual.health.at(7).at = sys::Clock::now() - seconds(3);
-    CHECK(!manual::request(*s));
-    Value next = mk_sample();
-    next["procs"].as_array_mut()->at(0)["start_ns"] = Value(11);
-    s->ingest(next.dump());
-    CHECK(s->manual.health.empty());
-    CHECK(!manual::request(*s));
-}
-
-TEST(confirmation_requires_new_matching_sample_and_reply_in_either_order) {
-    for (bool sample_first : {false, true}) {
-        auto s = mk_shared();
-        pending(*s);
-        Value ack = J(R"({"type":"reply","cmd":"live-plan","request_id":9,"result":0,"applied":true})");
-        Value next = mk_sample();
-        next["t_ns"] = Value(101);
-        manual::observe(*s, sample_first ? next : ack);
-        CHECK(manual_status(*s) != "confirmed");
-        manual::observe(*s, sample_first ? ack : next);
-        CHECK(manual_status(*s) == "confirmed");
-    }
-    auto s = mk_shared();
-    pending(*s);
-    manual::observe(*s, J(R"({"type":"reply","request_id":9,"result":0,"applied":true})"));
-    Value reused = mk_sample();
-    reused["t_ns"] = Value(101);
-    reused["procs"].as_array_mut()->at(0)["start_ns"] = Value(11);
-    manual::observe(*s, reused);
-    CHECK(manual_status(*s) != "confirmed");
-    manual::observe(*s, mk_sample());
-    CHECK(manual_status(*s) != "confirmed");
-}
-
-TEST(unhealthy_trial_releases_lease_and_stops_planning) {
-    auto s = mk_shared();
-    healthy(*s);
-    auto q = std::make_shared<sys::LineQueue>();
-    s->cmd = q;
-    s->manual.trial = ManualAdvisor::Trial{manual::identity(mk_sample(), false).value(), 128ull << 20, s->manual.health, {}};
-    s->manual.health.at(7).failures = 1;
-    manual::monitor(*s);
-    CHECK(!s->optimizer_on);
-    CHECK(q->try_recv() == std::optional<std::string>("lease 0 holder=ai-live mode=solver"));
-    CHECK(manual_status(*s) == "rollback_requested");
-}
-
-TEST(replacing_a_trial_requires_explicit_policy_withdrawal) {
-    auto s = mk_shared();
-    healthy(*s);
-    auto q = std::make_shared<sys::LineQueue>();
-    s->cmd = q;
-    s->manual.trial = ManualAdvisor::Trial{manual::identity(mk_sample(), false).value(), 128ull << 20, s->manual.health, {}};
-    CHECK(contains(manual::request(*s).error(), "Cancel"));
-    {
-        std::lock_guard<std::mutex> action(s->planning_action);
-        manual::withdraw(*s);
-    }
-    CHECK(q->try_recv() == std::optional<std::string>("lease 0 holder=ai-live mode=solver"));
-    CHECK(!s->manual.trial);
-    CHECK(manual::request(*s));
-}
-
-TEST(cheaper_forecast_cannot_trade_away_class_service) {
-    SimResult baseline;
-    baseline.cost = 100.0;
-    baseline.min_free = 1000.0;
-    SimResult candidate = baseline;
-    candidate.cost = 50.0;
-    CHECK(manual::service_preserved(candidate, baseline));
-    candidate.budget_mib_s[2] = 1.0;
-    CHECK(!manual::service_preserved(candidate, baseline));
-    candidate.budget_mib_s[2] = 0.0;
-    candidate.min_free = 900.0;
-    CHECK(!manual::service_preserved(candidate, baseline));
-}
-
-TEST(ties_and_tiny_forecast_changes_are_rejected) {
-    CHECK(!manual::improves(0.0, 0.0));
-    CHECK(!manual::improves(95.0, 100.0));
-    CHECK(manual::improves(80.0, 100.0));
-}
-
-TEST(identity_includes_start_time_and_ownership) {
-    Value before = mk_sample(), after = before;
-    after["procs"].as_array_mut()->at(0)["start_ns"] = Value(11);
-    CHECK(manual::identity(before, true).value() != manual::identity(after, true).value());
-    after = before;
-    after["procs"].as_array_mut()->at(0)["cap_reason"] = Value("pressure");
-    CHECK(manual::identity(before, true).value() != manual::identity(after, true).value());
-}
-
-TEST(atomic_plan_keeps_identity_and_rejects_rule_caps_or_underflow) {
-    Value s = mk_sample();
-    Plan p = Plan::keep(900, 750);
-    p.caps.push_back({7, 4194304});
-    CHECK(ends_with(manual::command(s, p, 134217728, 1).value(), "7:10:0:4194304:1"));
-    p.caps[0].second = 1;
-    CHECK(!manual::command(s, p, 1, 1));
-    p.caps[0].second = 4194304;
-    s["procs"].as_array_mut()->at(0)["cap"] = Value(5000000);
-    s["procs"].as_array_mut()->at(0)["cap_reason"] = Value("pressure");
-    CHECK(!manual::command(s, p, 1, 1));
-}
-
 // ---------------------------------------------------------------- studio: arguments, SSH, HTTP
 
 TEST(ssh_keeps_port_identity_and_pinned_host_file_as_arguments) {
@@ -855,25 +507,43 @@ TEST(ssh_keeps_port_identity_and_pinned_host_file_as_arguments) {
     CHECK(has("StrictHostKeyChecking=yes") && !has("StrictHostKeyChecking=no"));
 }
 
-TEST(external_command_preserves_spaces_and_stays_off_the_probe_ladder) {
-    Args a = parse_args_from({"studio", "live", "--advisor-command", R"(["C:/Program Files/memgov/memgov-studio.exe","advisor-openai","--out","C:/my sessions/ai"])"});
-    CHECK(a.advisor_command && (*a.advisor_command)[0] == "C:/Program Files/memgov/memgov-studio.exe" && (*a.advisor_command)[3] == "C:/my sessions/ai");
-    CHECK(a.advisor_deadline_ms == 30000);
-    CHECK(std::string(lease_holder(a)) == "ai-live");
-    auto s = new_shared(StoreStatus{}, std::make_shared<const Args>(a), Value::object());
-    CHECK(!s->ctl.advisor);
-    Value c = s->control_json();
-    CHECK(c["external_advisor"]["requests"] == 0);
-    CHECK(c["external_advisor"]["status"] == "paused");
+TEST(tactical_advisor_commands_are_retired_before_any_connection) {
+    CHECK(run_studio({"studio", "advisor-api"}) == 2);
+    CHECK(run_studio({"studio", "advisor-openai"}) == 2);
+    CHECK(run_studio({"studio", "advisor-ml"}) == 2);
+    CHECK(run_studio({"studio", "advisor-mock"}) == 2);
+    CHECK(run_studio({"studio", "live", "--host", "invalid", "--advisor", "ml"}) == 2);
+    CHECK(run_studio({"studio", "live", "--advisor-command", "[]"} ) == 2);
+    auto a = std::make_shared<const Args>(parse_args_from({"studio", "live"}));
+    auto s = new_shared(StoreStatus{}, a, Value::object());
+    CHECK(s->ctl.ladder.active == Level::Solver);
+    CHECK(!apply_fault(*s, "advisor-hang"));
+    CHECK(std::string(lease_holder(*a)) == "studio");
+    CHECK(!s->control_json().get("external_advisor"));
 }
 
-TEST(paid_actions_require_same_origin_and_json) {
+TEST(solver_rejects_stale_pid_identity_and_local_ownership) {
+    Value a = J(R"({"governor_start_ns":5,"t_ns":100,"level":"ok","tiers":{"normal":900,"background":750},"procs":[{"pid":7,"start_ns":10,"class":"normal","protected":0,"cap":0,"cap_reason":"none"}]})");
+    Value b = a;
+    std::vector<Proposal> p{{"pid:7","set-proc 7 cap=100","test"}};
+    CHECK(same_policy_basis(a,b,p));
+    b["procs"].as_array_mut()->at(0)["start_ns"] = Value(11);
+    CHECK(!same_policy_basis(a,b,p));
+    b = a; b["procs"].as_array_mut()->at(0)["cap_reason"] = Value("pressure");
+    CHECK(!same_policy_basis(a,b,p));
+    b = a; b["governor_start_ns"] = Value(6);
+    CHECK(!same_policy_basis(a,b,p));
+    b = a; b["t_ns"] = Value(2000000100ull);
+    CHECK(!same_policy_basis(a,b,p));
+    b = a; b["tiers"]["normal"] = Value(910);
+    CHECK(!same_policy_basis(a,b,p));
+}
+
+TEST(control_actions_require_same_origin) {
     CHECK(http::same_origin("POST / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nOrigin: http://127.0.0.1:8765\r\n"));
     CHECK(!http::same_origin("POST / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nOrigin: https://attacker.example\r\n"));
     CHECK(!http::same_origin("POST / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nOrigin: null\r\n"));
     CHECK(!http::same_origin("POST / HTTP/1.1\r\nHost: rebound.example:8765\r\nOrigin: http://rebound.example:8765\r\n"));
-    CHECK(!http::advisor_action("POST / HTTP/1.1\r\nContent-Type: text/plain\r\n", "once"));
-    CHECK(http::advisor_action("POST / HTTP/1.1\r\nContent-Type: application/json\r\n", R"({"action":"once"})").value() == "once");
 }
 
 // ---------------------------------------------------------------- sessions and reports
@@ -982,6 +652,9 @@ TEST(forecast_error_compares_the_prediction_with_the_window_that_followed) {
     auto s = summarize(sys::path_str(dir)).value();
     CHECK(s["forecast_checks"] == 2 && s["forecast_abs_error_median_bytes"] == 50 && s["forecast_abs_error_p90_bytes"] == 100);
     CHECK(s["forecast_bias_median_bytes"] == -50);
+    CHECK(s["forecast_intervened_windows"] == 1);
+    CHECK(s["forecast_no_recorded_intervention_windows"] == 1);
+    CHECK(s["forecast_no_recorded_intervention_median_bytes"] == 100);
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
@@ -1017,6 +690,8 @@ TEST(services_and_the_reclaim_ledger_are_read_and_checked) {
     sys::write_file(dir / "map-tiles.log", line("map-tiles", 450, "100.0"));
     sys::write_file(dir / "media-thumbs.log", line("media-thumbs", 449, "98.5"));
     sys::write_file(dir / "cluster.log", "cluster: done frames=1\n");
+    sys::write_file(dir / "surround-view.log", "{\"service\":\"surround-view\",\"manoeuvres\":2,\"fmvss_ok\":2}\n");
+    sys::write_file(dir / "fleet-sync.log", "{\"service\":\"fleet-sync\",\"periodic\":true,\"stops\":2,\"successful\":2}\n");
     std::vector<Value> recs{J(R"({"type":"event","kind":"grant_request","id":1})"), J(R"({"type":"event","kind":"reclaim_request","id":1,"asked":100})"),
                             J(R"({"type":"event","kind":"reclaim_ack","id":1,"asked":100,"acked":100,"observed":90,"credited":90,"refused":false,"ms":1.5})"),
                             J(R"({"type":"event","kind":"reclaim_ack","id":2,"released":5,"stale":true})"),
@@ -1093,6 +768,22 @@ TEST(embedded_battery_parses_and_every_scenario_is_complete) {
     CHECK(std::find(names.begin(), names.end(), "camera-pipeline") != names.end());
 }
 
+TEST(long_cockpit_is_opt_in_and_has_bounded_whole_cycles) {
+    Value b = scenario::load(std::nullopt).value();
+    auto sc = *scenario::find(b, "cockpit-live");
+    CHECK(sc["seconds"] == 480 && sc["demo_only"] == true);
+    auto m = scenario::mode_spec(sc, "managed");
+    CHECK(m && m.value().vars.at("cycles") == "6");
+    CHECK(contains(scenario::workload_command(sc, m.value().vars), "--cycles 6"));
+    sc["seconds"] = Value(160);
+    m = scenario::mode_spec(sc, "managed");
+    CHECK(m && m.value().vars.at("cycles") == "2");
+    sc["seconds"] = Value(60);
+    CHECK(!scenario::mode_spec(sc, "managed"));
+    sc["seconds"] = Value(3280);
+    CHECK(!scenario::mode_spec(sc, "managed"));
+}
+
 TEST(ram_scaling_keeps_the_reference_vm_unchanged_and_scales_marked_sizes) {
     Value b = scenario::load(std::nullopt).value();
     const Value *cockpit = scenario::find(b, "cockpit");
@@ -1165,6 +856,31 @@ TEST(a_green_counter_requires_the_right_mode_workload_and_duration) {
     }
 }
 
+TEST(long_cockpit_rejects_missing_service_events_and_failed_services) {
+    Value b = scenario::load(std::nullopt).value();
+    Value sc = *scenario::find(b, "cockpit-live");
+    sc["seconds"] = Value(160);
+    Value good = J(R"({"samples":320,"duration_ns":160000000000,"observed_dry_run":false,"cluster_report_span_ns":158000000000,"cluster_counter_source":"cluster.log","peak_private":{"cluster":40,"soc-carveout":40,"surround-view":40,"nav-maps":40,"assistant":40,"ota-agent":40,"fleet-sync":40},"cluster_frames_lost_to_memory":0,"sdv":{"carveout":{"target_bytes":2621440000,"min_held_bytes":2617245696,"max_held_bytes":2617245696,"span_ns":155000000000,"source":"soc-carveout.log"},"camera_events":2,"camera_failures":0,"fleet_stops":2,"fleet_successes":2,"fleet_failures":0,"assistant_questions":4,"assistant_failures":0,"nav_replans":10,"ota_segments":2,"ota_segments_verified":2,"ota_unverified":0}})");
+    auto result = scenario::assess(sc, "managed", good);
+    CHECK(result && result.value().first);
+    for (const char *key : {"min_held_bytes", "span_ns", "target_bytes"}) {
+        Value bad = good;
+        bad["sdv"]["carveout"][key] = Value(0);
+        CHECK_MSG(!scenario::assess(sc, "managed", bad), key);
+    }
+    for (const char *key : {"camera_events", "fleet_stops", "assistant_questions", "nav_replans", "ota_segments"}) {
+        Value bad = good;
+        bad["sdv"][key] = Value(0);
+        CHECK_MSG(!scenario::assess(sc, "managed", bad), key);
+    }
+    for (const char *key : {"camera_failures", "fleet_failures", "assistant_failures", "ota_unverified"}) {
+        Value bad = good;
+        bad["sdv"][key] = Value(1);
+        auto verdict = scenario::assess(sc, "managed", bad);
+        CHECK_MSG(verdict && !verdict.value().first, key);
+    }
+}
+
 TEST(rejudges_every_archived_scenario_from_raw_evidence) {
     std::vector<fs::path> roots{fs::u8path(repo("docs/sessions/battery"))};
     for (auto &e : fs::directory_iterator(fs::u8path(repo("docs/sessions/ram"))))
@@ -1186,6 +902,14 @@ TEST(runs_every_mode_once_per_round_and_balances_start_position) {
     auto jobs = experiment::schedule(sc, std::nullopt, 2).value();
     CHECK((jobs == std::vector<std::pair<size_t, std::string>>{{1, "baseline"}, {1, "managed"}, {2, "managed"}, {2, "baseline"}}));
     for (auto bad : std::vector<std::vector<std::string>>{{}, {"basline"}, {"managed", "managed"}}) CHECK(!experiment::schedule(sc, bad, 2));
+}
+
+TEST(rejects_unresolved_workload_variables_before_starting_battery) {
+    Value sc = J(R"({"name":"ram-contract","modes":["adaptive"],"variants":{"adaptive":{"as":"rules","vars":{"policy":"adaptive"}}},"workloads":[{"name":"map-tiles","args":["--policy","{policy}","--seconds","{seconds}"]}]})");
+    CHECK(!experiment::schedule(sc, std::vector<std::string>{"managed"}, 1));
+    CHECK(!scenario::mode_spec(sc, "managed"));
+    CHECK(experiment::schedule(sc, std::nullopt, 1));
+    CHECK(scenario::mode_spec(sc, "adaptive"));
 }
 
 TEST(pairs_within_scenario_and_round_even_after_failed_expectations) {

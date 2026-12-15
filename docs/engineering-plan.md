@@ -1,4 +1,4 @@
-﻿# Engineering Plan: QNX 8.0 Hardening & C/C++ Consolidation
+# Engineering Plan: QNX 8.0 Hardening & C/C++ Consolidation
 
 Single authoritative engineering plan for `memgov` (replaces the completed 2026-12-10 checklist). Designed so any developer or coding agent can execute phases in order while keeping the repository buildable, verified, and demo-ready after every phase.
 
@@ -7,6 +7,25 @@ Single authoritative engineering plan for `memgov` (replaces the completed 2026-
 - **Core invariant:** Protection must hold with **zero AI, zero network, and zero host tools**. Every published claim must be measured and reproducible on QNX OS 8.0.
 
 ---
+
+## Hackathon checklist
+
+Updated December 13, 2026. Use this list for the submission and [section 6](#6-execution-checklist) for engineering work. The [submission notes](submission.md) list December 15 at 14:00 ET as the deadline.
+
+### Before submitting
+
+- [x] Link the headline results to individual reports and explain how to subtract the simulated RAM reservation.
+- [x] Run `scripts\build-host.ps1` on Windows. All 72 Studio tests and 10 host suites passed.
+- [x] Reprocess all 17 archived drives using `sdv-report --no-write`, including the seed 99 controller failure.
+- [ ] Finish the [demo video](demo-script.md). Replace the presenter placeholder, show the running QNX target, include the 200 s disconnect and check the final cut stays under three minutes.
+- [ ] Publish the video publicly, verify playback and captions while signed out, then add the link to the README and Devpost.
+- [ ] Test the public repository from a fresh checkout. Follow the README, check the image prerequisites and save the QEMU demo report. Confirm the repository, license and evidence links open while signed out.
+- [ ] Check the final Devpost text against the reports. Keep the cockpit stress test separate from the delivery route. Label the 512 MiB reduction as a simulated budget change. Select Automotive & Mobility, submit and save the confirmation.
+
+### If time allows
+
+- [ ] Rerun the live integration suite on the final revision and archive the output with the commit ID. Keep the earlier Arm64 result labelled as 48 checks.
+- [ ] Record a continuous fallback clip of the live demo in case the presentation machine cannot boot the guest.
 
 ## 1. Completed Baseline (Already Done — Do Not Re-Implement)
 
@@ -73,7 +92,7 @@ The repository currently mixes **7 languages across 150+ code files (~32,500 LOC
 ### Phase 1: QNX 8.0 Accounting, Shared-Memory Attribution & `RLIMIT_AS` Containment (P0 — Pure C11)
 
 #### 1.1 Fix `RLIMIT_DATA` vs. `PROCMGR_VALUE_PRIVATE_MEM` Accounting Mismatch
-- **Files:** [src/memgov/memgov_proc.h](../src/memgov/memgov_proc.h), [src/memgov/memgov_policy.h](../src/memgov/memgov_policy.h), [src/memgov/memgov_api.h](../src/memgov/memgov_api.h), [src/memgov/memgov.c](../src/memgov/memgov.c), [src/memgov/memgovctl.c](../src/memgov/memgovctl.c), [src/demo/ota_verify.c](../src/demo/ota_verify.c), [src/sdv/ota_agent.c](../src/sdv/ota_agent.c), [src/demo/tile_service.c](../src/demo/tile_service.c), [src/workloads/memgov_cache.hpp](../src/workloads/memgov_cache.hpp), [tests/memgov_policy_test.c](../tests/memgov_policy_test.c)
+- **Files:** [src/memgov/memgov_proc.h](../src/memgov/memgov_proc.h), [src/memgov/memgov_policy.h](../src/memgov/memgov_policy.h), [src/memgov/memgov_api.h](../src/memgov/memgov_api.h), [src/memgov/memgov.c](../src/memgov/memgov.c), [src/memgov/memgovctl.c](../src/memgov/memgovctl.c), [src/demo/ota_verify.c](../src/demo/ota_verify.c), [src/sdv/ota_agent.c](../src/sdv/ota_agent.c), [src/demo/tile_service.c](../src/demo/tile_service.c), [src/workloads/memgov_cache.h](../src/workloads/memgov_cache.h), [tests/memgov_policy_test.c](../tests/memgov_policy_test.c)
 - **Changes:**
   1. Add `mg_read_vmstat_bytes(pid_t pid, const char *field, uint64_t *out)` in `memgov_proc.h` matching `as_stats.<field>=` and multiplying by `sysconf(_SC_PAGESIZE)`.
   2. Query `as_stats.rlimit_data` **only on cold paths** (computing a `FREEZE` cap, answering `DCMD_MEMGOV_POLICY` when capped, and applying `SET_PROC` budgets) — never on the 2 Hz tick.
@@ -236,19 +255,24 @@ Eliminates `rustc`, `cargo`, `good_lp`, `libclang`, and `bindgen` completely.
 ## 6. Execution Checklist
 
 - [x] **Phase 1.1:** `as_stats.rlimit_data` freeze & policy headroom + `RLIMIT_FREEMEM` rounding check (bare metal: `data_gap` check in the 65/65 run)
-- [ ] **Phase 1.2:** `memgov-agent` `as_stats.map_shared`, 16 KiB `/proc/vm/stats` (`vmem_avail`/`pmem_xdom_*`), recursive `/dev/shmem`, `DCMD_PROC_MAPINFO` `SHM_ANON`/PSS
+- [x] **Phase 1.2** The agent reads `as_stats.map_shared` and matches named shared objects via `DCMD_PROC_MAPINFO`.
+- [ ] **Phase 1.2 remaining** Add 16 KiB `/proc/vm/stats` (`vmem_avail`/`pmem_xdom_*`), recursive `/dev/shmem`, `DCMD_PROC_MAPINFO` `SHM_ANON`/PSS
 - [x] **Phase 1.3:** Journaled per-PID `RLIMIT_AS` containment on freeze/SHM/stack leaks + bare-metal test (65/65 run)
 - [x] **Phase 2.1:** Non-root `procmgr_ability()` 8-ability allowlist + `setuid` + bare-metal verification (6 uid-1000 checks in the 65/65 run)
 - [ ] **Phase 2.2:** Zero hot-path heap, batched journal, pure `DCMD_MEMGOV_POLICY`, one-shot `timer_t` grant deadlines, `MAX_PROCS=512`, `RING_CAP=64`
-- [ ] **Phase 2.3:** `memgov-guard` safe static-tier fallback on crash/exhaustion (verified: 2 checks in the 65/65 run), prio 22, zero-`calloc` spawn, non-`O_TRUNC` status write (not yet checked)
+- [x] **Phase 2.3** Guard fallback to static tiers passed two checks in the 65/65 run.
+- [ ] **Phase 2.3 remaining** Verify priority 22, remove `calloc` on spawn and replace the `O_TRUNC` status write.
 - [ ] **Phase 3.1:** Unified fenced `LEASE2` + `COMMAND` (`SET_PROC` + `BATCH`); retire unfenced `"ai-live"` bypass
 - [ ] **Phase 3.2:** `memgov_report_heap()` (`mallinfo()`) in `libmemgov.h` + `memload --pattern frag` verification
 - [ ] **Phase 3.3:** Explicit rule-miner donor list + `level.advisory` pre-tier reclaim + tightened `memgov-sdv.conf` + dynamic `ota-agent`
 - [x] **Phase 4.1–4.2:** Python retired (2026-12-12): image tools ported to PowerShell, advisor/benchmark tree, 22 advisor/manual `.ps1` wrappers and `shadow_main.rs` deleted, evidence verifier and OpenAI advisor ported into the studio; see the deviations below
 - [ ] **Phase 4.3:** consolidate the remaining 25 `.ps1` into ~6 (not done)
-- [x] **Phase 5.1, 5.3:** `host/memgov-studio` ported Rust → C++17 + native HiGHS, 71 tests, parity checked on the archived sessions; Rust/Cargo tree deleted (2026-12-12)
+- [x] **Phase 5.1, 5.3:** `host/memgov-studio` ported Rust → C++17 + native HiGHS, 71 tests at port time, parity checked on the archived sessions; Rust/Cargo tree deleted (2026-12-12)
 - [ ] **Phase 5.2 upgrades:** ML forecaster fed into the MILP, `rlimit_data` in the model, fenced `COMMAND` in the studio (not done: the port is one-to-one)
-- [ ] **Phase 6:** Full bare-metal suite, 10-min soak (0 RPC timeouts), 4-arm `n=3` SDV benchmark (adding `static-rlimit` arm), `aarch64le` check, `README`/`research`/`architecture`/`submission` sync
+- [x] **Phase 6** Document the existing 65/65 bare-metal run, 48/48 earlier Arm64 run and the two drive seeds. Update the README and host test counts.
+- [ ] **Phase 6** Archive a 10-minute soak with zero RPC timeouts and rerun the expanded suite on x86_64 and Arm64.
+- [ ] **Phase 6** Add the `static-rlimit` baseline and repeat all four policies three times per seed with the same OTA workload. Existing static cache partitions answer a different question.
+- [ ] **Phase 6** Sync research and architecture notes with the results of those additional tests.
 
 ---
 

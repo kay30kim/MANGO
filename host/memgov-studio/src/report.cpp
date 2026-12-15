@@ -127,6 +127,10 @@ Result<Object> read_services(const std::string &dir) {
         if (!v) return Result<Object>::err(sys::path_str(path) + ": bad service line: " + e);
         auto name = (*v)["service"].as_str();
         if (!name) return Result<Object>::err("service line without a name");
+        // SDV service summaries have their own schema; do not interpret them as tile-service logs.
+        if ((*name == "surround-view" || *name == "nav-maps" || *name == "assistant" ||
+             *name == "ota-agent" || *name == "fleet-sync") &&
+            path.filename().u8string() == *name + ".log") continue;
         for (const char *key : {"requests", "expected_requests", "on_time", "late", "checksum", "peak_cache_bytes"})
             if (!(*v)[key].is_u64()) return Result<Object>::err(sys::path_str(path) + ": service line misses " + key);
         out[*name] = *v;
@@ -579,6 +583,8 @@ Result<Value> summarize(const std::string &dir) {
     // the planner expected more free RAM than there was (optimistic). Windows that run past the
     // end of the recording are skipped.
     std::vector<int64_t> forecast;
+    std::vector<uint64_t> stable_errors;
+    size_t intervened_windows = 0;
     for (auto o : opt) {
         uint64_t t = u(*o, "t_ns");
         uint64_t hs = (*o)["horizon_s"].u64_or(30);
@@ -594,11 +600,25 @@ Result<Value> summarize(const std::string &dir) {
             uint64_t ts = u(*s, "t_ns");
             if (ts > t && ts <= t + horizon) actual = actual ? std::min(*actual, u(*s, "free")) : u(*s, "free");
         }
-        if (actual) forecast.push_back((int64_t)*predicted - (int64_t)*actual);
+        if (actual) {
+            auto e = (int64_t)*predicted - (int64_t)*actual;
+            forecast.push_back(e);
+            // Observational error, not an isolated validation of a counterfactual.
+            bool intervened = sent;
+            for (auto d : decisions) {
+                auto dt = u(*d, "t_ns");
+                if (dt <= t || dt > t + horizon || (*d)["applied"] != true) continue;
+                intervened = true;
+                break;
+            }
+            if (intervened) ++intervened_windows;
+            else stable_errors.push_back(e < 0 ? (uint64_t)(-(e + 1)) + 1 : (uint64_t)e);
+        }
     }
     std::vector<uint64_t> abs_err;
     for (auto e : forecast) abs_err.push_back(e < 0 ? (uint64_t)(-(e + 1)) + 1 : (uint64_t)e);
     std::sort(abs_err.begin(), abs_err.end());
+    std::sort(stable_errors.begin(), stable_errors.end());
     std::vector<int64_t> signed_err = forecast;
     std::sort(signed_err.begin(), signed_err.end());
     Value bias = signed_err.empty() ? Value() : Value((long long)signed_err[(signed_err.size() - 1) / 2]);
@@ -667,9 +687,68 @@ Result<Value> summarize(const std::string &dir) {
     }
     auto opt_u = [](std::optional<uint64_t> x) { return x ? Value((unsigned long long)*x) : Value(); };
     auto last_u = [](const std::vector<uint64_t> &v) { return v.empty() ? Value() : Value((unsigned long long)v.back()); };
+    Value sdv = Value::object();
+    if (is_dir(dir)) {
+        std::string carve;
+        if (sys::read_file(join(dir, "soc-carveout.log"), carve)) {
+            uint64_t first = 0, last = 0, smallest = UINT64_MAX, largest = 0, target = 0, count = 0;
+            bool valid = true, terminal = false;
+            auto field = [](const std::vector<std::string> &fields, const char *key) -> std::optional<uint64_t> {
+                std::string prefix = std::string(key) + "=";
+                for (auto &f : fields) if (starts_with(f, prefix)) return parse_u64(f.substr(prefix.size()));
+                return std::nullopt;
+            };
+            for (auto &line : lines_of(carve)) {
+                auto f = split_ws(line);
+                if (starts_with(line, "@@M ")) {
+                    auto t = field(f, "t_ns"), held = field(f, "held_bytes"), want = field(f, "target_bytes"), fails = field(f, "fails");
+                    if (!t || !held || !want || !fails || *fails || (count && (*t < last || *want != target))) { valid = false; continue; }
+                    if (!count) { first = *t; target = *want; }
+                    last = *t;
+                    smallest = std::min(smallest, *held); largest = std::max(largest, *held); count++;
+                } else if (starts_with(line, "soc-carveout: done ")) {
+                    auto a = field(f, "allocs"), b = field(f, "frees"), n = field(f, "fails");
+                    terminal = a && b && n && *a == *b && *n == 0;
+                }
+            }
+            if (valid && terminal && count >= 2)
+                sdv["carveout"] = obj({{"target_bytes", (unsigned long long)target}, {"min_held_bytes", (unsigned long long)smallest},
+                    {"max_held_bytes", (unsigned long long)largest}, {"span_ns", (unsigned long long)(last - first)},
+                    {"reports", (unsigned long long)count}, {"source", "soc-carveout.log"}});
+        }
+        for (const char *name : {"surround-view", "nav-maps", "assistant", "ota-agent", "fleet-sync"}) {
+            std::string log;
+            std::string file = std::string(name) + ".log";
+            if (!sys::read_file(join(dir, file.c_str()), log)) continue;
+            for (auto &line : lines_of(log)) {
+                auto j = Value::parse(line);
+                if (!j || (*j)["service"] != name) continue;
+                auto &v = *j;
+                if (std::string(name) == "surround-view") {
+                    sdv["camera_events"] = v["manoeuvres"];
+                    auto n = v["manoeuvres"].as_u64(), ok = v["fmvss_ok"].as_u64();
+                    if (n && ok && *ok <= *n) sdv["camera_failures"] = Value((unsigned long long)(*n - *ok));
+                    sdv["camera_ttff_max_ms"] = v["ttff_max_ms"];
+                } else if (std::string(name) == "nav-maps") {
+                    sdv["nav_replans"] = v["replans"]; sdv["nav_cache_hit_percent"] = v["route_hit_percent"];
+                } else if (std::string(name) == "assistant") {
+                    sdv["assistant_questions"] = v["questions"]; sdv["assistant_failures"] = v["failed"];
+                } else if (std::string(name) == "ota-agent") {
+                    sdv["ota_segments"] = v["segments"]; sdv["ota_segments_verified"] = v["segments_verified"];
+                    auto n = v["segments"].as_u64(), ok = v["segments_verified"].as_u64();
+                    if (n && ok && *ok <= *n) sdv["ota_unverified"] = Value((unsigned long long)(*n - *ok));
+                } else if (v["periodic"] == true) {
+                    sdv["fleet_stops"] = v["stops"]; sdv["fleet_successes"] = v["successful"];
+                    auto n = v["stops"].as_u64(), ok = v["successful"].as_u64();
+                    if (n && ok && *ok <= *n) sdv["fleet_failures"] = Value((unsigned long long)(*n - *ok));
+                }
+            }
+        }
+    }
     auto [platform, target_profile] = platform_of(dir, recs);
     Value out = obj({
         {"session", base_name(dir)},
+        {"sdv", sdv},
         {"platform", platform},
         {"target_profile", target_profile},
         {"observed_dry_run", Value(observed_mode)},
@@ -682,6 +761,9 @@ Result<Value> summarize(const std::string &dir) {
         {"reaction_latency_max_ns", last_u(react)},
         {"reaction_decisions", (unsigned long long)react.size()},
         {"forecast_checks", (unsigned long long)forecast.size()},
+        {"forecast_intervened_windows", (unsigned long long)intervened_windows},
+        {"forecast_no_recorded_intervention_windows", (unsigned long long)stable_errors.size()},
+        {"forecast_no_recorded_intervention_median_bytes", opt_u(pct(stable_errors, 0.5))},
         {"forecast_abs_error_median_bytes", opt_u(pct(abs_err, 0.5))},
         {"forecast_abs_error_p90_bytes", opt_u(pct(abs_err, 0.9))},
         {"forecast_bias_median_bytes", bias},
@@ -822,6 +904,9 @@ bool print_report(const std::vector<std::string> &dirs, bool as_json) {
         {"Reaction latency (kernel trigger to limit) p50", "reaction_latency_p50_ns", usecs},
         {"Reaction latency p99", "reaction_latency_p99_ns", usecs},
         {"Planner forecast checks (30 s windows)", "forecast_checks", plain},
+        {"Forecast windows with possible intervention", "forecast_intervened_windows", plain},
+        {"Forecast windows without recorded intervention", "forecast_no_recorded_intervention_windows", plain},
+        {"Forecast median error without recorded intervention", "forecast_no_recorded_intervention_median_bytes", mib},
         {"Forecast error of min free, median |err|", "forecast_abs_error_median_bytes", mib},
         {"Forecast error of min free, p90 |err|", "forecast_abs_error_p90_bytes", mib},
         {"Forecast bias, median (+ = optimistic)", "forecast_bias_median_bytes",

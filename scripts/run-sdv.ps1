@@ -94,7 +94,7 @@ if ($Policy -in @('learn', 'planner')) {
     $learn = @"
 (nohup ./memgov-agent -k $kbDir -v > $tDir/agent.log 2>&1 < /dev/null &)
 sleep 1
-(nohup ./memgov-supervisor name=sup-target kb_dir=$kbDir/sup 'link=$Dir/memgov-agent --link' log=$tDir/supervisor.ndjson run_s=$runS stop_file=$tDir/stop $planFlag ai.mode=$AiMode $SupervisorArgs > $tDir/summary.json 2> $tDir/supervisor.err < /dev/null &)
+(nohup ./memgov-supervisor name=sup-target kb_dir=$kbDir/sup 'link=unix:$Dir/agent.sock' log=$tDir/supervisor.ndjson run_s=$runS stop_file=$tDir/stop $planFlag ai.mode=$AiMode $SupervisorArgs > $tDir/summary.json 2> $tDir/supervisor.err < /dev/null &)
 $disconnectCmd
 "@
 }

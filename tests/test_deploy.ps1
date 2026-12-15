@@ -104,6 +104,23 @@ try {
         Set-Content -LiteralPath (Join-Path $web.FullName 'index.html') -Value 'screen fixture'
         Write-Output "PASS: $case stops before further target changes."
     }
+    # Stop after the root install. A demo deploy must also preserve the
+    # operator's supervisor config, even if the workload stage never runs.
+    $qnx = New-Item -ItemType Directory -Path (Join-Path $fixture '.build/qnx')
+    Copy-Item -LiteralPath (Join-Path $repo 'config') -Destination $fixture -Recurse
+    foreach ($name in ($programs + @('memgov_policy_test','memgov_agent_test','memgov_rules_test'))) {
+        Set-Content -LiteralPath (Join-Path $qnx.FullName $name) -Value 'demo'
+    }
+    $calls.Clear()
+    $sshCalls = 0; $sshFailAt = 2; $scpExit = 0
+    $failed = $false
+    try { & (Join-Path $scripts.FullName 'deploy.ps1') -NoBuild -HostAddress test-target }
+    catch { $failed = $_.Exception.Message -like 'Installing demo runtime failed*' }
+    Assert ($failed -and $calls.Count -eq 4) 'Demo deployment continued after root installation failed.'
+    Assert ($calls[1] -notcontains (Join-Path $fixture 'config/memgov-supervisor.conf')) 'Demo payload overwrites supervisor settings.'
+    Assert ($calls[2][-1] -eq 'root@test-target:/data/home/root/memgov/memgov-supervisor.conf.dist') 'Missing demo supervisor defaults.'
+    Assert ($calls[3][-1] -like '*if ! test -e memgov-supervisor.conf*') 'Demo config installation is unconditional.'
+    Write-Output 'PASS: demo preserves supervisor settings and stops on install failure.'
 } finally {
     $resolved = [IO.Path]::GetFullPath($fixture)
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\') + '\'

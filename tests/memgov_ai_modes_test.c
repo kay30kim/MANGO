@@ -3,19 +3,18 @@
  * unrestricted): which closed incidents are worth one external consultation. No API key, network or VM:
  * the supervisor answers from tests/fixtures/ai-replay.ndjson (ai.provider=replay), and its agent link
  * is this same program started with --agent, a deterministic mock memgov-agent that closes two incidents:
- *   1  LOW, explained by the deterministic layer (known cause, confidence 85, seen 4 times)
+ *   1  LOW, recovered and diagnosed by the deterministic layer; novelty is not sufficient
  *   2  CRITICAL with a denied grant, novel
  * Expected gates (the ai_gate events in the supervisor log):
  *   disabled           1 no (mode_disabled)               2 no (mode_disabled)
- *   failure_triggered  1 no (no_failure_trigger)          2 yes (failure_triggered)
- *   event_driven       1 no (explained_deterministically) 2 yes (novel)
- *   unrestricted       1 yes (unrestricted)               2 yes
+ *   all enabled modes  1 no (resolved_or_no_failure)     2 yes (unresolved_failure)
  *
  *   gcc -std=gnu11 -Wall -Wextra -Werror tests/memgov_ai_modes_test.c -o t
  *   ./t .build/host/memgov-supervisor tests/fixtures/ai-replay.ndjson <work dir>
  * Prints MEMGOV_AI_MODES_TEST_PASS when every check passes.
  */
 #include "../src/common/mg_json.h"
+#include "../src/common/mg_util.h"
 #ifdef _WIN32
 #include <windows.h>
 #define SLEEP_MS(ms) Sleep(ms)
@@ -53,13 +52,13 @@ static int agent(void) {
             send_line(out);
             send_line("{\"v\":1,\"type\":\"incident\",\"phase\":\"close\",\"incident\":{\"id\":1,\"wall\":\"2026-12-12T12:00:00Z\",\"trigger\":\"low\","
                  "\"peak_level\":\"low\",\"duration_ms\":25,\"free_before\":600000000,\"free_min\":220000000,\"total\":4294967296,\"decisions\":1,"
-                 "\"caps\":0,\"terminations\":0,\"grants_denied\":0,\"finding\":{\"cause\":\"demand_burst\",\"confidence\":85,"
-                 "\"fingerprint\":\"demand_burst:nav-maps:low\",\"recurrence\":4,\"novel\":false,\"summary\":\"explained\"},"
+                 "\"caps\":0,\"terminations\":0,\"grants_denied\":0,\"recovered\":true,\"finding\":{\"cause\":\"demand_burst\",\"confidence\":85,"
+                 "\"fingerprint\":\"demand_burst:nav-maps:low\",\"recurrence\":4,\"novel\":true,\"summary\":\"explained\"},"
                  "\"processes\":[{\"name\":\"map-updater\",\"at_min\":500000000,\"growth\":400000000,\"age_ms\":1500}]}}");
             SLEEP_MS(150);
             send_line("{\"v\":1,\"type\":\"incident\",\"phase\":\"close\",\"incident\":{\"id\":2,\"wall\":\"2026-12-12T12:00:05Z\",\"trigger\":\"critical\","
                  "\"peak_level\":\"critical\",\"duration_ms\":50,\"free_before\":600000000,\"free_min\":80000000,\"total\":4294967296,\"decisions\":2,"
-                 "\"caps\":1,\"terminations\":0,\"grants_denied\":1,\"finding\":{\"cause\":\"demand_burst\",\"confidence\":75,"
+                 "\"caps\":1,\"terminations\":0,\"grants_denied\":1,\"recovered\":false,\"finding\":{\"cause\":\"demand_burst\",\"confidence\":75,"
                  "\"fingerprint\":\"demand_burst:fleet-sync:critical\",\"recurrence\":1,\"novel\":true,\"summary\":\"critical burst\"},"
                  "\"processes\":[{\"name\":\"map-updater\",\"at_min\":900000000,\"growth\":700000000,\"age_ms\":1800}]}}");
         } else if (mj_eq(&d, type, "lease")) {
@@ -118,6 +117,13 @@ static int run_mode(const char *self, const char *supervisor, const char *replay
         n++;
     }
     fclose(f);
+    if (strcmp(mode, "disabled")) {
+        char path[768]; static char data[640 * 1024];
+        snprintf(path, sizeof path, "%s/sup-ai.kb", kb);
+        long length = mgu_kb_read(path, data, sizeof data);
+        CHECK(length > 0 && strstr(data, "Inspect the recorded growth profile before changing the cache policy."),
+              "%s: strategic improvement is persisted in the checked knowledge file", mode);
+    }
     return n;
 }
 
@@ -137,9 +143,9 @@ int main(int argc, char **argv) {
 #endif
     static const struct { const char *mode, *r1, *r2; int c1, c2; } cases[] = {
         { "disabled", "mode_disabled", "mode_disabled", 0, 0 },
-        { "failure_triggered", "no_failure_trigger", "failure_triggered", 0, 1 },
-        { "event_driven", "explained_deterministically", "novel", 0, 1 },
-        { "unrestricted", "unrestricted", NULL, 1, 1 },
+        { "failure_triggered", "resolved_or_no_failure", "unresolved_failure", 0, 1 },
+        { "event_driven", "resolved_or_no_failure", "unresolved_failure", 0, 1 },
+        { "unrestricted", "resolved_or_no_failure", "unresolved_failure", 0, 1 },
     };
     for (size_t k = 0; k < sizeof cases / sizeof cases[0]; k++) {
         gate g[8];

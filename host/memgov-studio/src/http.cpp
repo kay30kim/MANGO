@@ -3,9 +3,9 @@
 //   GET  /api/records?after=N    {"next":M,"status":{...},"records":[...raw NDJSON records...]}
 //   POST /api/command            body: "set-tier ..." or "set-proc ..." (sent with source=manual)
 //   POST /api/optimizer          body: "on" or "off" (planning on the host)
-//   POST /api/fault              body: advisor-hang | solver-hang | solver-error | studio-hang <s> |
+//   POST /api/fault              body: solver-hang | solver-error | studio-hang <s> |
 //                                      memgov-hang | memgov-kill | clear
-//   POST /api/advisor            JSON {"action": "once" (external AI) | "ml" | "mock" | "off"}
+//   POST /api/advisor            retired (410 Gone)
 //   GET  /api/scenarios          the preloaded scenario battery
 //   POST /api/scenario           body: "<name> [managed|baseline]" runs it on the target (live mode)
 //   GET  /api/bench              the planners on the preloaded synthetic cases
@@ -62,15 +62,6 @@ bool same_origin(const std::string &head) {
     if (!local) return false;  // reject DNS rebinding to the local listener
     if (host && origin) return ieq(*origin, "http://" + *host);
     return host.has_value();  // local CLI clients do not send Origin
-}
-
-Result<std::string> advisor_action(const std::string &head, const std::string &body) {
-    using R = Result<std::string>;
-    auto ct = header(head, "content-type");
-    if (!ct || !ieq(trim(split(*ct, ';')[0]), "application/json")) return R::err("expected application/json");
-    auto v = Value::parse(body);
-    if (!v || !(*v)["action"].as_str()) return R::err("expected JSON action");
-    return *(*v)["action"].as_str();
 }
 
 static void respond(sys::Socket &s, const char *code, const char *ctype, const std::string &body) {
@@ -167,7 +158,6 @@ static void handle(std::unique_ptr<sys::Socket> sp, std::shared_ptr<Shared> shar
             std::lock_guard<std::mutex> action(shared->planning_action);
             shared->optimizer_on = on;
             if (!on) {
-                manual::cancel(*shared);
                 shared->send_line(sfmt("lease 0 holder=%s mode=solver", lease_holder(*shared->args)), true);
             }
         }
@@ -177,28 +167,8 @@ static void handle(std::unique_ptr<sys::Socket> sp, std::shared_ptr<Shared> shar
         auto r = apply_fault(*shared, body);
         return r ? respond(s, "200 OK", J, "{\"ok\":true,\"message\":" + quote(r.value()) + "}") : respond(s, "409 Conflict", J, err_json(r.error()));
     }
-    if (method == "POST" && path == "/api/advisor") {
-        auto act = advisor_action(head, body);
-        if (!act) return respond(s, "415 Unsupported Media Type", J, err_json(act.error()));
-        const std::string &a = act.value();
-        if (a == "once") {
-            auto r = manual::request(*shared);
-            return r ? respond(s, "200 OK", J, "{\"ok\":true,\"requests\":1,\"automatic\":false}") : respond(s, "409 Conflict", J, err_json(r.error()));
-        }
-        if (a == "off") {
-            std::lock_guard<std::mutex> action(shared->planning_action);
-            manual::withdraw(*shared);
-            std::lock_guard<std::mutex> g(shared->ctl_m);
-            shared->ctl.advisor.reset();
-            shared->ctl.ladder = Ladder(Level::Solver, shared->args->retry_s);
-        } else if (a == "mock" || a == "ml") {
-            std::lock_guard<std::mutex> action(shared->planning_action);
-            manual::withdraw(*shared);
-            set_advisor(*shared, a, true);
-        } else
-            return respond(s, "400 Bad Request", J, "{\"ok\":false,\"error\":\"expected once, ml, mock, or off\"}");
-        return respond(s, "200 OK", J, "{\"ok\":true}");
-    }
+    if (method == "POST" && path == "/api/advisor")
+        return respond(s, "410 Gone", J, err_json("Tactical advisor retired; use the strategic supervisor"));
     if (method == "GET" && path == "/api/scenarios") return respond(s, "200 OK", J, shared->battery.dump());
     if (method == "GET" && path == "/api/bench") {
         auto r = bench::run();

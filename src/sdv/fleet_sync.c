@@ -30,7 +30,7 @@ static uint32_t crc32_of(const uint8_t *p, size_t n) {
 
 /* A leg's CAN log in candump format: engine, chassis and body frames whose signals change slowly,
  * with sensor noise, the way a real vehicle bus log does. */
-static size_t make_log(char *buf, size_t cap, unsigned leg) {
+static size_t make_log(char *buf, size_t cap, unsigned leg, unsigned log_seconds) {
     static const struct { const char *bus; unsigned id; unsigned period_ms; } msg[] = {
         { "can0", 0x0CF00400, 10 },  /* engine speed, torque */
         { "can0", 0x18FEF100, 100 }, /* vehicle speed */
@@ -44,7 +44,7 @@ static size_t make_log(char *buf, size_t cap, unsigned leg) {
     uint64_t rng = 0x5eed0000ull + leg, t_us = 1765000000ull * 1000000ull + (uint64_t)leg * 3600000000ull;
     size_t n = 0;
     double speed = 0, rpm = 800, steer = 0, soc = 80;
-    for (uint64_t ms = 0; n + 96 < cap; ++ms) {
+    for (uint64_t ms = 0; n + 96 < cap && (!log_seconds || ms < (uint64_t)log_seconds * 1000); ++ms) {
         if (ms % 10 == 0) {
             speed += ((double)(sdv_xs(&rng) % 2001) - 1000.0) / 20000.0;
             if (speed < 0) speed = 0;
@@ -73,29 +73,18 @@ static size_t make_log(char *buf, size_t cap, unsigned leg) {
     return n;
 }
 
-int main(int argc, char **argv) {
-    unsigned leg = 0, auth_ms = 2000, log_mib = 24, preset = 9, retry_ms = 2000, deadline_s = 30, uplink_mbps = 20;
-    for (int i = 1; i + 1 < argc; i += 2) {
-        const char *k = argv[i], *v = argv[i + 1];
-        if (!strcmp(k, "--leg")) leg = (unsigned)atoi(v);
-        else if (!strcmp(k, "--auth-ms")) auth_ms = (unsigned)atoi(v);
-        else if (!strcmp(k, "--log-mib")) log_mib = (unsigned)atoi(v);
-        else if (!strcmp(k, "--preset")) preset = (unsigned)atoi(v);
-        else if (!strcmp(k, "--retry-ms")) retry_ms = (unsigned)atoi(v);
-        else if (!strcmp(k, "--deadline-s")) deadline_s = (unsigned)atoi(v);
-        else if (!strcmp(k, "--uplink-mbps")) uplink_mbps = (unsigned)atoi(v);
-        else { fprintf(stderr, "fleet-sync: unknown option %s\n", k); return 2; }
-    }
-    if (!log_mib || log_mib > 1024 || preset > 9 || !uplink_mbps) { fprintf(stderr, "fleet-sync: invalid arguments\n"); return 2; }
-    signal(SIGTERM, sdv_on_stop);
-    signal(SIGINT, sdv_on_stop);
-    const char *name = sdv_basename(argv[0]);
+static int upload_leg(const char *name, unsigned leg, unsigned auth_ms, unsigned log_mib, unsigned preset,
+                      unsigned retry_ms, unsigned deadline_s, unsigned uplink_mbps, unsigned log_seconds, uint64_t hard_deadline) {
     uint64_t t0 = sdv_now(), deadline = t0 + (uint64_t)deadline_s * SDV_S;
+    if (hard_deadline) deadline = hard_deadline;
     uint64_t encoder_mem = lzma_easy_encoder_memusage(preset);
     printf("%s: leg %u, log %u MiB, preset %u (encoder needs %llu bytes)\n", name, leg, log_mib, preset, (unsigned long long)encoder_mem);
     fflush(stdout);
     struct timespec auth = { auth_ms / 1000, (long)(auth_ms % 1000) * 1000000L };
-    nanosleep(&auth, NULL);
+    if (hard_deadline) {
+        uint64_t now = sdv_now(), auth_end = now + (uint64_t)auth_ms * SDV_MS;
+        if (now < deadline) sdv_sleep_until(auth_end < deadline ? auth_end : deadline);
+    } else nanosleep(&auth, NULL);
 
     size_t cap = (size_t)log_mib * SDV_MIB, in_n = 0, out_cap = cap / 2 + 65536, out_n = 0;
     unsigned attempts = 0, mem_errors = 0, other_errors = 0, done = 0;
@@ -109,7 +98,7 @@ int main(int argc, char **argv) {
         lzma_ret r = LZMA_MEM_ERROR;
         if (in && out) {
             memset(out, 0, out_cap);
-            in_n = make_log(in, cap, leg);
+            in_n = make_log(in, cap, leg, log_seconds);
             r = lzma_easy_encoder(&strm, preset, LZMA_CHECK_CRC64);
         }
         if (r == LZMA_OK) {
@@ -119,7 +108,24 @@ int main(int argc, char **argv) {
             strm.next_out = out;
             strm.avail_out = out_cap;
             lzma_ret c = LZMA_OK;
-            while (c == LZMA_OK && sdv_running) c = lzma_code(&strm, LZMA_FINISH);
+            if (!hard_deadline) {
+                while (c == LZMA_OK && sdv_running) c = lzma_code(&strm, LZMA_FINISH);
+            } else {
+                // Feed the real encoder incrementally so a slow stop cannot silently
+                // block every later stop. This is a deadline check, not hard RT.
+                for (size_t off = 0; off < in_n && c == LZMA_OK; ) {
+                    size_t n = in_n - off < 32768 ? in_n - off : 32768;
+                    strm.next_in = (const uint8_t *)in + off;
+                    strm.avail_in = n;
+                    while (strm.avail_in && c == LZMA_OK && sdv_running && sdv_now() < deadline)
+                        c = lzma_code(&strm, LZMA_RUN);
+                    if (strm.avail_in || !sdv_running || sdv_now() >= deadline) { c = LZMA_BUF_ERROR; break; }
+                    off += n;
+                }
+                while (c == LZMA_OK && sdv_running && sdv_now() < deadline)
+                    c = lzma_code(&strm, LZMA_FINISH);
+                if (sdv_now() >= deadline || !sdv_running) c = LZMA_BUF_ERROR;
+            }
             compress_ns = sdv_now() - t_start_ok;
             if (c == LZMA_STREAM_END) {
                 out_n = out_cap - strm.avail_out;
@@ -136,13 +142,23 @@ int main(int argc, char **argv) {
             printf("@@F t_ns=%llu attempt=%u failed=%s\n", (unsigned long long)sdv_now(), attempts, r == LZMA_MEM_ERROR || !in || !out ? "mem" : "other");
             fflush(stdout);
             struct timespec ts = { retry_ms / 1000, (long)(retry_ms % 1000) * 1000000L };
-            nanosleep(&ts, NULL);
+            if (hard_deadline) {
+                uint64_t wake = sdv_now() + (uint64_t)retry_ms * SDV_MS;
+                if (sdv_now() < deadline) sdv_sleep_until(wake < deadline ? wake : deadline);
+            } else nanosleep(&ts, NULL);
         }
     }
     if (done) {
         uint64_t up_ns = (uint64_t)out_n * 1000ull / uplink_mbps;           /* bytes at MB/s */
         struct timespec ts = { (time_t)(up_ns / SDV_S), (long)(up_ns % SDV_S) };
-        nanosleep(&ts, NULL);
+        if (hard_deadline) {
+            uint64_t now = sdv_now();
+            if (now >= deadline || up_ns > deadline - now) done = 0;
+            else {
+                sdv_sleep_until(now + up_ns);
+                if (!sdv_running || sdv_now() > deadline) done = 0;
+            }
+        } else nanosleep(&ts, NULL);
         t_done = sdv_now();
     }
     printf("{\"service\":\"%s\",\"leg\":%u,\"uploaded\":%s,\"attempts\":%u,\"mem_errors\":%u,\"other_errors\":%u,\"encoder_bytes\":%llu,"
@@ -152,4 +168,50 @@ int main(int argc, char **argv) {
            (unsigned long long)(((t_done ? t_done : sdv_now()) - t0) / SDV_MS));
     fflush(stdout);
     return done ? 0 : 1;
+}
+
+int main(int argc, char **argv) {
+    unsigned leg = 0, auth_ms = 2000, log_mib = 24, preset = 9, retry_ms = 2000, deadline_s = 30, uplink_mbps = 20;
+    unsigned cycles = 0, cycle_s = 80, first_s = 40, heavy_every = 0, log_seconds = 0;
+    if (argc % 2 == 0) return 2;
+    for (int i = 1; i + 1 < argc; i += 2) {
+        const char *k = argv[i], *v = argv[i + 1];
+        if (!strcmp(k, "--leg")) leg = (unsigned)atoi(v);
+        else if (!strcmp(k, "--auth-ms")) auth_ms = (unsigned)atoi(v);
+        else if (!strcmp(k, "--log-mib")) log_mib = (unsigned)atoi(v);
+        else if (!strcmp(k, "--preset")) preset = (unsigned)atoi(v);
+        else if (!strcmp(k, "--retry-ms")) retry_ms = (unsigned)atoi(v);
+        else if (!strcmp(k, "--deadline-s")) deadline_s = (unsigned)atoi(v);
+        else if (!strcmp(k, "--uplink-mbps")) uplink_mbps = (unsigned)atoi(v);
+        else if (!strcmp(k, "--cycles")) cycles = (unsigned)atoi(v);
+        else if (!strcmp(k, "--cycle-s")) cycle_s = (unsigned)atoi(v);
+        else if (!strcmp(k, "--first-s")) first_s = (unsigned)atoi(v);
+        else if (!strcmp(k, "--heavy-every")) heavy_every = (unsigned)atoi(v);
+        else if (!strcmp(k, "--log-seconds")) log_seconds = (unsigned)atoi(v);
+        else { fprintf(stderr, "fleet-sync: unknown option %s\n", k); return 2; }
+    }
+    if (!log_mib || log_mib > 1024 || preset > 9 || !uplink_mbps || log_seconds > 3600 || cycles > 40 || !cycle_s || cycle_s > 3600 || first_s >= cycle_s || (cycles && deadline_s > cycle_s - first_s)) { fprintf(stderr, "fleet-sync: invalid arguments\n"); return 2; }
+    signal(SIGTERM, sdv_on_stop);
+    signal(SIGINT, sdv_on_stop);
+    const char *name = sdv_basename(argv[0]);
+    if (!cycles) return upload_leg(name, leg, auth_ms, log_mib, preset, retry_ms, deadline_s, uplink_mbps, log_seconds, 0);
+    uint64_t start = sdv_now();
+    unsigned attempts = 0, successful = 0;
+    for (unsigned i = 0; i < cycles && sdv_running; ++i) {
+        uint64_t at = start + ((uint64_t)i * cycle_s + first_s) * SDV_S;
+        while (sdv_running && sdv_now() < at) {
+            uint64_t now = sdv_now(), wake = now + 100 * SDV_MS;
+            sdv_sleep_until(wake < at ? wake : at);
+        }
+        if (!sdv_running) break;
+        int heavy = heavy_every && (i + 1) % heavy_every == 0;
+        unsigned use_preset = heavy ? 9 : preset;
+        unsigned duration = heavy ? log_seconds * 3 : log_seconds;
+        attempts++;
+        if (!upload_leg(name, leg + i, auth_ms, log_mib, use_preset, retry_ms, deadline_s, uplink_mbps,
+                        duration, at + (uint64_t)deadline_s * SDV_S)) successful++;
+    }
+    printf("{\"service\":\"%s\",\"periodic\":true,\"stops\":%u,\"successful\":%u}\n", name, attempts, successful);
+    fflush(stdout);
+    return attempts == cycles && successful == attempts ? 0 : 1;
 }

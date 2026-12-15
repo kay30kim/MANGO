@@ -1,0 +1,264 @@
+== engine unit tests on the target
+PASS  policy engine tests pass on QNX
+== start
+PASS  /dev/memgov is registered
+PASS  status is valid JSON with exact totals
+PASS  cat /dev/memgov shows a status table
+PASS  qnxuser cannot run root-only memgovctl from root home (expected: permission denied)
+== leak containment (media-indexer leaks 20 MiB/s as qnxuser)
+PASS  leak detected and frozen (cap decision applied)
+PASS  frozen leaker stops growing
+PASS  frozen leaker sees failed allocations
+== guards
+PASS  protected process (sshd) is refused
+PASS  promotion to critical is refused
+PASS  dry-run request is accepted but not applied
+PASS  out-of-bounds tier is clamped to the class minimum
+PASS  third change within one second hits the rate limit
+PASS  any user can read the status
+== host link loss is harmless
+PASS  memgov keeps sampling without any host connected
+== stop restores limits
+PASS  memgov exits cleanly and restores limits
+PASS  /dev/memgov is gone
+PASS  released leaker can allocate again
+== control lease (fallback when the host controller stops)
+PASS  lease is granted and the controller can change a tier
+PASS  expired lease: memgov puts the tier back and counts a fallback
+PASS  released lease: memgov removes the remote cap at once
+== crash recovery (memgov killed with limits in force)
+PASS  memgov keeps a journal with the limits in force
+PASS  a SIGKILLed memgov leaves the state file behind
+PASS  the next memgov clears the stale limits before it starts
+== memgov-guard (memgov hangs or dies)
+PASS  guard detects a hung memgov (SIGSTOP) and restarts it
+PASS  guard restarts a killed memgov (SIGKILL)
+PASS  stopping the guard stops memgov cleanly
+== budgets and DCMD_MEMGOV_POLICY
+PASS  a budget-aware process learns its 2 MiB budget from memgov
+PASS  it sizes its buffer to fit and still verifies the whole image
+PASS  without memgov the same program buffers the whole image (no budget, same CRC)
+== limit ownership: original limits, process identity, torn journal
+PASS  test processes start with their own soft data limits (400 MiB, 32 MiB) and a readable start time
+PASS  cannot start enforcement with an unwritable configured journal
+PASS  failed journal leaves original data and freemem limits in force
+PASS  loss of a live journal rejects the in-flight cap and restores prior limits
+PASS  the 64 MiB budget caps the process that had 400 MiB (minus the .bss/stack gap)
+PASS  a competing guard cannot recover a live owner's journal or remove its limits
+PASS  a stricter limit the process already had (32 MiB) is kept, not loosened to the budget
+PASS  a clean stop puts back the original 400 MiB (not unlimited) and the original tier
+PASS  and leaves the stricter 32 MiB limit as it was
+PASS  a killed memgov leaves its 64 MiB cap behind
+PASS  the next memgov restores the original 400 MiB from the journal
+PASS  memgov-guard restores the journaled originals of a killed memgov
+PASS  stopping the guard leaves the original 400 MiB
+PASS  a journal entry with another start time is not touched (PID reuse)
+PASS  the same entry with the right start time is restored (to the journaled 100 MiB original)
+PASS  a torn journal is reported unreadable and nothing is touched
+PASS  unreadable journal survives shutdown for inspection
+== admission and verified reclaim (DCMD_MEMGOV_REQUEST, MEMGOV_EVENT_RECLAIM)
+PASS  a request beyond the headroom makes memgov ask the idle service for memory
+PASS  the release is verified: credited = min(acknowledged, private-memory drop) > 0
+PASS  the request is granted after the verified release, above the reserve
+PASS  the grant raises the 16 MiB budget for the busy phase
+PASS  the service gives the grant back after its busy phase and is back under its budget
+PASS  the requester did all its work with the full working set
+== target unit tests, platform, hardening and shm orphan detection
+PASS  learned-rule engine tests pass on QNX
+PASS  agent investigator & KB tests pass on QNX
+PASS  memgov-identify classifies the live QNX target platform
+== authenticated ruleset replacement on the live resource manager
+PASS  fenced controller receives a complete token
+PASS  local deployment blocked by a live controller
+PASS  holder can install a shadow rule
+PASS  same live ruleset is idempotent
+PASS  same version cannot change content
+PASS  empty ruleset retains its version against rollback
+PASS  released token cannot retry or deploy as a local administrator
+PASS  partial token cannot become a local deployment
+PASS  truncated rulesets rejected
+PASS  failed updates leave live state intact and local administration available
+PASS  live plan rejects a replay against changed tiers
+PASS  a two-tier batch consumes one decision and the third batch is rate limited
+PASS  live-plan release restores both configured tiers
+PASS  io_unblock replies EINTR immediately when a blocked stream reader is signaled
+PASS  memgovctl fault resume-memgov unfreezes a SIGSTOPd memgov without opening /dev/memgov
+PASS  expired-lease takeover reverts old remote tier before granting the new lease
+PASS  memgov-agent detects an unmapped /dev/shmem orphan via DCMD_PROC_MAPINFO
+PASS  memgov reports a fixed-priority dispatch channel
+PASS  memgov locks unused root abilities via QNX procmgr_ability()
+== least privilege: memgov as qnxuser governs a root process (procmgr_ability allowlist)
+PASS  memgov -u runs as uid 1000 with the locked non-root ability allowlist
+PASS  as uid 1000 it still freezes a leaking root process (RLIMIT_PEER) and journals it
+PASS  the leak freeze also caps RLIMIT_AS (thread stacks, shared memory) and journals it
+PASS  the RLIMIT_DATA value leaves out what PRIVATE_MEM counts but RLIMIT_DATA does not (data_gap)
+PASS  the frozen root leaker stops growing
+PASS  a clean stop as uid 1000 restores DATA, FREEMEM and AS on the root process
+== memgov-guard gives up: the static RLIMIT_FREEMEM tiers stay (layer 1 keeps protecting)
+PASS  after giving up the guard keeps the tiers and lifts only the per-process caps
+PASS  a memgov started later still restores the kept tiers from the journal
+83 passed, 0 failed
+PASS: help without starting services
+PASS: invalid CLI rejected
+PASS: missing configuration leaves no controller
+PASS: offline local startup, including quoted data path
+PASS: memgov is responding
+PASS: launcher registration is visible while running
+PASS: duplicate launcher rejected across data directories
+PASS: duplicate start leaves running controller intact
+PASS: real managed workload completes
+PASS: workload follows memgov and preserves results
+PASS: local policy reduces the requested cache capacity
+PASS: guard restarts killed memgov and local supervisor reconnects
+PASS: launcher exits with expected status
+PASS: memgov resource removed after stop
+PASS: no owned services left running
+PASS: owned agent socket removed
+PASS: knowledge survives shutdown
+PASS: capture original data limit
+PASS: restart with existing knowledge directory
+PASS: local policy enforces a real process memory limit
+PASS: local supervisor uses a direct socket and holds the lease
+PASS: suspend agent with the connection open
+PASS: resume the same agent
+PASS: governor keeps sampling and expires the lease during agent silence
+PASS: the local process limit survives lease expiry
+PASS: supervisor detects silence, reconnects and reacquires control without a governor restart
+PASS: inject supervisor crash
+PASS: supervisor failure keeps memgov's basic policy running
+PASS: launcher exits with expected status
+PASS: memgov resource removed after stop
+PASS: no owned services left running
+PASS: owned agent socket removed
+PASS: shutdown restores the exact original memory limit
+PASS: partial startup failure cleans up memgov
+PASS: partial startup failure cleans up agent socket
+PASS: start after failed startup
+PASS: inject guard crash
+PASS: dead guard does not leave an orphan memgov
+PASS: guard crash cleanup restores process limits
+PASS: start after guard crash
+PASS: inject agent crash
+PASS: agent failure keeps memgov's basic policy running
+PASS: launcher exits with expected status
+PASS: memgov resource removed after stop
+PASS: no owned services left running
+PASS: owned agent socket removed
+PASS: start a separately owned memgov
+PASS: launcher refuses to take over a separately owned memgov
+PASS: separate owner can still stop its memgov
+PASS: existing socket path is preserved
+PASS: standalone starts with the configured advisor provider
+PASS: real grant denial triggers advisor incident analysis
+PASS: configured advisor produces the expected result or fallback
+PASS: local control and lease renewal continue while the advisor waits
+PASS: validated AI proposal reaches QNX in shadow mode
+PASS: launcher exits with expected status
+PASS: memgov resource removed after stop
+PASS: no owned services left running
+PASS: owned agent socket removed
+PASS: standalone starts with the configured advisor provider
+PASS: real grant denial triggers advisor incident analysis
+PASS: configured advisor produces the expected result or fallback
+PASS: local control and lease renewal continue while the advisor waits
+PASS: launcher exits with expected status
+PASS: memgov resource removed after stop
+PASS: no owned services left running
+PASS: owned agent socket removed
+PASS: standalone starts with the configured advisor provider
+PASS: real grant denial triggers advisor incident analysis
+PASS: configured advisor produces the expected result or fallback
+PASS: local control and lease renewal continue while the advisor waits
+PASS: launcher exits with expected status
+PASS: memgov resource removed after stop
+PASS: no owned services left running
+PASS: owned agent socket removed
+PASS: standalone starts with the configured advisor provider
+PASS: real grant denial triggers advisor incident analysis
+PASS: configured advisor produces the expected result or fallback
+PASS: local control and lease renewal continue while the advisor waits
+PASS: launcher exits with expected status
+PASS: memgov resource removed after stop
+PASS: no owned services left running
+PASS: owned agent socket removed
+PASS: advisor runs restore the original process memory limit
+PASS: capture limit before C solver test
+PASS: standalone C solver starts without the studio or an advisor
+PASS: C solver contains real growth through the agent and QNX RLIMIT_DATA
+PASS: solver computation keeps lease renewal running
+PASS: fenced test controller preempts the solver
+PASS: preemption removes solver caps
+PASS: read fresh command timestamp
+PASS: cap command rejects an old fencing token
+PASS: cap command rejects stale telemetry
+PASS: cap command rejects reused process identity
+PASS: cap command rejects a changed executable
+PASS: cap command rejects a changed policy
+PASS: cap command rejects a limit below current usage
+PASS: cap command leaves protected or unmanaged services alone
+PASS: fresh fenced command enforces the requested cap
+PASS: test controller releases its lease
+PASS: lease release restores the exact original limit
+PASS: launcher exits with expected status
+PASS: memgov resource removed after stop
+PASS: no owned services left running
+PASS: owned agent socket removed
+STANDALONE_PASS checks=105
+PASS: advisor accepts the bounded response contract
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: invalid advisor document rejected before actions
+PASS: incomplete Responses reply rejected
+PASS: Responses refusal rejected
+PASS: Chat Completions answer extracted
+PASS: truncated Chat Completions answer rejected
+PASS: Chat Completions refusal rejected
+PASS: two Chat Completions answers rejected
+PASS: non-text Chat Completions content rejected
+PASS: AI cannot bypass rule grammar or protected targets
+PASS: AI cannot bypass rule grammar or protected targets
+PASS: AI cannot bypass rule grammar or protected targets
+PASS: AI cannot bypass rule grammar or protected targets
+PASS: valid AI rule starts in shadow mode
+PASS: AI rule cannot activate without measured shadow evidence
+PASS: false alarm blocks AI rule promotion
+PASS: AI rule promotes only after its configured evidence checks
+PASS: confirmed solver change preserves holdoff
+PASS: uncertain delivery preserves solver holdoff
+PASS: reclaim refusal cannot cancel solver holdoff
+PASS: explicit solver refusal permits fresh recomputation
+PASS: https endpoints of any provider accepted
+PASS: plain http accepted only to this machine (local model servers)
+PASS: remote http, user info, quotes, newlines and other schemes refused
+PASS: OpenAI's endpoint defaults to the archived campaigns' model
+PASS: another endpoint needs an explicit model
+PASS: missing key named by ai.key_env produces a bounded error
+PASS: API header injection rejected
+PASS: test runs from its directory with a stand-in curl
+PASS: local provider completes a native C exchange
+PASS: unread stdin cannot hang the QNX advisor worker
+PASS: timed-out provider is reaped
+PASS: oversized output rejected
+PASS: provider can recover after timeout
+PASS: asynchronous provider starts independently
+PASS: shutdown cancels and reaps a running provider
+PASS: Responses API exchange with OpenAI's defaults (mocked curl, no network)
+PASS: temporary API request removed
+PASS: Chat Completions exchange with a keyless local server (mocked curl, no network)
+PASS: temporary API request removed after the chat exchange
+MEMGOV_ADVISOR_TEST_PASS checks=57

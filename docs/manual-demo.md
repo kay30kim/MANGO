@@ -9,7 +9,7 @@ programs installed by `scripts\deploy.ps1`, and `memgov-studio`.
 | --- | --- | --- |
 | PowerShell 1 → SSH as `qnxuser` | QNX shell | start and stop applications, create load |
 | PowerShell 2 | Studio server on Windows | start and stop it, see where it records |
-| Browser | live Studio | graphs, Planning, Ask AI once, scenario selection |
+| Browser | live Studio | graphs, Planning, scenario selection |
 | Optional: PowerShell 3 → SSH as `root` | a second QNX shell | `memgovctl top`, application logs |
 
 ## 1. Target and programs
@@ -46,14 +46,7 @@ In the second PowerShell window, observation only (host Planning off):
 .build\studio\memgov-studio.exe live --host <target> --no-optimizer --record manual --open
 ```
 
-With the OpenAI advisor behind **Ask AI once** (only when the host has `OPENAI_API_KEY`; the key is
-never sent to the target or printed):
-
-```powershell
-$studio = (Resolve-Path .build\studio\memgov-studio.exe).Path
-$ai = ConvertTo-Json -Compress @($studio, 'advisor-api', '--out', 'sessions\manual-api')
-.build\studio\memgov-studio.exe live --host <target> --no-optimizer --record manual --advisor-command $ai --advisor-deadline-ms 30000 --open
-```
+Tactical AI planning was retired. Studio uses MILP when Planning is enabled; strategic incident diagnosis is configured in the QNX supervisor. See [Strategic AI only](ai-strategic-only.md).
 
 The browser opens at `http://127.0.0.1:8765/`; if the port is taken, use the address Studio prints.
 For the QEMU guest, use `--host memgov-<name>` in a window where `$env:MEMGOV_SSH_CONFIG` is set as
@@ -86,11 +79,7 @@ Watch `Free RAM`, the pressure level, and each application's memory and cap whil
 falls. Click `Planning off` to switch to `Planning on`: the Windows solver takes control. Turning it
 off again releases the host lease and returns control to memgov's QNX rules.
 
-To try the real AI, click `Ask AI once` while the applications run with Planning on. The solver keeps
-planning during the request. `rejected / no_meaningful_improvement` means the proposal was not better
-than the solver's plan and was not applied. `confirmed` means QNX confirmed the policy was applied; it
-**does not prove a measured memory saving**. `Mock (demo)` is a local demonstration algorithm, not an
-external AI.
+Studio uses the deterministic MILP for host planning. External AI is available only through the strategic supervisor for unresolved memory incidents, not for direct tier/cap plans.
 
 Cache hit, miss and reclaim results are in the application logs:
 
@@ -120,16 +109,14 @@ Studio. Stop the manual applications first:
 
 This mode restarts the governor and the applications on every run. In baseline memgov only observes;
 in managed, memgov's QNX rules and the host planner are in control. The difference is therefore the
-effect of **the whole management stack**, not of OpenAI alone, and no paid AI request is made. The
-scenario applications do not report the health format the AI controller needs, so the real `Ask AI
-once` test uses the manual cache applications of step 3.
+effect of **the whole management stack**, not of an AI provider. Studio does not make AI requests.
 
 For a short, clear capacity comparison, run `The same OTA verification inside a 2 MiB budget` in each
 mode. It keeps the same file, the same CRC and all bytes processed, and compares memory and processing
 time. That saving comes from memgov's fixed budget. Show the mode, the result and the graphs on video,
 and keep failed runs labelled as such.
 
-Scenarios use their own governor configuration. To repeat the manual cache and AI session of step 3
+Scenarios use their own governor configuration. To repeat the manual cache session of step 3
 after a scenario, restart memgov on `memgov-multi.conf` (step 1).
 
 ## Stopping and records

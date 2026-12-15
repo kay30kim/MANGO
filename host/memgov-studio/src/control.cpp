@@ -9,7 +9,6 @@ Limiter PLANNERS(2);
 
 const char *level_name(Level l) {
     switch (l) {
-    case Level::Advisor: return "advisor";
     case Level::Solver: return "solver";
     case Level::Rules: return "rules";
     default: return "plain";
@@ -18,15 +17,14 @@ const char *level_name(Level l) {
 
 const char *level_label(Level l) {
     switch (l) {
-    case Level::Advisor: return "AI advisor";
     case Level::Solver: return "Solver (MILP)";
     case Level::Rules: return "memgov rules";
     default: return "plain QNX";
     }
 }
 
-static Level below(Level l) { return l == Level::Advisor ? Level::Solver : Level::Rules; }
-static Level above(Level l) { return (l == Level::Rules || l == Level::Plain) ? Level::Solver : Level::Advisor; }
+static Level below(Level) { return Level::Rules; }
+static Level above(Level) { return Level::Solver; }
 
 std::pair<Level, Level> Ladder::fail(double now_s, const std::string &reason) {
     Level from = active;

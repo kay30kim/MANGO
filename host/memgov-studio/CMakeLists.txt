@@ -41,9 +41,9 @@ add_custom_command(
 
 set(CORE_SOURCES
   src/json.cpp src/util.cpp src/sys.cpp src/optimizer.cpp src/solver.cpp src/control.cpp
-  src/advisor.cpp src/ml_advisor.cpp src/openai_advisor.cpp src/session.cpp src/report.cpp
+  src/ml_advisor.cpp src/sha256.cpp src/session.cpp src/report.cpp
   src/scenario.cpp src/experiment.cpp src/capacity.cpp src/sdv.cpp src/evidence.cpp src/bench.cpp
-  src/studio.cpp src/manual_advisor.cpp src/http.cpp ${EMBED_CPP})
+  src/studio.cpp src/http.cpp ${EMBED_CPP})
 
 add_library(studio_core STATIC ${CORE_SOURCES})
 target_include_directories(studio_core PUBLIC src)

@@ -327,8 +327,8 @@ static void at(char *out, const char *dir, const char *name) {
 }
 
 int main(int argc, char **argv) {
-    (void)argv;
-    if (argc != 1) { fprintf(stderr, "usage: memgov-run-test (as root, from the directory holding memgov-run)\n"); return 2; }
+    int solver_only = argc == 2 && !strcmp(argv[1], "--solver-only");
+    if (argc != 1 && !solver_only) { fprintf(stderr, "usage: memgov-run-test [--solver-only] (as root, from the directory holding memgov-run)\n"); return 2; }
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (geteuid() != 0 || !getcwd(bin, sizeof bin)) { fprintf(stderr, "run as root from the deployed test directory\n"); return 2; }
     if (access(MEMGOV_PATH, F_OK) == 0 || access("/dev/name/local/memgov-run", F_OK) == 0) {
@@ -342,6 +342,11 @@ int main(int argc, char **argv) {
     at(ai_log, data, "supervisor-kb/sup-ai.kb"); at(sup_log, data, "memgov-supervisor.log");
     printf("Test data: %s\n", data);
     atexit(emergency_stop);
+    if (solver_only) {
+        solver_case();
+        printf("SOLVER_TARGET_PASS checks=%u\n", checks);
+        return 0;
+    }
     char *help[] = {run_exe, "--help", NULL};
     check(wait_code(launch(help, "/dev/shmem/help.log"), 3000) == 0, "help without starting services");
     char *bad[] = {run_exe, "--unknown", NULL};
@@ -383,6 +388,23 @@ int main(int argc, char **argv) {
     check(wait_running(0, 1), "restart with existing knowledge directory");
     check(getrlimit(RLIMIT_DATA, &limited) == 0 && capped_to(limited, 64ull * 1024 * 1024),
           "local policy enforces a real process memory limit");
+    /* Silence is different from EOF. Keep the agent and its socket alive
+     * past both the 3 s lease and the supervisor's 5 s receive timeout. */
+    pid_t stalled = service_pid("memgov-agent");
+    check(contains(sup_log, "\"command\":\"unix:") && read_status(&first) && first.lease_active,
+          "local supervisor uses a direct socket and holds the lease");
+    check(stalled > 0 && kill(stalled, SIGSTOP) == 0, "suspend agent with the connection open");
+    mgu_sleep_ms(6500);
+    int progressing = read_status(&after) && after.pid == first.pid && after.seq > first.seq && !after.lease_active;
+    struct rlimit during;
+    int protected = getrlimit(RLIMIT_DATA, &during) == 0 && during.rlim_cur == limited.rlim_cur &&
+                    during.rlim_max == limited.rlim_max;
+    check(kill(stalled, SIGCONT) == 0, "resume the same agent");
+    check(progressing, "governor keeps sampling and expires the lease during agent silence");
+    check(protected, "the local process limit survives lease expiry");
+    check(contains(sup_log, "\"reason\":\"silent\"") && wait_running(0, 1) &&
+          read_status(&after) && after.pid == first.pid && after.lease_active && !strcmp(after.lease_holder, "local"),
+          "supervisor detects silence, reconnects and reacquires control without a governor restart");
     pid_t sup_pid = service_pid("memgov-supervisor");
     check(sup_pid > 0 && kill(sup_pid, SIGKILL) == 0, "inject supervisor crash");
     uint64_t until = mgu_now_ms() + 8000;

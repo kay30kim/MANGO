@@ -20,7 +20,7 @@ HOUT  := .build/host
 CFLAGS_COMMON := -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-format-truncation
 QFLAGS := -Vgcc_nto$(ARCH) $(CFLAGS_COMMON)
 
-# static programs; memgov-agent (libsocket) and memgov-identify (libpci) are linked dynamically
+# Static programs. The local controller and agent use shared libsocket, identify uses libpci.
 QNX_STATIC := \
   memgov:src/memgov/memgov.c \
   memgovctl:src/memgov/memgovctl.c \
@@ -35,6 +35,7 @@ QNX_STATIC := \
   memgov_rules_test:tests/memgov_rules_test.c \
   memgov_policy_test:tests/memgov_policy_test.c \
   memgov_integration_test:tests/memgov_integration_test.c \
+  memgov-status-bench:tests/memgov_status_bench.c \
   memgov-run-test:tests/memgov_run_test.c \
   memory_workload:src/workloads/memory_workload.c
 
@@ -52,9 +53,9 @@ qnx:
 	$(QCC) $(QFLAGS) src/agent/memgov_agent.c -o $(QOUT)/memgov-agent -lsocket
 	$(QCC) $(QFLAGS) src/tools/memgov_session_main.c -o $(QOUT)/memgov-session -lsocket
 	$(QCC) $(QFLAGS) tests/memgov_session_test.c -o $(QOUT)/memgov_session_test -lsocket
-	$(QCC) $(QFLAGS) -static src/supervisor/memgov_supervisor.c -o $(QOUT)/memgov-supervisor -lm
+	$(QCC) $(QFLAGS) src/supervisor/memgov_supervisor.c -o $(QOUT)/memgov-supervisor -lsocket -lm
 	$(QCC) $(QFLAGS) -static tests/memgov_agent_test.c -o $(QOUT)/memgov_agent_test -lm
-	$(QCC) $(QFLAGS) -static tests/memgov_advisor_test.c -o $(QOUT)/memgov-advisor-test -lm
+	$(QCC) $(QFLAGS) tests/memgov_advisor_test.c -o $(QOUT)/memgov-advisor-test -lsocket -lm
 	$(QCC) $(QFLAGS) -static src/sdv/surround_view.c -o $(QOUT)/surround-view -lm
 	$(QCC) $(QFLAGS) -static src/sdv/nav_maps.c -o $(QOUT)/nav-maps
 	$(QCC) $(QFLAGS) -static src/sdv/assistant.c -o $(QOUT)/assistant

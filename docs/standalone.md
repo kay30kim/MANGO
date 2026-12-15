@@ -73,8 +73,12 @@ API-key environment, stop and start explicitly. Restart requires a running launc
 `-c`, `-s` or `-d` options. Failed startup/restart returns a nonzero status.
 
 For foreground debugging, use `./mango --foreground`; **Ctrl+C** stops that run.
-QNX needs `/bin/sh`, pipe, local sockets (`io-sock`)
-and the standard target libraries. Default local operation needs no network.
+Both the QNX supervisor and agent link to shared `libsocket`.
+The supervisor opens `runtime/agent.sock` directly. This removes the local bridge process
+and two pipes. Keep `io-sock`, pipe (hardware identification), the standard runtime libraries
+and `/bin/sh` for command providers. The default configuration needs no external network.
+Deploy the agent and supervisor together because rule writes now require the current epoch.
+Both deployment modes preserve existing supervisor settings and install defaults as `.conf.dist`.
 
 | Location | Programs and tools |
 | --- | --- |
@@ -246,8 +250,10 @@ It keeps bounded history for at most 256 processes, waits for six samples spanni
 five seconds, and discards incomplete, stale or dry-run telemetry. Searches run
 at most once per five seconds with a 50 ms deadline. A timeout discards the result
 and keeps the existing policy. Changes require at least 5% and 10 predicted cost
-units of improvement, with at most one command per 15 seconds. Caps precede tier
-relaxations; each subsequent decision uses fresh telemetry. The governor checks
+units of improvement. The solver runs only after a new valid sample arrives. A command
+starts a 15-second holdoff. An explicit rejection with `applied=false` allows another
+search on the ordinary five-second cycle. Uncertain delivery keeps the holdoff.
+Caps precede tier relaxations. The governor checks
 the lease token, sample age, process identity and current policy before enforcing.
 
 This ports the studio's fast grid planner, not the HiGHS MILP: it considers tier pairs and
@@ -272,13 +278,13 @@ Install curl and its TLS dependencies through your QNX image setup; the bundle
 contains the C programs. Keep the key in the environment, not a config or command
 argument. Curl receives it over stdin and verifies TLS.
 
-An investigated memory incident triggers consultation within cooldown/hourly
-limits. AI runs separately; errors and timeouts leave local control running.
+Only an unresolved or failed incident (e.g. timeout, denied grant, termination, contiguous allocation failure or a severe unexplained failure) triggers consultation within cooldown/hourly limits. Novelty alone is insufficient. AI runs separately; errors and timeouts leave local control running. The persisted diagnosis history is reloaded across restarts and matching hypotheses are included as untrusted context.
+
+The incident includes a bounded typed failure log. Up to three engineering improvements per answer are persisted as advisory text only; they cannot execute commands or set policies.
 
 Answers are validated before use. Proposed rules pass grammar, target-safety
-and incident replay checks, then shadow observation before promotion. This C
-rule advisor is separate from the studio's tier/cap advisor (`memgov-studio advisor-api`);
-porting that advisor contract is not part of the local solver.
+and incident replay checks, then shadow observation before promotion. AI-origin rules require at least four shadow hits with zero false alarms (or a higher configured hit floor); deterministic mining retains its configured threshold. Matching prior hypotheses carry observed outcomes for the same rule identity, version and body. These observations are not a causal proof of prevention. The C
+rule advisor is strategic only; Studio's tactical tier/cap advisor is retired. See [Strategic AI only](ai-strategic-only.md).
 
 Events: `runtime/memgov-supervisor.log`; answers/errors:
 `runtime/supervisor-kb/sup-ai.kb`.
@@ -289,6 +295,10 @@ Events: `runtime/memgov-supervisor.log`; answers/errors:
 - `stop` or SIGTERM stops services in reverse order and restores owned limits.
   Logs and knowledge remain. Detached mode ignores terminal hangup; `--foreground`
   retains Ctrl+C and terminal-hangup shutdown.
+- The governor claims `memgov-owner` before journal recovery. If old records are unreadable
+  or recovery fails, the governor switches to observation only and standalone readiness fails.
+  Inspect the journal and logs before restarting. A journal write failure stops enforcement
+  and triggers an attempt to restore owned limits.
 - The guard restarts memgov after failure; recovery exceeding ten seconds or
   guard exit shuts the stack down and recovers the journal.
 - Agent/supervisor exit reports **degraded**; basic memgov policy continues.
@@ -308,7 +318,7 @@ deployment failure handling with fake SSH/SCP; it never connects to a target.
 scripts\test-memgov.ps1 -HostAddress <target>
 ```
 
-After the 65 integration checks, this runs `memgov-run-test`, `memgov-advisor-test` and `memgov_session_test` on the
+After the integration checks, this runs `memgov-run-test`, `memgov-advisor-test` and `memgov_session_test` on the
 target as root (no memgov may be running): the runtime's lifecycle, duplicate and foreign owners,
 the crash of each helper, exact limit restoration, each advisor provider, the C solver and fenced
 `SET_CAP` on real QNX limits; then the advisor contract, provider timeouts and cleanup, and mocked
@@ -322,3 +332,6 @@ failed restart cleanup and retained knowledge. The C session tests cover exact C
 bounded history, reports, live QNX collection/reconnection/replay, HTTP authentication,
 two clients, recording, supervisor logs and screen delivery. These run on the selected
 idle QNX target; a QEMU pass does not replace physical-laptop verification.
+
+The [QNX review](qnx-review.md) includes baseline comparisons, a stopped-agent test
+and instructions for measuring the idle runtime and simulated cluster.

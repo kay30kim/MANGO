@@ -4,8 +4,7 @@
 #
 # It needs Windows, the QNX SDP 8.0, QEMU, MinGW-w64 with CMake, and a QNX image built in the image
 # repository (README, "Quick start"). It does not need administrator rights, VirtualBox, physical
-# hardware or any AI service credential: the AI advisor of the controller-failure drill is the
-# built-in mock.
+# hardware or any AI service credential: the controller-failure drill is deterministic.
 #
 # Steps, each a separate check (a failed check stops the run with a nonzero exit code and the path
 # of its log):
@@ -19,7 +18,7 @@
 #    8 app            memgov starts, answers memgovctl and publishes the same platform; the workloads are installed
 #    9 tests          unit tests on the guest and on this PC, then scripts\test-memgov.ps1 (integration)
 #   10 cockpit        the digital-cockpit A/B: the same workload observed only (dry-run), then enforced
-#   11 drill          controller failures: AI advisor hang, solver hang, studio hang, memgov hang
+#   11 drill          controller failures: solver hang, studio hang, memgov hang
 #   12 restart        the guest is halted and started again on the same virtual disk; what was
 #                     deployed, the SSH host key and memgov's readiness must survive
 # Results: sessions\demo-<stamp>\ with demo-report.md (open this first), demo-report.json, one log per

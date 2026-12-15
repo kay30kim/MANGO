@@ -145,7 +145,7 @@ typedef struct {
  *     their release counts only as far as their private memory really dropped (verified credit);
  *   - at timeout_ms with whatever fits, if that is at least min_bytes.
  * A process with a budget gets it raised by the grant for hold_ms, then back. A process without
- * one is not capped by it: the grant is permission, the memory was made free for it.
+ * one receives admission based on observed headroom. Neither case reserves physical RAM.
  * bytes = 0 gives back a grant held. One request per process at a time. */
 typedef struct {
     uint64_t bytes;             /* wanted, beyond what the process holds now */
@@ -246,8 +246,8 @@ typedef union { memgov_command_t in; memgov_result_t out; } memgov_command_msg_t
 #define DCMD_MEMGOV_COMMAND   __DIOTF(_DCMD_MISC, 0x4d, memgov_command_msg_t)
 
 /* DCMD_MEMGOV_RULES: replace the learned ruleset (text, memgov_rules.h syntax; atomic at the next
- * tick). While a fenced lease is held only its holder may do it (token); with no controller the
- * target's own agent may (root). A rule can only become active after it ran in shadow on this target
+ * tick). A supplied token must match a live fenced lease. An authorized local admin may send
+ * (0,0) only with no controller. A rule can only become active after it ran in shadow on this target
  * and fired there (or when memgov loaded it from its own ruleset file at start). */
 #define MEMGOV_RULES_TEXT 10240
 typedef struct {

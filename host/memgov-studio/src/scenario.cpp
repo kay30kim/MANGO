@@ -58,7 +58,7 @@ const Value *find(const Value &battery, const std::string &name) {
 std::vector<std::string> all_names(const Value &battery) {
     std::vector<std::string> v;
     for (auto &s : battery["scenarios"].items())
-        for (auto &w : s["workloads"].items())
+        if (s["demo_only"] != true) for (auto &w : s["workloads"].items())
             if (auto n = w["name"].as_str()) v.push_back(*n);
     std::sort(v.begin(), v.end());
     v.erase(std::unique(v.begin(), v.end()), v.end());
@@ -168,6 +168,23 @@ Result<ModeSpec> mode_spec(const Value &sc, const std::string &mode) {
     if (!shell_safe(m.config)) return R::err("invalid memgov config name for " + mode + ": " + m.config);
     for (auto &[k, val] : m.vars)
         if (!shell_safe(k) || !val.as_str() || !shell_safe(*val.as_str())) return R::err("invalid workload variable " + k + " for " + mode);
+    if (auto cycle = sc["cycle_seconds"].as_u64()) {
+        auto sec = sc["seconds"].as_f64();
+        if (!*cycle || !sec || !std::isfinite(*sec) || *sec <= 0 ||
+            std::fmod(*sec, (double)*cycle) != 0 || *sec / *cycle > sc["max_cycles"].u64_or(40))
+            return R::err("duration must be a positive whole number of cockpit cycles");
+        m.vars["cycles"] = Value(std::to_string((uint64_t)(*sec / *cycle)));
+    }
+    for (auto &workload : sc["workloads"].items())
+        for (auto &arg : workload["args"].items()) {
+            auto text = arg.str_or("");
+            text = replace_all(text, "{seconds}", "60");
+            for (auto &[k, val] : m.vars)
+                text = replace_all(text, "{" + k + "}", val.str_or(""));
+            if (text.find('{') != std::string::npos || text.find('}') != std::string::npos)
+                return R::err("scenario " + sc["name"].str_or("?") + ": mode " + mode +
+                              " leaves workload variable unresolved in " + arg.str_or(""));
+        }
     return m;
 }
 
@@ -229,6 +246,24 @@ Result<std::pair<bool, std::vector<Value>>> assess(const Value &sc, const std::s
     for (auto &w : *workloads) {
         auto name = w["name"].as_str();
         if (!name) return R::err("workload without a name");
+        if (*name == "soc-carveout" && sc["cycle_seconds"].is_u64()) {
+            // The lab instrument is intentionally unmanaged. Validate its own
+            // terminal allocation counters and duration, not managed telemetry.
+            uint64_t base = 0, chunk = 0;
+            const auto &args = w["args"].items();
+            for (size_t i = 0; i + 1 < args.size(); ++i) {
+                if (args[i] == "--base-mib") base = parse_u64(args[i + 1].str_or("")).value_or(0);
+                if (args[i] == "--chunk-mib") chunk = parse_u64(args[i + 1].str_or("")).value_or(0);
+            }
+            const Value &c = summary["sdv"]["carveout"];
+            uint64_t held = c["min_held_bytes"].u64_or(0);
+            if (!base || !chunk || base > 65536 || chunk > base ||
+                c["source"] != "soc-carveout.log" || c["target_bytes"].u64_or(0) != base * MIB ||
+                held < (base - chunk) * MIB || c["max_held_bytes"].u64_or(UINT64_MAX) > (base + chunk) * MIB ||
+                c["span_ns"].f64_or(0) < std::max(seconds - 10.0, 0.0) * 1e9)
+                return R::err("unmanaged RAM carve-out did not demonstrate the configured footprint and duration");
+            continue;
+        }
         if (!summary["peak_private"].get(*name)) return R::err("workload " + *name + " was never observed");
         if (*name == "cluster" && summary["cluster_counter_source"] != "cluster.log") return R::err("missing terminal cluster.log for scenario");
         if (*name == "cluster") {
@@ -247,6 +282,14 @@ Result<std::pair<bool, std::vector<Value>>> assess(const Value &sc, const std::s
             if (summary["cluster_report_span_ns"].f64_or(0.0) < expected_span * 1e9)
                 return R::err("cluster reports ended before the requested workload duration");
         }
+    }
+    if (auto cycle = sc["cycle_seconds"].as_u64()) {
+        uint64_t expected = (uint64_t)(seconds / *cycle);
+        const auto &d = summary["sdv"];
+        if (d["camera_events"].u64_or(0) != expected || d["fleet_stops"].u64_or(0) != expected ||
+            d["assistant_questions"].u64_or(0) != 2 * expected || !d["nav_replans"].u64_or(0) ||
+            d["ota_segments"].u64_or(0) != expected)
+            return R::err("incomplete SDV service-event coverage (camera, fleet, assistant or navigation)");
     }
     if (!spec.value().judged) return std::make_pair(true, std::vector<Value>{});
     const Array *expect = sc["expect"].as_array();
@@ -322,19 +365,30 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
     auto spec_r = mode_spec(sc0, mode);
     if (!spec_r) return R::err(spec_r.error());
     ModeSpec spec = spec_r.value();
+    const bool isolated = sc0["demo_only"] == true;
+    if (isolated) {
+        auto idle = ssh_run(a, "root", host, "test ! -e /dev/memgov && echo COCKPIT_IDLE", TIMEOUT_S);
+        if (!idle || !contains(idle.value(), "COCKPIT_IDLE"))
+            return R::err("cockpit-live requires a dedicated idle target; existing governor left untouched");
+    }
     bool baseline = spec.base == "baseline", judged = spec.judged;
     bool planning_before;
     {
         std::lock_guard<std::mutex> action(shared->planning_action);
         shared->scenario_running = true;
-        manual::withdraw(*shared);
         planning_before = shared->optimizer_on.exchange(false);
     }
     auto names = all_names(battery);
-    bool owns_recorder = false;
+    if (isolated) {
+        names.clear();
+        for (auto &w : sc0["workloads"].items()) names.push_back(w["name"].str_or(""));
+    }
+    bool owns_recorder = false, started_governor = false;
     auto result = [&]() -> R {
         auto total = target_ram(a, host);
         if (!total) return R::err(total.error());
+        if (total.value() / MIB < sc0["min_ram_mib"].u64_or(0))
+            return R::err("target has insufficient RAM for the fixed cockpit domain");
         double ram_k = ram_scale(battery, sc0, total.value());
         Value scaled = scale_scenario(battery, sc0, ram_k);
         const Value &sc = scaled;
@@ -342,10 +396,7 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
                                         {"expect", sc["expect"]}, {"faults", sc["faults"]}}));
         auto f = apply_fault(*shared, "clear");
         if (!f) return R::err(f.error());
-        std::optional<std::string> advisor_spec;
-        if (auto s = sc["advisor"].as_str()) advisor_spec = *s;
-        else if (sc["advisor"] == true) advisor_spec = "mock";
-        set_advisor(*shared, advisor_spec, true);
+        reset_ladder(*shared);
         if (auto r = ssh_run(a, "root", host, stop_command(names), TIMEOUT_S); !r) return R::err(r.error());
         std::string config = spec.config;
         const Object *ram_cfg = battery["ram_scaling"]["config"].as_object();
@@ -360,6 +411,7 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
         shared->optimizer_on = spec.base != "rules";
         std::string start = std::string("cd ") + ROOT_DIR + "; (nohup ./memgov-guard -- ./memgov -c " + config + (baseline ? " -n" : "") +
                             " > /tmp/memgov-guard.log 2>&1 < /dev/null &); sleep 1; ./memgovctl status";
+        started_governor = true;
         auto out = ssh_run(a, "root", host, start, TIMEOUT_S);
         if (!out) return R::err(out.error());
         std::optional<Value> hello;
@@ -500,6 +552,8 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
         apply_fault(*shared, "clear");
         ssh_run(a, "root", host, stop_command(names), TIMEOUT_S);
     }
+    if (!result && !owns_recorder && started_governor && isolated)
+        ssh_run(a, "root", host, stop_command(names), TIMEOUT_S);
     shared->dry_run = a.dry_run;
     shared->optimizer_on = planning_before;
     shared->scenario_running = false;

@@ -15,8 +15,8 @@ The [protocol](protocol.md) and the [experiments](experiments.md) have their own
 
 1. **The target keeps final authority.** memgov re-checks everything it is told (bounds, tokens,
    time-to-live, grammar, activation guard) and can always act alone.
-2. **No networking or serialization in the real-time path.** memgov keeps publishing into its bounded
-   ring and answering devctls. Everything else is a separate process at normal priority.
+2. **Network-independent enforcement.** memgov formats records in a bounded ring and handles
+   devctls. Socket work, external providers and optimization run in other processes.
 3. **Location is configuration.** The supervisor is one portable C program. Whether it runs on the
    target or on a PC is decided by one line (`link=`), not by a different implementation.
 4. **Rules are data, never code.** Whatever proposes a rule — an operator, the deterministic miner or
@@ -60,7 +60,7 @@ flowchart LR
 | memgov-agent | target | C (QNX) | evidence probes, incident detection and investigation, rule-outcome measurement, knowledge base, protocol endpoint, `--link` bridge | new |
 | memgov-supervisor | target or PC | portable C11 (qcc / MinGW) | lease client (primary, standby, observer), forecaster, planner, miner, verification pipeline, AI gate and providers, supervisor knowledge | new |
 | memgov-learn-report | PC | portable C11 | exact metrics of an experiment run | new |
-| memgov-studio | PC | C++17 | HiGHS MILP planning, offline Adaptive ML (`advisor-ml`), model advisor for any OpenAI-compatible API (`advisor-api`), `sdv-report`, `verify-evidence`, battery, live UI | integrated |
+| memgov-studio | PC | C++17 | HiGHS MILP planning, offline Adaptive ML evaluation (`forecast-bench`), `sdv-report`, `verify-evidence`, battery, live UI | integrated |
 
 No new language, framework or service was introduced. The C parts share three headers:
 
@@ -91,7 +91,7 @@ flowchart TB
 
 | | memgov | agent | supervisor | AI | what the target can still do without the PC |
 |---|---|---|---|---|---|
-| A | target | target | target (`link=memgov-agent --link`) | none | everything |
+| A | target | target | target (`link=unix:/data/home/root/memgov/agent.sock`) | none | everything |
 | B | target | target | PC (`link=ssh ... --link`) | openai (or command) | everything except AI consultation |
 | C | target | target | PC | none | everything |
 | D | target | target | lost | — | memgov's policy and every learned rule already validated and stored on the target. Learning new rules pauses until a supervisor is back (one can also run on the target: A). |
@@ -231,7 +231,7 @@ to move. That is what learned rules are for.
 
 * **Gate (deterministic).** A closed incident is sent to the AI only if all of these hold:
   * a provider is configured;
-  * the incident is novel, has low confidence (< 60) or is unexplained/unattributed;
+  * an incident has an unresolved recovery or service failure, or is a severe unexplained failure; novelty alone is insufficient;
   * its fingerprint was not consulted within `ai.cooldown_s`;
   * fewer than `ai.max_per_hour` consultations happened in the last hour;
   * no consultation is in progress.
@@ -249,8 +249,7 @@ to move. That is what learned rules are for.
 * **What it cannot do.** The model has no shell, no direct access to the target and no
   executable code. It cannot activate anything, and it never sees the lease token.
 * **Providers.**
-  * `api` (or `openai`): any OpenAI-compatible endpoint, as in the studio's advisor (`memgov-studio
-    advisor-api`). `ai.api=responses` is OpenAI's Responses API (strict JSON schema, store=false, the
+  * `api` (or `openai`): any supported OpenAI-compatible endpoint from the target supervisor. `ai.api=responses` is OpenAI's Responses API (strict JSON schema, store=false, the
     default); `ai.api=chat` is Chat Completions with a strict `response_format` schema, served by OpenAI,
     Gemini, Mistral, Groq, OpenRouter and local servers (Ollama, vLLM, LM Studio, llama.cpp).
     `ai.base_url` is https, or plain http only to this machine; `ai.key_env` names the variable that
@@ -260,13 +259,13 @@ to move. That is what learned rules are for.
   * `command`: any local program that reads the request JSON on stdin and prints the answer.
   * `replay`: recorded answers for tests, always labelled `replay` and never reported as AI output.
   * `none`.
-* **R4** (configuration tuning suggestions) is not implemented. It is listed as a proposal.
+* **R4**: up to three bounded engineering recommendations are recorded as advisory text only. Prior hypotheses and measured outcomes for their exact rules are supplied as context; this does not establish causation.
 
 ## Safety analysis
 
 | Hazard | Mitigation | Residual risk |
 |---|---|---|
-| two controllers steer at once (split brain) | lease in memgov with epoch and nonce; every command and deployment presents the token; legacy token-less requests refused while a fenced lease is live | a controller that holds a valid token can still send bad commands: bounded by memgov's checks below |
+| two controllers steer at once (split brain) | lease in memgov with epoch and nonce; supervisor commands and deployments present the token; Studio still uses a legacy lease and is refused while a fenced lease is live | a controller that holds a valid token can still send bad commands: bounded by memgov's checks below |
 | a stale command arrives late (partition heals) | basis time and TTL on the target clock; token fencing | none known within TTL resolution (one tick) |
 | a learned or AI rule hurts a safety-relevant process | actions cannot target critical, protected or unmanaged processes (checked by the supervisor's static safety and by memgov at every firing); only note, reclaim (cooperative and verified) and freeze (cap at current usage, standard unfreeze policy) exist; nothing irreversible | a freeze can still slow a normal-class program; reclaim makes a cache colder |
 | a rule fires too often or does nothing | cooldown per rule; memgov demotes on flapping or zero credit; the supervisor disables after two demotions | demotion needs 3–4 bad firings first |

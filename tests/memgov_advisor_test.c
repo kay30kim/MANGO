@@ -25,6 +25,92 @@ static void check(int ok, const char *what) {
     ++checks;
 }
 
+/* Simulate responses from the agent without a live transport or wall-clock waits. */
+static void solver_ack_checks(void) {
+    char refused[] = "{\"type\":\"ack\",\"re\":11,\"ok\":false,\"applied\":false}";
+    char uncertain[] = "{\"type\":\"ack\",\"re\":11,\"ok\":false}";
+    char applied[] = "{\"type\":\"ack\",\"re\":11,\"ok\":true,\"applied\":true}";
+    req_t command = {.used=1, .kind=RQ_COMMAND, .aux=CMD_SOLVER, .seq=11};
+    solver_changed_ms = 100;
+    reqs[0] = command;
+    on_line(applied);
+    check(solver_changed_ms == 100, "confirmed solver change preserves holdoff");
+    reqs[0] = command;
+    on_line(uncertain);
+    check(solver_changed_ms == 100, "uncertain delivery preserves solver holdoff");
+    reqs[0] = command;
+    reqs[0].aux = CMD_RECLAIM;
+    on_line(refused);
+    check(solver_changed_ms == 100, "reclaim refusal cannot cancel solver holdoff");
+    reqs[0] = command;
+    on_line(refused);
+    check(!solver_changed_ms, "explicit solver refusal permits fresh recomputation");
+}
+
+static void strategic_memory_checks(void) {
+    char path[300];
+    kb_path(path, sizeof path, "sup-ai.kb");
+    // Scratch KB only. Simulate a process restart by clearing the in-memory ring.
+    const char *entry = "{\"ok\":true,\"fingerprint\":\"test-failure\",\"hypothesis\":\"unverified fixture\"}";
+    ailog_add(entry);
+    for (int k = 0; k < 64; ++k) { free(ailog[k]); ailog[k] = NULL; }
+    nailog = ailog_head = 0;
+    ailog_load();
+    check(nailog == 1 && !strcmp(ailog[0], entry), "strategic diagnosis persists and reloads after restart");
+    for (int k = 0; k < 64; ++k) { free(ailog[k]); ailog[k] = NULL; }
+    nailog = ailog_head = 0;
+    // An invalid checksum cannot seed strategic memory.
+    FILE *f = fopen(path, "wb");
+    check(f != NULL, "open scratch memory file for corruption test");
+    fputs("memgov-supervisor ai 1\n{}\ncrc32 00000000\n", f);
+    fclose(f);
+    ailog_load();
+    check(nailog == 0, "corrupt strategic memory is ignored");
+    remove(path);
+}
+
+static void strategic_feedback_checks(void) {
+    const char *body = "when level >= low then note cooldown 77";
+    cand_t *c = ai_candidate(body);
+    check(c && c == ai_candidate(body), "same AI rule reuses its persistent candidate identity");
+    c->tp = 3; c->fa = 1; c->quiet = 5; c->followed = 2;
+    char saved_id[MGR_ID];
+    snprintf(saved_id, sizeof saved_id, "%s", c->id);
+    kb_save();
+    /* The candidate KB is the durable source of measurements. Exercise its reader,
+     * not just the transient in-memory fields. */
+    memset(cands, 0, sizeof cands);
+    ncands = 0;
+    kb_load();
+    c = cand_find(saved_id);
+    check(c && c->tp == 3 && c->fa == 1 && c->quiet == 5 && c->followed == 2,
+          "rule measurements survive reload of the checked candidate knowledge file");
+    char record[512], out[1024]; mw_buf w;
+    snprintf(record, sizeof record, "{\"rules\":[{\"id\":\"%s\",\"version\":%u,\"body\":\"%s\"}]}", c->id, c->version, body);
+    mj_doc d; mj_tok tok[64];
+    check(mj_parse(&d, record, strlen(record), tok, 64) > 0, "parse historical diagnosis");
+    mw_init(&w, out, sizeof out);
+    ai_rule_feedback(&w, &d);
+    check(!w.overflow && strstr(out, "\"shadow_incident_followed\":3") && strstr(out, "\"active_quiet\":5"),
+          "historical diagnosis retrieves measured rule outcomes");
+    c->version++;
+    mw_init(&w, out, sizeof out);
+    ai_rule_feedback(&w, &d);
+    check(!strcmp(out, "[]"), "changed version cannot inherit old outcome attribution");
+    c->version--;
+    snprintf(c->body, sizeof c->body, "different rule");
+    mw_init(&w, out, sizeof out);
+    ai_rule_feedback(&w, &d);
+    check(!strcmp(out, "[]"), "changed body cannot inherit old outcome attribution");
+    snprintf(c->body, sizeof c->body, "%s", body);
+    snprintf(record, sizeof record, "{\"rules\":[{\"id\":\"%s\",\"body\":\"%s\"}]}", c->id, body);
+    check(mj_parse(&d, record, strlen(record), tok, 64) > 0, "parse legacy diagnosis without rule version");
+    mw_init(&w, out, sizeof out);
+    ai_rule_feedback(&w, &d);
+    check(!strcmp(out, "[]"), "legacy diagnosis cannot claim measured outcomes without version evidence");
+    ncands--;
+}
+
 static int valid(const char *json) {
     mj_tok t[1024];
     mj_doc d;
@@ -100,10 +186,16 @@ static void contract_checks(void) {
     check(safe && safe->state == C_SHADOW, "valid AI rule starts in shadow mode");
     promote_check(safe);
     check(safe->state == C_SHADOW, "AI rule cannot activate without measured shadow evidence");
-    safe->tp = 1; safe->fa = 1; promote_check(safe);
+    safe->tp = 1; safe->fa = 0; promote_check(safe);
+    check(safe->state == C_SHADOW, "one measured hit is insufficient for an AI rule");
+    safe->tp = 4; safe->fa = 1; promote_check(safe);
     check(safe->state == C_SHADOW, "false alarm blocks AI rule promotion");
     safe->fa = 0; promote_check(safe);
-    check(safe->state == C_ACTIVE, "AI rule promotes only after its configured evidence checks");
+    check(safe->state == C_ACTIVE, "AI rule promotes only after its stricter evidence floor");
+    cand_t *mined = cand_add("safe-miner", MGR_O_MINER, "when level >= low then note cooldown 61", 1);
+    check(mined && mined->state == C_SHADOW, "mined rule begins in shadow");
+    mined->tp = 1; promote_check(mined);
+    check(mined->state == C_ACTIVE, "deterministic mining retains configured promotion threshold");
 }
 
 /* Endpoint, model and key checks: all fail before any process is started. */
@@ -262,6 +354,15 @@ int main(int argc, char **argv) {
     mkdir(cfg.kb_dir, 0700);
 #endif
     contract_checks();
+    check(valid("{\"hypothesis\":\"x\",\"cause\":\"unexplained\",\"confidence\":70,\"probes\":[],\"rules\":[],\"improvements\":[\"inspect heap evidence\"]}"),
+          "strategic improvements are accepted as bounded advice");
+    check(!valid("{\"hypothesis\":\"x\",\"cause\":\"unexplained\",\"confidence\":70,\"probes\":[],\"rules\":[],\"improvements\":[1]}"),
+          "invalid strategic improvement is rejected");
+    check(!valid("{\"hypothesis\":\"x\",\"cause\":\"unexplained\",\"confidence\":70,\"probes\":[],\"rules\":[],\"improvements\":[\"a\",\"b\",\"c\",\"d\"]}"),
+          "strategic improvements cannot exceed the bounded count");
+    strategic_memory_checks();
+    strategic_feedback_checks();
+    solver_ack_checks();
     endpoint_checks();
 #ifndef _WIN32
     process_checks();

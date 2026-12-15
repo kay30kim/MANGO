@@ -1,0 +1,24 @@
+19816473 memgov-run
+as_stats.map_private=0xca (808.000kB)
+19824667 memgov-guard
+as_stats.map_private=0x10a (1.039MB)
+19824668 memgov
+as_stats.map_private=0x395 (3.582MB)
+19836957 memgov-agent
+as_stats.map_private=0x2ed (2.925MB)
+19836958 memgov-supervisor
+as_stats.map_private=0x56f (5.433MB)
+status n=10000 p50_ns=3387 p99_ns=4538 max_ns=11762 lease=1
+status n=10000 p50_ns=3527 p99_ns=7063 max_ns=13676 lease=1
+status n=10000 p50_ns=3376 p99_ns=4729 max_ns=12173 lease=1
+cluster: 60 fps, 4 MiB frames, memgov connected
+@@C t_ns=25028968950597 frames=61 missed=0 alloc_fail=0 late=0 worst_us=1929 sec_frames=61 sec_missed=0 prealloc_ok=1
+@@C t_ns=25029969115389 frames=121 missed=0 alloc_fail=0 late=0 worst_us=2020 sec_frames=60 sec_missed=0 prealloc_ok=1
+@@C t_ns=25030969063392 frames=181 missed=0 alloc_fail=0 late=0 worst_us=1878 sec_frames=60 sec_missed=0 prealloc_ok=1
+@@C t_ns=25031969327822 frames=241 missed=0 alloc_fail=0 late=0 worst_us=2002 sec_frames=60 sec_missed=0 prealloc_ok=1
+@@C t_ns=25032969167840 frames=301 missed=0 alloc_fail=0 late=0 worst_us=2059 sec_frames=60 sec_missed=0 prealloc_ok=1
+@@C t_ns=25033969176767 frames=361 missed=0 alloc_fail=0 late=0 worst_us=1999 sec_frames=60 sec_missed=0 prealloc_ok=1
+@@C t_ns=25034969170947 frames=421 missed=0 alloc_fail=0 late=0 worst_us=1824 sec_frames=60 sec_missed=0 prealloc_ok=1
+@@C t_ns=25035969509618 frames=481 missed=0 alloc_fail=0 late=0 worst_us=2064 sec_frames=60 sec_missed=0 prealloc_ok=1
+@@C t_ns=25036969596753 frames=541 missed=0 alloc_fail=0 late=0 worst_us=1985 sec_frames=60 sec_missed=0 prealloc_ok=1
+cluster: done frames=600 missed=0 alloc_fail=0 late=0 checksum=70766592

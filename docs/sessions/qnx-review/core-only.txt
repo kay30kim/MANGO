@@ -1,0 +1,16 @@
+{"type":"hello","version":5,"t_ns":25057660030966,"total":7468675072,"free":7027326976,"level":"ok","seq":33,"dry_run":false,"memgov_pid":20111385,"lease":{"active":false,"holder":"","mode":"","ms_left":0}}
+cluster: 60 fps, 4 MiB frames, memgov connected
+@@C t_ns=25058663529994 frames=61 missed=0 alloc_fail=0 late=0 worst_us=2388 sec_frames=61 sec_missed=0 prealloc_ok=1
+@@C t_ns=25059663162008 frames=121 missed=0 alloc_fail=0 late=0 worst_us=2153 sec_frames=60 sec_missed=0 prealloc_ok=1
+@@C t_ns=25060663155577 frames=181 missed=0 alloc_fail=0 late=0 worst_us=2105 sec_frames=60 sec_missed=0 prealloc_ok=1
+@@C t_ns=25061663428624 frames=241 missed=0 alloc_fail=0 late=0 worst_us=2266 sec_frames=60 sec_missed=0 prealloc_ok=1
+@@C t_ns=25062662947825 frames=301 missed=0 alloc_fail=0 late=0 worst_us=1750 sec_frames=60 sec_missed=0 prealloc_ok=1
+@@C t_ns=25063662948927 frames=361 missed=0 alloc_fail=0 late=0 worst_us=1956 sec_frames=60 sec_missed=0 prealloc_ok=1
+@@C t_ns=25064663077170 frames=421 missed=0 alloc_fail=0 late=0 worst_us=2034 sec_frames=60 sec_missed=0 prealloc_ok=1
+@@C t_ns=25065663223778 frames=481 missed=0 alloc_fail=0 late=0 worst_us=1928 sec_frames=60 sec_missed=0 prealloc_ok=1
+@@C t_ns=25066663499811 frames=541 missed=0 alloc_fail=0 late=0 worst_us=1949 sec_frames=60 sec_missed=0 prealloc_ok=1
+cluster: done frames=600 missed=0 alloc_fail=0 late=0 checksum=70766592
+@@H t_ns=25065940796008 mode=leak held_bytes=79691776 allocated_bytes=79691776 fails=43 phase=0
+@@H t_ns=25066886793719 mode=leak held_bytes=79691776 allocated_bytes=79691776 fails=51 phase=0
+media-indexer: done allocated_bytes=79691776 fails=60
+{"type":"hello","version":5,"t_ns":25067905024638,"total":7468675072,"free":6946562048,"level":"ok","seq":89,"dry_run":false,"memgov_pid":20111385,"lease":{"active":false,"holder":"","mode":"","ms_left":0}}

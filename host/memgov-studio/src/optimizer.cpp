@@ -479,6 +479,25 @@ std::vector<Proposal> proposals(const Observation &, const Outcome &out) {
     return v;
 }
 
+Status validate(const Observation &obs, const std::vector<Model> &ms, const Plan &plan) {
+    auto inside = [](uint32_t t, Bounds b) { return t >= b.first && t <= b.second; };
+    if (!inside(plan.tier_normal, obs.bounds_normal) || !inside(plan.tier_background, obs.bounds_background))
+        return Status::err(sfmt("tiers %u/%u outside their bounds", plan.tier_normal, plan.tier_background));
+    for (auto &pc : plan.caps) {
+        const Model *m = nullptr;
+        for (auto &x : ms)
+            if (x.pid == pc.first) { m = &x; break; }
+        if (!m) return Status::err(sfmt("pid %lld is not a managed process", (long long)pc.first));
+        if (!m->cappable()) return Status::err(sfmt("%s (%s) may not be capped by a planner", m->name.c_str(), class_name(m->cls)));
+        if (pc.second > 0 && (double)pc.second < 4.0 * MIB)
+            return Status::err(sfmt("cap %llu for %s is below 4 MiB", (unsigned long long)pc.second, m->name.c_str()));
+        if (pc.second > 0 && (double)pc.second < m->current)
+            return Status::err(sfmt("cap %llu for %s is below current usage (%llu) \xE2\x80\x94 QNX RLIMIT_DATA does not reclaim held memory",
+                                    (unsigned long long)pc.second, m->name.c_str(), (unsigned long long)m->current));
+    }
+    return ok_status();
+}
+
 std::vector<Verdict> Guards::check(const Observation &obs, const std::vector<Proposal> &props, double now_s) {
     size_t sent = 0;
     std::vector<Verdict> out;

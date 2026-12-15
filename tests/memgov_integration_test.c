@@ -1,4 +1,4 @@
-/* The 65 memgov integration checks (formerly in test-memgov.ps1). Run as root on a test
+/* The memgov integration checks (formerly in test-memgov.ps1). Run as root on a test
  * QNX target, from the directory containing the programs and test configs.
  * Uses a real qnxuser, kernel limits and two real reclaim clients; no SSH needed.
  */
@@ -11,6 +11,7 @@
 #include "../src/common/mg_json.h"
 #include "../src/common/mg_util.h"
 #include "../src/memgov/memgov_proc.h"
+#include "../src/memgov/memgov_api.h"
 
 typedef struct { char text[8192]; mj_tok tokens[512]; mj_doc doc; } Json;
 typedef struct { int valid, data_unlimited, freemem_unlimited, as_unlimited; uint64_t data, freemem, start; } Limits;
@@ -350,10 +351,43 @@ static void ownership_checks(void) {
     Limits a = limits(p), b = limits(q), now;
     check(a.valid && b.valid && a.data == 419430400 && b.data == 33554432 && a.start > 0,
           "test processes start with their own soft data limits (400 MiB, 32 MiB) and a readable start time");
+    pid_t broken = launch(0, "bad-journal.log", "exec ./memgov -c memgov-test-limits.conf -s '%s/missing/state'", work);
+    int code = wait_child(broken, 5000);
+    now = limits(p);
+    if (code < 0) stop(broken, SIGTERM);
+    check(code == 1 && strstr(read_log("bad-journal.log"), "stopping enforcement"),
+          "cannot start enforcement with an unwritable configured journal");
+    check(now.valid && now.data == a.data && now.freemem == a.freemem,
+          "failed journal leaves original data and freemem limits in force");
+    /* Remove the configured directory from view after the initial limits
+     * landed, without deleting the records. Force the next write via devctl. */
+    char live[PATH_MAX], offline[PATH_MAX];
+    snprintf(live, sizeof live, "%s/live", work);
+    snprintf(offline, sizeof offline, "%s/offline", work);
+    if (mkdir(live, 0700)) die("create journal fixture");
+    broken = launch(0, "lost-journal.log", "exec ./memgov -c memgov-test-limits.conf -s '%s/state'", live);
+    nap(1000);
+    int fd = open(MEMGOV_PATH, O_RDONLY);
+    if (fd < 0 || rename(live, offline)) die("disconnect live journal");
+    memgov_set_proc_msg_t change = { .in = { .pid = p, .cls = MEMGOV_UNCHANGED, .cap_bytes = 32 * 1048576 } };
+    int error = devctl(fd, DCMD_MEMGOV_SET_PROC, &change, sizeof change, NULL);
+    close(fd);
+    code = wait_child(broken, 5000);
+    if (code < 0) stop(broken, SIGTERM);
+    now = limits(p);
+    check(error == ENOENT && code == 1 && now.valid && now.data == a.data && now.freemem == a.freemem,
+          "loss of a live journal rejects the in-flight cap and restores prior limits");
     start_governor("memgov-test-limits.conf", 0);
     /* memgov sets RLIMIT_DATA to the budget minus what PRIVATE_MEM counts but RLIMIT_DATA does not (data_gap) */
     Limits capped = limits(p);
     check(capped.valid && capped.data <= 67108864 && capped.data > 58720256, "the 64 MiB budget caps the process that had 400 MiB (minus the .bss/stack gap)");
+    pid_t rival = launch(0, "rival.log", "exec ./memgov-guard -s '%s' -o '%s/rival.status' -- ./memgov -c memgov-cockpit.conf -s '%s'", state, work, state);
+    code = wait_child(rival, 6500);
+    if (code < 0) stop(rival, SIGTERM);
+    now = limits(p);
+    check(code == 1 && strstr(read_log("rival.log"), "cannot claim memgov-owner") &&
+          now.valid && now.data == capped.data && now.freemem == capped.freemem && !access(state, F_OK),
+          "a competing guard cannot recover a live owner's journal or remove its limits");
     now = limits(q); check(now.valid && now.data == 33554432, "a stricter limit the process already had (32 MiB) is kept, not loosened to the budget");
     stop_governor(SIGTERM);
     now = limits(p); check(now.valid && now.data == 419430400 && now.freemem == a.freemem, "a clean stop puts back the original 400 MiB (not unlimited) and the original tier");
@@ -379,6 +413,8 @@ static void ownership_checks(void) {
     stale_event(&r); stop_governor(SIGTERM); now = limits(p);
     check(boolean(&r, "unreadable") == 1 && number(&r, "cleared") == 0 && now.valid && now.data == 104857600,
           "a torn journal is reported unreadable and nothing is touched");
+    check(!access(state, F_OK) && strstr(read_log("memgov.log"), "observation only"),
+          "unreadable journal survives shutdown for inspection");
     stop(p, SIGTERM); stop(q, SIGTERM); unlink(state); nap(1000);
 }
 
@@ -441,6 +477,83 @@ static int journaled(const char *text, const char *kind, const char *name) {
     return 0;
 }
 
+static int load_rules(int fd, uint64_t epoch, uint64_t nonce, const char *text, size_t len) {
+    memgov_rules_msg_t m = {0};
+    m.in.epoch = epoch;
+    m.in.nonce = nonce;
+    m.in.len = (uint32_t)len;
+    if (len <= sizeof m.in.text) memcpy(m.in.text, text, len);
+    int err = devctl(fd, DCMD_MEMGOV_RULES, &m, sizeof m, NULL);
+    return err ? err : m.out.result;
+}
+
+static void ruleset_checks(void) {
+    puts("\n== authenticated ruleset replacement on the live resource manager");
+    int fd = open(MEMGOV_PATH, O_RDONLY);
+    if (fd < 0) die("open memgov for ruleset checks");
+    memgov_lease2_msg_t lease = {0};
+    lease.in.ms = 5000;
+    lease.in.priority = 2;
+    strcpy(lease.in.holder, "rule-test");
+    int err = devctl(fd, DCMD_MEMGOV_LEASE2, &lease, sizeof lease, NULL);
+    uint64_t e = lease.out.epoch, n = lease.out.nonce;
+    check(!err && !lease.out.result && e && n, "fenced controller receives a complete token");
+    const char first[] = "set 1\nrule a v1 shadow operator when running(x) then note\n";
+    check(load_rules(fd, 0, 0, first, strlen(first)) == EBUSY, "local deployment blocked by a live controller");
+    check(!load_rules(fd, e, n, first, strlen(first)), "holder can install a shadow rule");
+    check(!load_rules(fd, e, n, first, strlen(first)), "same live ruleset is idempotent");
+    check(load_rules(fd, e, n, "set 1\n", 6) == ESTALE, "same version cannot change content");
+    check(!load_rules(fd, e, n, "set 2\n", 6) && load_rules(fd, e, n, first, strlen(first)) == ESTALE,
+          "empty ruleset retains its version against rollback");
+    memset(&lease, 0, sizeof lease);
+    lease.in.priority = 2;
+    lease.in.epoch = e;
+    lease.in.nonce = n;
+    check(!devctl(fd, DCMD_MEMGOV_LEASE2, &lease, sizeof lease, NULL) && !lease.out.result &&
+          load_rules(fd, e, n, "set 2\n", 6) == ESTALE && load_rules(fd, e, n, "set 3\n", 6) == ESTALE,
+          "released token cannot retry or deploy as a local administrator");
+    check(load_rules(fd, e, 0, "set 3\n", 6) == ESTALE && load_rules(fd, 0, n, "set 3\n", 6) == ESTALE,
+          "partial token cannot become a local deployment");
+    check(load_rules(fd, 0, 0, "set 3\n\0extra", 12) == EINVAL &&
+          load_rules(fd, 0, 0, "", MEMGOV_RULES_TEXT + 1) == EINVAL, "truncated rulesets rejected");
+    memgov_rules_status_t s;
+    check(!devctl(fd, DCMD_MEMGOV_RULES_STATUS, &s, sizeof s, NULL) && s.set_version == 2 && !s.nrules &&
+          !load_rules(fd, 0, 0, "set 3\n", 6), "failed updates leave live state intact and local administration available");
+    close(fd);
+}
+
+static int submit_tiers(int fd, const memgov_status_t *s, uint32_t normal, uint32_t background) {
+    memgov_live_plan_msg_t m = { .in = {
+        .sample_ns = s->t_ns, .governor_start_ns = mg_read_start_ns(s->pid),
+        .expected_normal = s->tier[MEMGOV_CLASS_NORMAL], .expected_background = s->tier[MEMGOV_CLASS_BACKGROUND],
+        .normal = normal, .background = background
+    }};
+    int error = devctl(fd, DCMD_MEMGOV_LIVE_PLAN, &m, sizeof m, NULL);
+    return error ? error : m.out.result;
+}
+
+static void batch_checks(void) {
+    int fd = open(MEMGOV_PATH, O_RDONLY);
+    if (fd < 0) die("open memgov for live-plan checks");
+    memgov_lease_msg_t lease = {.in = {.ms = 5000, .holder = "studio", .mode = "test"}};
+    memgov_status_t before, after;
+    if (devctl(fd, DCMD_MEMGOV_LEASE, &lease, sizeof lease, NULL) || lease.out.result ||
+        devctl(fd, DCMD_MEMGOV_STATUS, &before, sizeof before, NULL)) die("acquire live-plan lease");
+    check(!submit_tiers(fd, &before, 910, 710) && submit_tiers(fd, &before, 920, 720) == ESTALE,
+          "live plan rejects a replay against changed tiers");
+    check(!devctl(fd, DCMD_MEMGOV_STATUS, &after, sizeof after, NULL) &&
+          after.tier[MEMGOV_CLASS_NORMAL] == 910 && after.tier[MEMGOV_CLASS_BACKGROUND] == 710 &&
+          !submit_tiers(fd, &after, 920, 720) && !devctl(fd, DCMD_MEMGOV_STATUS, &after, sizeof after, NULL) &&
+          submit_tiers(fd, &after, 930, 730) == EAGAIN,
+          "a two-tier batch consumes one decision and the third batch is rate limited");
+    memset(&lease, 0, sizeof lease);
+    strcpy(lease.in.holder, "studio");
+    check(!devctl(fd, DCMD_MEMGOV_LEASE, &lease, sizeof lease, NULL) && !lease.out.result &&
+          !devctl(fd, DCMD_MEMGOV_STATUS, &after, sizeof after, NULL) && !after.lease_active &&
+          !memcmp(before.tier, after.tier, sizeof before.tier), "live-plan release restores both configured tiers");
+    close(fd);
+}
+
 static void target_checks(void) {
     Json a, r;
     puts("\n== target unit tests, platform, hardening and shm orphan detection");
@@ -452,6 +565,8 @@ static void target_checks(void) {
     check(equal(&r, "detected", "bare-metal") || equal(&r, "detected", "qemu") || equal(&r, "detected", "vm"),
           "memgov-identify classifies the live QNX target platform");
     start_governor("memgov-cockpit.conf", 0);
+    ruleset_checks();
+    batch_checks();
     pid_t reader = launch(0, "unblock.ndjson", "exec ./memgovctl stream 0"); nap(1000);
     kill(reader, SIGTERM); code = wait_child(reader, 2000);
     if (code < 0) stop(reader, SIGKILL);
@@ -476,7 +591,7 @@ static void target_checks(void) {
     }
     check(orphan, "memgov-agent detects an unmapped /dev/shmem orphan via DCMD_PROC_MAPINFO");
     stream(); record(&r, output, "kind", "start", NULL, 0);
-    check(boolean(&r, "fixed_priority") == 1, "memgov dispatch channel uses _NTO_CHF_FIXED_PRIORITY (no priority inversion)");
+    check(boolean(&r, "fixed_priority") == 1, "memgov reports a fixed-priority dispatch channel");
     check(boolean(&r, "abilities_locked") == 1, "memgov locks unused root abilities via QNX procmgr_ability()");
     stop_governor(SIGTERM); nap(1000);
 }
@@ -536,5 +651,5 @@ int main(int argc, char **argv) {
     target_checks(); privilege_checks();
     cleanup();
     printf("\n%u passed, %u failed\n", passed, failed);
-    return failed || passed != 65 ? 1 : 0;
+    return failed || passed != 83 ? 1 : 0;
 }

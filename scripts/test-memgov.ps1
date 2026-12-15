@@ -1,5 +1,5 @@
 # Builds and copies the C target tests and their fixtures, then runs them on QNX as root:
-#   memgov_integration_test   the 65 integration checks (in /data/home/root/memgov)
+#   memgov_integration_test   the integration checks (in /data/home/root/memgov)
 #   memgov-run-test           the standalone runtime memgov-run, its helpers and the C solver
 #   memgov-advisor-test       the supervisor's advisor: contract, providers, mocked API exchanges
 #   memgov_session_test       C recording, replay, reports and live HTTP/Studio delivery
@@ -17,7 +17,7 @@ $programs = @('memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov_
               'memgov_integration_test', 'memgov-agent', 'memgov_rules_test', 'memgov_agent_test',
               'mem-hog', 'ota-verify', 'tile-service')
 $runtime = @('memgov-run', 'memgov', 'memgovctl', 'memgov-identify', 'memgov-guard', 'memgov-agent', 'memgov-supervisor',
-             'memory_workload', 'memgov-run-test', 'memgov-advisor-test', 'memgov-session', 'memgov_session_test')
+             'memory_workload', 'memgov-run-test', 'memgov-advisor-test', 'memgov-session', 'memgov_session_test', 'cluster', 'memgov-status-bench')
 $build = @($programs + $(if ($IntegrationOnly) { @() } else { $runtime })) | Select-Object -Unique
 if (-not $NoBuild) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-qnx.ps1') -Arch $Arch -Target ($build -join ',')
@@ -28,6 +28,7 @@ $files = @($programs | ForEach-Object { Join-Path $qnx $_ }) +
     @('memgov-cockpit.conf', 'memgov-battery.conf', 'memgov-test-limits.conf', 'memgov-test-grants.conf' |
       ForEach-Object { Join-Path $Root "config/$_" })
 $runtimeFiles = @($runtime | ForEach-Object { Join-Path $qnx $_ }) +
+    @((Join-Path $Root 'scripts/target/measure-runtime.sh')) +
     @('memgov-standalone.conf', 'memgov-supervisor.conf' | ForEach-Object { Join-Path $Root "config/$_" })
 $screen = Join-Path $Root 'host/memgov-studio/web/index.html'
 if (-not $IntegrationOnly -and -not (Test-Path -LiteralPath $screen -PathType Leaf)) { throw "Missing screen: $screen" }

@@ -170,24 +170,6 @@ static bool private_directory(const char *path) {
     return true;
 }
 
-/* The supervisor currently launches its link through /bin/sh. Quote the socket
- * path as one literal argument, including spaces and single quotes. */
-static bool shell_quote(char *out, size_t size, const char *text) {
-    size_t n = 0;
-    if (size < 3) return false;
-    out[n++] = '\'';
-    for (; *text; ++text) {
-        const char *part = *text == '\'' ? "'\\''" : text;
-        size_t len = *text == '\'' ? 4 : 1;
-        if (n + len + 2 > size) return false;
-        memcpy(out + n, part, len);
-        n += len;
-    }
-    out[n++] = '\'';
-    out[n] = 0;
-    return true;
-}
-
 /* Inspect without reaping: the PID stays reserved until cleanup has signalled
  * this child's process group. A recycled PID must never select another process. */
 static bool exited(const service_t *service) {
@@ -384,9 +366,8 @@ int main(int argc, char **argv) {
     int pipes[2];
     if (pipe(pipes) != 0) { perror(RUN_NAME ": QNX pipe service is required"); goto unlock; }
     close(pipes[0]); close(pipes[1]);
-    char quoted[440], link[512], kb_arg[280];
-    if (!shell_quote(quoted, sizeof quoted, socket_path)) goto unlock;
-    snprintf(link, sizeof link, "link=./memgov-agent --link -s %s", quoted);
+    char link[sizeof "link=unix:" + sizeof socket_path], kb_arg[280];
+    snprintf(link, sizeof link, "link=unix:%s", socket_path);
     snprintf(kb_arg, sizeof kb_arg, "kb_dir=%s", sup_kb);
     char *guard_args[] = {"./memgov-guard", "-s", state, "-o", guard_status, "--", "./memgov", "-c", policy, "-s", state, "-r", rules, NULL};
     char *agent_args[] = {"./memgov-agent", "-k", kb, "-s", socket_path, NULL};
@@ -438,11 +419,19 @@ cleanup:
     if (guard_group > 0 && (kill(-guard_group, 0) == 0 || errno != ESRCH)) {
         fprintf(stderr, RUN_NAME ": memgov group still present; keeping journal: %s\n", state);
         result = 1; cleanup_ok = false;
-    } else {
-        mg_recovery recovery = mg_recover_journal(state, 0);
-        if (recovery.failed || recovery.unreadable || recovery.damaged) {
-            fprintf(stderr, RUN_NAME ": journal recovery needs inspection: %s\n", state);
+    } else if (guard_group > 0) {
+        /* A new, separately launched governor may have won the restart race. */
+        name_attach_t *owner = name_attach(lock->dpp, MG_OWNER_NAME, 0);
+        if (!owner) {
+            perror(RUN_NAME ": cannot claim journal recovery ownership");
             result = 1; cleanup_ok = false;
+        } else {
+            mg_recovery recovery = mg_recover_journal(state, 0);
+            name_detach(owner, NAME_FLAG_DETACH_SAVEDPP);
+            if (recovery.failed || recovery.unreadable || recovery.damaged) {
+                fprintf(stderr, RUN_NAME ": journal recovery needs inspection: %s\n", state);
+                result = 1; cleanup_ok = false;
+            }
         }
     }
     /* Only our agent could have created this previously absent socket. */

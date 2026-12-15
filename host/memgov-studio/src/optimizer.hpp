@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "json.hpp"
+#include "util.hpp"
 
 namespace mg {
 
@@ -151,6 +152,7 @@ struct Outcome {
     Value stats = Value::object();
 };
 
+Status validate(const Observation &obs, const std::vector<Model> &ms, const Plan &plan);
 Outcome optimize(const Observation &obs, const Settings &cfg);
 Outcome optimize_models(const Observation &obs, std::vector<Model> ms, const Settings &cfg);
 

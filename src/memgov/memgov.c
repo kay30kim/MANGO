@@ -327,7 +327,8 @@ static int add_proc(int pid, uint64_t now, const char *kind) {
     return i;
 }
 
-static void save_state(void);
+static int journal_error;
+static int save_state(void);
 
 static void remove_proc(int i) {
     disarm_grow(i);
@@ -342,8 +343,17 @@ static void remove_proc(int i) {
 
 /* Journal of the limits in force (memgov_state.h): written before a limit is applied and after one is
  * restored, alternating between two slots so a write torn by a crash leaves the previous record. */
-static void save_state(void) {
-    if (dry_run || !state_path) return;
+static int journal_failed(int error) {
+    if (!journal_error) fprintf(stderr, "memgov: journal %s: %s, stopping enforcement\n", state_path, strerror(error));
+    journal_error = error;
+    stop_requested = 1;
+    return error;
+}
+
+static int save_state(void) {
+    if (dry_run || !state_path) return 0;
+    if (journal_error) return journal_error;
+    _Static_assert(MG_STATE_MAX >= MAX_PROCS * MG_LIM_KINDS, "journal entry capacity");
     static mg_state_entry e[MG_STATE_MAX];
     int n = 0;
     for (int i = 0; i < nprocs; ++i)
@@ -358,14 +368,21 @@ static void save_state(void) {
             snprintf(e[n].name, sizeof e[n].name, "%s", qs[i].jname[0] ? qs[i].jname : procs[i].name);
             n++;
         }
-    if (!n) { unlink(state_path); return; }
+    if (!n) {
+        if (unlink(state_path) == -1 && errno != ENOENT) return journal_failed(errno);
+        return 0;
+    }
     static char buf[MG_STATE_SLOT];
-    size_t len = mg_state_format(buf, sizeof buf, ++state_seq, e, n);
-    if (!len) { logf_("memgov: journal does not fit in %d bytes\n", MG_STATE_SLOT); return; }
+    size_t len = mg_state_format(buf, sizeof buf, state_seq + 1, e, n);
+    if (!len) return journal_failed(EOVERFLOW);
     int fd = open(state_path, O_WRONLY | O_CREAT, 0600);
-    if (fd == -1) return;
-    if (pwrite(fd, buf, len, (off_t)((state_seq + 1) % 2) * MG_STATE_SLOT) != (ssize_t)len) logf_("memgov: short write to %s\n", state_path);
-    close(fd);
+    if (fd == -1) return journal_failed(errno);
+    ssize_t written = pwrite(fd, buf, len, (off_t)(state_seq % 2) * MG_STATE_SLOT);
+    int error = written < 0 ? errno : (written == (ssize_t)len ? 0 : EIO);
+    if (close(fd) == -1 && !error) error = errno;
+    if (error) return journal_failed(error);
+    state_seq++;
+    return 0;
 }
 
 /* Who a limit is applied to, read at that moment: on QNX an exec keeps the PID and the limits but
@@ -408,7 +425,11 @@ static int enforce(int i, int kind, uint64_t value, uint64_t *effective) {
         uint64_t before = qs[i].lim_applied[kind];
         refresh_identity(i);
         qs[i].lim_applied[kind] = target;
-        save_state();
+        int error = save_state();
+        if (error) {
+            qs[i].lim_applied[kind] = before;
+            return error;
+        }
         if (prlimit(pid, res, &nw, NULL) == -1) {
             int e = errno;
             qs[i].lim_applied[kind] = before;
@@ -513,16 +534,21 @@ static void run_rules(uint64_t now, const char *trigger, uint64_t trigger_ns) {
 }
 
 /* Undo every limit memgov set, so a stopped memgov leaves processes as it found them. */
-static void restore_limits(void) {
-    if (dry_run) return;
+static int restore_limits(void) {
+    if (dry_run) return 0;
+    int failed = 0;
     if (!keep_limits) {
         for (int i = 0; i < nprocs; ++i)
             for (int k = 0; k < MG_LIM_KINDS; ++k) {
                 uint64_t eff;
-                if (qs[i].lim_applied[k]) enforce(i, k, 0, &eff);
+                if (qs[i].lim_applied[k]) {
+                    int error = enforce(i, k, 0, &eff);
+                    if (error && error != ESRCH) failed++;
+                }
             }
     }
-    if (state_path) unlink(state_path);   /* nothing left for a recovery to undo (or kept on purpose with -k) */
+    if (state_path && !failed && !journal_error) unlink(state_path);
+    return failed;
 }
 
 /* A previous memgov died with limits in force (its journal is still there): put back each process's
@@ -531,7 +557,12 @@ static void restore_limits(void) {
 static int recover_stale_limits(uint64_t now) {
     if (dry_run || !state_path) return 0;
     mg_recovery r = mg_recover_journal(state_path, 0);
-    if (!r.found && !r.damaged && !r.unreadable) return 0;
+    if (r.unreadable || r.failed) {
+        /* Keep the evidence for recovery. Never overwrite unresolved originals. */
+        fprintf(stderr, "memgov: journal recovery incomplete, observation only: %s\n", state_path);
+        dry_run = 1;
+    }
+    if (!r.found && !r.damaged && !r.unreadable && !r.failed) return 0;
     char buf[512];
     jbuf j;
     record_begin(&j, buf, sizeof buf, "event", now);
@@ -568,9 +599,10 @@ static void run_rules(uint64_t now, const char *trigger, uint64_t trigger_ns);
 
 /* The controller is gone (lease expired) or stepped back (released): memgov's rules take over. */
 static void lease_fallback(uint64_t now, const char *trigger, const char *reason) {
-    mg_action acts[MAX_ACTIONS];
+    /* Fallback happens once per lease, so it must cover every tracked PID in one pass. */
+    static mg_action acts[MAX_PROCS];
     int tiers = 0;
-    int n = mg_fallback(&cfg, base_tier, procs, nprocs, now, acts, MAX_ACTIONS, &tiers);
+    int n = mg_fallback(&cfg, base_tier, procs, nprocs, now, acts, MAX_PROCS, &tiers);
     fallbacks++;
     emit_lease_event("fallback", reason, now, tiers, n);
     for (int k = 0; k < n; ++k) apply_action(&acts[k], "fallback", trigger, now, NULL);
@@ -862,8 +894,14 @@ static int grant_decide(grant_t *g, uint64_t now, char *msg, size_t msgn) {
         uint64_t need = procs[i].priv + size;
         procs[i].grant = need > procs[i].budget ? need - procs[i].budget : 0;
     }
-    grants_given++;
     run_rules(now, "grant", now);
+    if (journal_error) {
+        procs[i].grant = qs[i].granted = 0;
+        grants_denied++;
+        snprintf(msg, msgn, "journal unavailable, enforcement stopping");
+        return journal_error;
+    }
+    grants_given++;
     i = find_proc(g->pid);
     snprintf(msg, msgn, "%s %llu KiB%s", size < g->want ? "granted part:" : "granted", (unsigned long long)(size / 1024),
              g->credited ? " (after verified release by other processes)" : "");
@@ -1273,7 +1311,9 @@ static void load_ruleset_file(uint64_t now) {
     text[len] = 0;
     static mgr_set next;
     char err[160];
-    if (len > MGR_TEXT_MAX || !mgr_parse_set(&next, text, 1, err, sizeof err)) {
+    int embedded_nul = memchr(text, 0, len) != NULL;
+    if (embedded_nul) snprintf(err, sizeof err, "embedded NUL");
+    if (len > MGR_TEXT_MAX || embedded_nul || !mgr_parse_set(&next, text, 1, err, sizeof err)) {
         char extra[320];
         jbuf ej = { extra, sizeof extra, 0, 0 };
         jb(&ej, "\"source\":\"file\",\"error\":");
@@ -1579,7 +1619,7 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         char why[160] = "live plan accepted; verify enforcement telemetry";
         int err = 0;
         long long free_now = value_now(free_id);
-        if (!caller_allowed(ctp) || dry_run || !lease.active || lease.fenced || lease.expires_ns <= now || strcmp(lease.holder, "ai-live")) err = EPERM;
+        if (!caller_allowed(ctp) || dry_run || !lease.active || lease.fenced || lease.expires_ns <= now || strcmp(lease.holder, "studio")) err = EPERM;
         else if (!req.governor_start_ns || req.governor_start_ns != mg_read_start_ns(getpid()) ||
                  req.sample_ns > now || now - req.sample_ns > 2000 * MG_MS) err = ESTALE;
         else if (req.count > MEMGOV_LIVE_CAPS || req.normal < cfg.tier_min[MG_NORMAL] || req.normal > cfg.tier_max[MG_NORMAL] ||
@@ -1591,9 +1631,10 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         }
         /* Atomic live-plan counts as one controller decision (allow up to 2 tiers + MEMGOV_LIVE_CAPS inside the batch). */
         if (!err && !mg_rate_take(&next_cfg, &next_st, now, 0)) { err = EAGAIN; snprintf(why, sizeof why, "rate limit"); }
-        next_cfg.remote_rate_per_s = 16;
-        if (!err) err = mg_remote_set_tier(&next_cfg, &next_st, MG_NORMAL, req.normal, 0, now, why, sizeof why);
-        if (!err) err = mg_remote_set_tier(&next_cfg, &next_st, MG_BACKGROUND, req.background, 0, now, why, sizeof why);
+        mg_state batch = {0};  /* per-item validation must not debit the shared window again */
+        next_cfg.remote_rate_per_s = 2 + MEMGOV_LIVE_CAPS;
+        if (!err) err = mg_remote_set_tier(&next_cfg, &batch, MG_NORMAL, req.normal, 0, now, why, sizeof why);
+        if (!err) err = mg_remote_set_tier(&next_cfg, &batch, MG_BACKGROUND, req.background, 0, now, why, sizeof why);
         for (uint32_t k = 0; !err && k < req.count; ++k) {
             int i = find_proc(req.caps[k].pid);
             indexes[k] = i;
@@ -1608,7 +1649,7 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
             if (used < 0 || req.caps[k].cap > st.total || (req.caps[k].cap &&
                 (req.caps[k].cap < cfg.cap_min || req.caps[k].cap < (uint64_t)used))) { err = EINVAL; break; }
             next_proc[k] = cand;
-            err = mg_remote_set_proc(&next_cfg, &next_st, &next_proc[k], -1, (int64_t)req.caps[k].cap,
+            err = mg_remote_set_proc(&next_cfg, &batch, &next_proc[k], -1, (int64_t)req.caps[k].cap,
                                      0, now, &actions[k], &has[k], why, sizeof why);
         }
         next_cfg.remote_rate_per_s = cfg.remote_rate_per_s;
@@ -1616,13 +1657,13 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         res->result = err;
         if (err) {
             snprintf(res->message, sizeof res->message, "live preflight rejected: %s (%s)", strerror(err), why);
-            decision_reject("ai-live", "live_plan", 0, res->message, err);
+            decision_reject("solver", "live_plan", 0, res->message, err);
         } else {
             cfg = next_cfg;
             st = next_st;
             for (uint32_t k = 0; k < req.count; ++k) {
                 procs[indexes[k]] = next_proc[k];
-                if (has[k]) apply_action(&actions[k], "ai-live", "live_plan", now, "validated batch");
+                if (has[k]) apply_action(&actions[k], "solver", "live_plan", now, "validated batch");
             }
             run_rules(now, "live_plan", now);
             res->applied = 1;
@@ -1707,6 +1748,7 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         safe_copy(mode, sizeof mode, req.mode[0] ? req.mode : "remote");
         memset(res, 0, sizeof *res);
         if (!caller_allowed(ctp)) { res->result = EPERM; safe_copy(res->message, sizeof res->message, "caller may not hold the control lease"); }
+        else if (!strcmp(holder, "ai-live") || !strcmp(mode, "advisor")) { res->result = EPERM; safe_copy(res->message, sizeof res->message, "tactical advisor retired"); }
         else if (req.ms && (req.ms < 200 || req.ms > 60000)) { res->result = EINVAL; safe_copy(res->message, sizeof res->message, "lease must be 200..60000 ms (0 releases it)"); }
         else if (fenced_now(now)) {
             res->result = EBUSY;
@@ -1871,27 +1913,35 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
         if (!devctl_in_ok(ctp, msg, offsetof(memgov_rules_load_t, text))) return EINVAL;
         memgov_rules_load_t *req = &((memgov_rules_msg_t *)data)->in;
         static char text[MEMGOV_RULES_TEXT + 1];
-        size_t len = req->len < MEMGOV_RULES_TEXT ? req->len : MEMGOV_RULES_TEXT;
+        size_t len = req->len;
+        if (len > MEMGOV_RULES_TEXT || req->flags) return EINVAL;
         if (!devctl_in_ok(ctp, msg, offsetof(memgov_rules_load_t, text) + len)) return EINVAL;
+        if (memchr(req->text, 0, len)) return EINVAL;
         memcpy(text, req->text, len);
         text[len] = 0;
         uint64_t epoch = req->epoch, nonce = req->nonce;
-        int err = 0;
+        int err = 0, duplicate = 0;
         char msgtxt[148] = "";
         static mgr_set next;
         if (!caller_allowed(ctp)) { err = EPERM; snprintf(msgtxt, sizeof msgtxt, "caller may not load rules"); }
-        else if (fenced_now(now) && !mg_lease_token_ok(&lease, epoch, nonce, now)) {
+        else if ((epoch || nonce) && !mg_lease_token_ok(&lease, epoch, nonce, now)) {
+            err = ESTALE;
+            snprintf(msgtxt, sizeof msgtxt, "stale ruleset lease token");
+        } else if (!epoch && lease.active && !mg_lease_expired(&lease, now)) {
             err = EBUSY;
-            snprintf(msgtxt, sizeof msgtxt, "fenced: only the lease holder (%s, epoch %llu) may load rules", lease.holder, (unsigned long long)lease.epoch);
+            snprintf(msgtxt, sizeof msgtxt, "only a fenced lease holder may load rules while a controller is active");
         } else if (!mgr_parse_set(&next, text, 0, msgtxt, sizeof msgtxt)) err = EINVAL;
-        else if (next.version <= rules.version && rules.nrules) {
+        else if (mgr_same_set(&next, &rules)) {
+            duplicate = 1;
+            snprintf(msgtxt, sizeof msgtxt, "already installed (idempotent)");
+        } else if (next.version <= rules.version) {
             err = ESTALE;
             snprintf(msgtxt, sizeof msgtxt, "set version %u is not newer than %u", next.version, rules.version);
         } else if (!mgr_activation_ok(&next, &rules, msgtxt, sizeof msgtxt)) err = EPERM;
         memgov_rules_reply_t *res = &((memgov_rules_msg_t *)data)->out;
         if (err) {
             decision_reject("rules", "load_rules", 0, msgtxt, err);
-        } else {
+        } else if (!duplicate) {
             rules_install(&next, fenced_now(now) ? lease.holder : "local", now);
             snprintf(msgtxt, sizeof msgtxt, "ruleset %u installed: %d rules", rules.version, rules.nrules);
         }
@@ -1989,6 +2039,9 @@ static int mg_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *o) {
     default:
         return ENOSYS;
     }
+    /* A failing write-ahead record stops the dispatch loop. Do not report an
+     * accepted request or an applied cap on the final in-flight devctl. */
+    if (journal_error) return journal_error;
     memset(&msg->o, 0, sizeof msg->o);
     msg->o.nbytes = (uint32_t)out;
     return _RESMGR_PTR(ctp, &msg->o, sizeof msg->o + out);
@@ -2238,6 +2291,9 @@ int main(int argc, char **argv) {
     if (chid == -1) { perror("memgov: ChannelCreate"); return 1; }
     dpp = dispatch_create_channel(chid, DISPATCH_FLAG_NOLOCK);
     if (!dpp) { perror("memgov: dispatch_create_channel"); return 1; }
+    /* A path can have multiple resource managers. Claim a unique QNX name
+     * before touching a journal or publishing a second device endpoint. */
+    if (!name_attach(dpp, MG_OWNER_NAME, 0)) { perror("memgov: cannot claim " MG_OWNER_NAME); return 1; }
     resmgr_attr_t rattr;
     memset(&rattr, 0, sizeof rattr);
     rattr.nparts_max = 4;
@@ -2303,6 +2359,7 @@ int main(int argc, char **argv) {
             PROCMGR_AID_EOL) == 0);
     }
 
+    int stale = recover_stale_limits(now);
     {
         static char buf[LINE_CAP];          /* the config with all its rules can be long */
         jbuf j;
@@ -2339,7 +2396,6 @@ int main(int argc, char **argv) {
         jb(&j, ",\"kind\":\"platform\",\"pid\":%d,\"platform\":%s", (int)getpid(), platform_full);
         record_end(&j, "event");
     }
-    int stale = recover_stale_limits(now);
     enumerate_processes(now);
     load_ruleset_file(now);
     run_rules(now, "start", now);
@@ -2348,18 +2404,21 @@ int main(int argc, char **argv) {
     fflush(stdout);
 
     dispatch_context_t *ctp = dispatch_context_alloc(dpp);
-    if (!ctp) { perror("memgov: dispatch_context_alloc"); return 1; }
+    if (!ctp) { perror("memgov: dispatch_context_alloc"); restore_limits(); return 1; }
+    int dispatch_failed = 0;
     while (!stop_requested) {
         dispatch_context_t *c = dispatch_block(ctp);
         if (!c) {
             if (errno == EINTR) continue;
             perror("memgov: dispatch_block");
+            dispatch_failed = 1;
             break;
         }
         ctp = c;
         dispatch_handler(ctp);
     }
-    restore_limits();
-    fprintf(stdout, "memgov: stopped%s\n", dry_run || keep_limits ? "" : ", limits restored");
-    return 0;
+    int failed = restore_limits();
+    if (failed) fprintf(stderr, "memgov: could not restore %d limits\n", failed);
+    fprintf(stdout, "memgov: stopped%s\n", dry_run || keep_limits || failed ? "" : ", limits restored");
+    return (failed || journal_error || dispatch_failed) ? 1 : 0;
 }

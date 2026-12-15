@@ -21,6 +21,8 @@
 
 #include "memgov_state.h"
 
+#define MG_OWNER_NAME "memgov-owner"
+
 /* Program name (basename of /proc/<pid>/exefile). Returns 0, or -1. */
 static inline int mg_read_name(int pid, char *out, size_t n) {
     char path[64], buf[PATH_MAX];
@@ -96,11 +98,12 @@ static inline mg_recovery mg_recover_journal(const char *path, int keep_tiers) {
     memset(&r, 0, sizeof r);
     static char data[2 * MG_STATE_SLOT];
     int fd = open(path, O_RDONLY);
-    if (fd == -1) return r;
+    if (fd == -1) { r.unreadable = errno != ENOENT; return r; }
     size_t len = 0;
     for (;;) {
         ssize_t k = read(fd, data + len, sizeof data - len);
         if (k < 0 && errno == EINTR) continue;
+        if (k < 0) { close(fd); r.unreadable = 1; return r; }
         if (k <= 0) break;
         len += (size_t)k;
         if (len == sizeof data) break;
@@ -115,7 +118,10 @@ static inline mg_recovery mg_recover_journal(const char *path, int keep_tiers) {
         if (keep_tiers && e[i].kind == MG_LIM_FREEMEM) { r.kept++; continue; }
         int res = mg_lim_resource(e[i].kind);
         struct rlimit old;
-        if (prlimit(e[i].pid, res, NULL, &old) == -1) { r.gone++; continue; }
+        if (prlimit(e[i].pid, res, NULL, &old) == -1) {
+            if (errno == ESRCH) r.gone++; else r.failed++;
+            continue;
+        }
         uint64_t target = 0;
         int what = mg_state_restore_target(&e[i], mg_same_process(&e[i]), mg_lim_from(old.rlim_cur), mg_lim_from(old.rlim_max), &target);
         if (what == MG_RESTORE_GONE) { r.gone++; continue; }
@@ -124,7 +130,7 @@ static inline mg_recovery mg_recover_journal(const char *path, int keep_tiers) {
         nw.rlim_cur = mg_lim_to(target);
         if (prlimit(e[i].pid, res, &nw, NULL) == 0) r.restored++; else r.failed++;
     }
-    if (r.failed == 0 && r.kept == 0) unlink(path);
+    if (!r.failed && !r.kept && unlink(path) == -1 && errno != ENOENT) r.failed++;
     return r;
 }
 

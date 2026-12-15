@@ -86,6 +86,7 @@ int main(int argc, char **argv) {
     sdv_drive_defaults(&d);
     int mode = -1;
     unsigned segment_mib = 256, ring_mib = 32, rate_mbps = 8, flash_mbps = 60;
+    unsigned update_period_s = 0, update_start_s = 0;
     for (int i = 1; i + 1 < argc; i += 2) {
         const char *k = argv[i], *v = argv[i + 1];
         if (sdv_drive_arg(&d, k, v)) continue;
@@ -94,6 +95,8 @@ int main(int argc, char **argv) {
         else if (!strcmp(k, "--ring-mib")) ring_mib = (unsigned)atoi(v);
         else if (!strcmp(k, "--rate-mbps")) rate_mbps = (unsigned)atoi(v);
         else if (!strcmp(k, "--flash-mbps")) flash_mbps = (unsigned)atoi(v);
+        else if (!strcmp(k, "--update-period-s")) update_period_s = (unsigned)atoi(v);
+        else if (!strcmp(k, "--update-start-s")) update_start_s = (unsigned)atoi(v);
         else { fprintf(stderr, "ota-agent: unknown option %s\n", k); return 2; }
     }
     if (mode < 0 || !segment_mib || segment_mib > MAXSEG || !ring_mib || !rate_mbps || !flash_mbps) {
@@ -130,7 +133,14 @@ int main(int argc, char **argv) {
     uint64_t end = sdv_drive_end(&d), chunk_ns = CH * 1000ull / rate_mbps, next = sdv_now(), report_at = sdv_now() + SDV_S;
     uint64_t downloaded = 0, written = 0, segments = 0, segments_verified = 0, zlib_chunks_ok = 0, stall_ns = 0, flushes = 0, staged_sum = 0, samples = 0, seg_pos = 0, seq = 0;
     uint32_t crc = 0, seg_crc[64];
+    uint64_t update_at = d.t0 + (uint64_t)update_start_s * SDV_S;
     while (sdv_running && sdv_now() < end) {
+        if (update_period_s && !seg_pos && sdv_now() < update_at) {
+            uint64_t wake = sdv_now() + 100 * SDV_MS;
+            sdv_sleep_until(wake < update_at ? wake : update_at);
+            next = sdv_now();
+            continue;
+        }
         if (used == nslot || (seg_pos == (uint64_t)segment_mib && used)) {
             /* staging full or segment complete: check CRC-32 + real OpenSSL SHA-256 + zlib and write in order */
             for (unsigned k = 0; k < used; ++k) {
@@ -155,6 +165,11 @@ int main(int argc, char **argv) {
                 segments++;
                 seg_pos = 0;
                 crc = 0;
+                if (update_period_s) {
+                    for (unsigned k = 0; k < nslot; ++k) { sdv_unmap(slot[k], CH); slot[k] = NULL; }
+                    update_at += (uint64_t)update_period_s * SDV_S;
+                    if (update_at <= sdv_now()) update_at = sdv_now() + (uint64_t)update_period_s * SDV_S;
+                }
             }
             next = sdv_now();
             continue;

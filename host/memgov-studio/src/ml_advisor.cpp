@@ -5,7 +5,6 @@
 #include <cmath>
 #include <iostream>
 
-#include "advisor.hpp"
 #include "session.hpp"
 
 namespace mg {
@@ -248,86 +247,6 @@ std::pair<const char *, double> MlForecaster::dominant_expert() const {
     for (size_t i = 1; i < 4; i++)
         if (weights[i] > weights[best]) best = i;
     return {EXPERT_NAMES[best], weights[best]};
-}
-
-std::tuple<Plan, SimResult, SimResult, std::string> MlForecaster::propose(const Observation &obs, const std::vector<Model> &ms, const Settings &cfg) {
-    Trajectories combined;
-    std::vector<double> combined_drop;
-    step(obs, ms, cfg, combined, combined_drop);
-    Plan current = Plan::keep(obs.tier_normal, obs.tier_background);
-    // simulate_with_drop() already charges combined_drop against the reserve (no double counting)
-    SimResult cur_res = simulate_with_drop(obs, ms, combined, combined_drop, current, cfg, current);
-    Plan best = current;
-    SimResult best_res = cur_res;
-    auto grid_of = [](Bounds b, uint32_t step, uint32_t cur) {
-        std::vector<uint32_t> v{cur};
-        for (uint32_t x = b.first; x <= b.second; x += step)
-            if (std::find(v.begin(), v.end(), x) == v.end()) v.push_back(x);
-        if (std::find(v.begin(), v.end(), b.second) == v.end()) v.push_back(b.second);
-        return v;
-    };
-    auto n_grid = grid_of(obs.bounds_normal, 25, obs.tier_normal);
-    auto b_grid = grid_of(obs.bounds_background, 25, obs.tier_background);
-    auto growth = [&](size_t i) { return (combined[i].empty() ? ms[i].current : combined[i].back()) - ms[i].current; };
-    std::vector<size_t> freezable;
-    for (size_t i = 0; i < ms.size(); i++) {
-        const Model &m = ms[i];
-        if (m.cappable() && m.cls == Class::Background && m.cap == 0.0 && (m.freezable || growth(i) > 15.0 * MIB)) freezable.push_back(i);
-    }
-    std::stable_sort(freezable.begin(), freezable.end(), [&](size_t a, size_t b) { return growth(b) < growth(a); });
-    if (freezable.size() > 3) freezable.resize(3);
-    std::vector<std::pair<int64_t, uint64_t>> release;
-    for (auto &m : ms)
-        if (m.cap > 0.0 && m.cap_reason == "remote" && !m.pinned()) release.push_back({m.pid, 0});
-    auto try_plan = [&](const Plan &p) {
-        if (!validate(obs, ms, p)) return;
-        SimResult r = simulate_with_drop(obs, ms, combined, combined_drop, p, cfg, current);
-        if (r.cost + 1e-6 < best_res.cost) {
-            best = p;
-            best_res = r;
-        }
-    };
-    for (uint32_t tn : n_grid)
-        for (uint32_t tb : b_grid) {
-            for (size_t mask = 0; mask < ((size_t)1 << freezable.size()); mask++) {
-                Plan p{tn, tb, {}};
-                for (size_t bit = 0; bit < freezable.size(); bit++)
-                    if (mask & ((size_t)1 << bit)) {
-                        const Model &m = ms[freezable[bit]];
-                        p.caps.push_back({m.pid, (uint64_t)std::max(m.current + 2.0 * MIB, 4.0 * MIB)});
-                    }
-                try_plan(p);
-            }
-            if (!release.empty()) try_plan(Plan{tn, tb, release});
-        }
-    auto [top_name, top_w] = dominant_expert();
-    std::string mae_note = updates > 0 ? sfmt("; online 8s MAE %.1f vs linear %.1f MiB (%u updates)", online_abs_err_ml / updates / MIB,
-                                              online_abs_err_linear / updates / MIB, updates)
-                                       : "; warming up online Hedge weights";
-    std::string explanation = sfmt("Adaptive ML (Hedge top=%s %.0f%%, %zu profiles%s): predicted min_free %.0f MiB (current %.0f MiB)", top_name,
-                                   top_w * 100.0, bank.profiles.size(), mae_note.c_str(), best_res.min_free / MIB, cur_res.min_free / MIB);
-    return {best, cur_res, best_res, explanation};
-}
-
-int run_ml() {
-    bool hang = false;
-    MlForecaster f;
-    std::string line;
-    while (std::getline(std::cin, line)) {
-        auto v = Value::parse(line);
-        if (!v) continue;
-        if ((*v)["type"] == "fault") hang = (*v)["kind"] == "hang";
-        else if ((*v)["type"] == "observation" && !hang) {
-            Observation obs = observation_from_message(*v);
-            std::vector<Model> ms;
-            for (auto &m : (*v)["models"].items())
-                if (auto x = Model::from_json(m)) ms.push_back(*x);
-            Settings cfg{(uint32_t)(*v)["horizon_s"].u64_or(30), (*v)["reserve"].f64_or(128.0 * MIB)};
-            auto [plan, cur, best, explanation] = f.propose(obs, ms, cfg);
-            std::cout << obj({{"type", "plan"}, {"plan", plan.to_json()}, {"explanation", explanation}}).dump() << "\n" << std::flush;
-        }
-    }
-    return 0;
 }
 
 namespace {

@@ -352,6 +352,11 @@ static void test_lease_and_fallback(void) {
     CHECK(find(out, n, MG_ACT_UNCAP, 1) && find(out, n, MG_ACT_UNCAP, 2) && !find(out, n, MG_ACT_UNCAP, 3));
     CHECK(ps[0].cap == 0 && ps[1].cap == 0 && ps[2].cap == 40 * MG_MIB);
     CHECK(ps[0].remote_ns == 0);                     /* a new controller is not held back by the cooldown */
+    /* A class-only override must also end with the lease. */
+    CHECK(mg_remote_set_proc(&c, &st, &ps[1], MG_BACKGROUND, -1, 0, 20 * S, &cap, &has, msg, sizeof msg) == 0);
+    CHECK(!has && ps[1].src == MG_SRC_REMOTE && ps[1].cls == MG_BACKGROUND);
+    CHECK(mg_fallback(&c, base, ps, 3, 21 * S, out, 8, &tiers) == 0);
+    CHECK(ps[1].src == MG_SRC_RULE && ps[1].cls == MG_NORMAL && !ps[1].remote_ns);
     /* a second fallback has nothing left to undo */
     CHECK(mg_fallback(&c, base, ps, 3, 21 * S, out, 8, &tiers) == 0 && tiers == 0);
 }
@@ -583,6 +588,9 @@ static void test_hardening_invariants(void) {
     uint64_t cap0 = p.cap;
     CHECK(mg_remote_set_proc(&c, &st, &p, -1, 0, 0, 20 * S, &ca, &has, msg, sizeof msg) == 1);
     CHECK(mg_remote_set_proc(&c, &st, &p, -1, (int64_t)(cap0 + 16 * MG_MIB), 0, 20 * S, &ca, &has, msg, sizeof msg) == 1);
+    /* Tightening must not transfer ownership to a controller that can then release it. */
+    CHECK(mg_remote_set_proc(&c, &st, &p, -1, (int64_t)(cap0 / 2), 0, 20 * S, &ca, &has, msg, sizeof msg) == 1);
+    CHECK(mg_fallback(&c, c.tier, &p, 1, 21 * S, a, 16, NULL) == 0);
     CHECK(p.cap == cap0 && p.cap_reason == MG_CAP_LEAK);
 
     /* 3. Leak confirmed while a temporary pressure cap is already tighter still upgrades to MG_CAP_LEAK
@@ -593,6 +601,8 @@ static void test_hardening_invariants(void) {
     for (int i = 0; i <= 10; ++i) mg_hist_push(&q, (uint64_t)i * 500 * MG_MS, leak_20mib_s((uint64_t)i * 500 * MG_MS));
     q.tier_set = 1; q.tier_applied = 750;
     q.cap = 60 * MG_MIB; q.cap_reason = MG_CAP_PRESSURE; q.cap_ns = 4 * S;
+    CHECK(mg_remote_set_proc(&c, &st2, &q, -1, 0, 0, 5 * S, &ca, &has, msg, sizeof msg) == 1);
+    CHECK(q.cap == 60 * MG_MIB && q.cap_reason == MG_CAP_PRESSURE);
     /* Full action buffer (max = 0): must NOT set q.leak = 1 prematurely */
     CHECK(mg_decide(&c, &st2, &q, 1, 5 * S, a, 0) == 0);
     CHECK(!q.leak && q.cap_reason == MG_CAP_PRESSURE);
