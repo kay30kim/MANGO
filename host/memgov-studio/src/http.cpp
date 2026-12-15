@@ -10,7 +10,8 @@
 //                                      memgov-hang | memgov-kill | clear
 //   POST /api/advisor            retired (410 Gone)
 //   GET  /api/scenarios          the preloaded scenario battery
-//   POST /api/scenario           body: "<name> [managed|baseline]" runs it on the target (live mode)
+//   POST /api/scenario           "<name> <mode|compare> [seconds]" on a dedicated live target
+//   POST /api/scenario/stop      cancel the current browser job (including a pending second leg)
 //   GET  /api/bench              the planners on the preloaded synthetic cases
 #include <algorithm>
 #include <cctype>
@@ -130,6 +131,9 @@ static void handle(std::unique_ptr<sys::Socket> sp, std::shared_ptr<Shared> shar
         }
         return respond(s, "200 OK", J, out);
     }
+    if (method == "POST" && (path == "/api/command" || path == "/api/optimizer" || path == "/api/fault") &&
+        shared->dashboard_status()["active"] == true)
+        return respond(s, "409 Conflict", J, err_json("Manual changes are locked during a dashboard test"));
     if (method == "POST" && path == "/api/command") {
         bool ok_shape = (starts_with(body, "set-tier ") || starts_with(body, "set-proc ")) && !contains(body, "\n") && !contains(body, "\r");
         if (!ok_shape) return respond(s, "400 Bad Request", J, "{\"ok\":false,\"error\":\"expected set-tier or set-proc\"}");
@@ -160,20 +164,80 @@ static void handle(std::unique_ptr<sys::Socket> sp, std::shared_ptr<Shared> shar
         auto r = bench::run();
         return respond(s, "200 OK", J, Value(Array(r.begin(), r.end())).dump());
     }
+    if (method == "POST" && path == "/api/scenario/stop") {
+        bool active;
+        {
+            std::lock_guard<std::mutex> lock(shared->job_m);
+            active = shared->job_active;
+            if (active) shared->cancel_job = true;
+        }
+        if (!active) return respond(s, "409 Conflict", J, err_json("No browser test is running"));
+        return respond(s, "202 Accepted", J, "{\"ok\":true}");
+    }
     if (method == "POST" && path == "/api/scenario") {
         auto words = split_ws(body);
         std::string name = words.size() > 0 ? words[0] : "", mode = words.size() > 1 ? words[1] : "managed";
         const Value *sc = scenario::find(shared->battery, name);
         if (!sc) return respond(s, "404 Not Found", J, "{\"ok\":false,\"error\":\"no such scenario\"}");
-        if (shared->args->local)
-            return respond(s, "409 Conflict", J, "{\"ok\":false,\"error\":\"scenarios need the ssh transport: run mango-host on a PC, not --local\"}");
-        if (!shared->host || shared->args->cmd != "live")
-            return respond(s, "409 Conflict", J, "{\"ok\":false,\"error\":\"scenarios run in live mode only\"}");
-        if (shared->scenario_running.exchange(true)) return respond(s, "409 Conflict", J, "{\"ok\":false,\"error\":\"a scenario is already running\"}");
+        if (shared->dashboard_status()["can_run"] != true)
+            return respond(s, "409 Conflict", J, err_json("Start Studio live without --record or --duration"));
         Value scv = *sc;
-        std::string host = *shared->host;
-        std::thread([shared, scv, host, mode] { scenario::run(shared, *shared->args, host, shared->battery, scv, mode); }).detach();
-        return respond(s, "200 OK", J, "{\"ok\":true}");
+        if (words.size() > 3 || (words.size() == 3 &&
+            (name != "cockpit-live" || (words[2] != "160" && words[2] != "480"))))
+            return respond(s, "400 Bad Request", J, err_json("Invalid scenario duration"));
+        if (words.size() == 3) scv["seconds"] = words[2] == "160" ? 160 : 480;
+        std::vector<std::string> legs{mode};
+        if (mode == "compare") {
+            if (scv["ab"] != true && name != "ota-budget")
+                return respond(s, "400 Bad Request", J, err_json("This scenario has no paired OFF/ON test"));
+            legs = {"baseline", "managed"};
+        }
+        for (const auto &leg : legs) {
+            if (scv["modes"].is_array()) {
+                const auto &modes = scv["modes"].items();
+                if (std::none_of(modes.begin(), modes.end(), [&](const Value &v) { return v == leg; }))
+                    return respond(s, "400 Bad Request", J, err_json("Mode not available for " + name));
+            }
+            auto spec = scenario::mode_spec(scv, leg);
+            if (!spec) return respond(s, "400 Bad Request", J, err_json(spec.error()));
+        }
+        {
+            std::lock_guard<std::mutex> lock(shared->job_m);
+            if (shared->job_active) return respond(s, "409 Conflict", J, err_json("Another test is already running"));
+            shared->job_active = true;
+            shared->cancel_job = false;
+            shared->job = obj({{"name", name}, {"mode", mode}, {"seconds", scv["seconds"]},
+                               {"leg", legs.front()}, {"results", Value::array()}});
+        }
+        std::thread([shared, scv, legs] {
+            std::string error;
+            for (auto &leg : legs) {
+                {
+                    std::lock_guard<std::mutex> lock(shared->job_m);
+                    if (shared->cancel_job) break;
+                    shared->job["leg"] = leg;
+                }
+                auto run = scenario::run(shared, *shared->args, *shared->host, shared->battery, scv, leg);
+                if (!run) { error = run.error(); break; }
+                auto &r = run.value();
+                const Value &summary = r["summary"];
+                Value metrics = Value::object();
+                for (const auto *key : {"mean_used_bytes", "peak_used_bytes", "total_bytes", "cluster_frames_lost_to_memory",
+                                        "decision_latency_p50_ns", "cluster_frames_late", "sdv", "time_unobserved_ns",
+                                        "nav_cache_released_bytes", "caps_by_process", "time_critical_ns", "peak_private",
+                                        "idle_return_bytes", "failed_allocations", "min_free_bytes", "duration_ns", "observed_dry_run"})
+                    metrics[key] = summary[key];
+                std::lock_guard<std::mutex> lock(shared->job_m);
+                shared->job["results"].as_array_mut()->push_back(obj({
+                    {"mode", leg}, {"session", r["session"]}, {"pass", r["pass"]},
+                    {"judged", r["judged"]}, {"summary", metrics}}));
+            }
+            std::lock_guard<std::mutex> lock(shared->job_m);
+            if (!error.empty()) shared->job["error"] = error;
+            shared->job["cancelled"] = shared->cancel_job.load();
+            shared->job_active = false;
+        }).detach();
+        return respond(s, "202 Accepted", J, "{\"ok\":true}");
     }
     respond(s, "404 Not Found", "text/plain", "not found");
 }

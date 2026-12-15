@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MANGO Studio</title>
+<link rel="icon" href="data:,">
 <style>
 .viz-root {
   color-scheme: light;
@@ -92,25 +93,229 @@ tr.chosen td { background: var(--wash); }
 .bar > div { height: 100%; background: var(--series-1); width: 0%; }
 .pass { color: var(--good); font-weight: 600; }
 .fail { color: var(--critical); font-weight: 600; }
+
+/* MANGO Studio: the host and the QNX session server serve this same file. */
+.viz-root { --accent:#1763ce; --positive:#00775f; --page:#f2f5f8; --surface-1:white; --text-primary:#182c42; --text-secondary:#52677e;
+ --grid:#e3e9ef; --ring:#dce4ec; --good:#008069; --critical:#bd432f; padding:0 max(16px,calc((100vw - 1500px)/2)) 26px; font-size:13px; font-variant-numeric:tabular-nums }
+:root[data-theme=dark] .viz-root {--page:#101722;--surface-1:#182231;--text-primary:#edf3fb;--text-secondary:#a7b9d1;--ring:#314052;--grid:#354356;--positive:#50d9b5;--good:#4edaac;--critical:#ff967f}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .viz-root{--page:#101722;--surface-1:#182231;--text-primary:#edf3fb;--text-secondary:#a7b9d1;--ring:#314052;--grid:#354356;--positive:#50d9b5;--good:#4edaac;--critical:#ff967f}}
+.brandbar,.row,.tools,.vitals,.brandbar h1,#main-nav,.app-line,.activity-row,.meta,.result-head {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.brandbar {background:var(--surface-1);padding:0 16px;border:1px solid var(--ring);border-top:0;border-radius:0 0 13px 13px;min-height:58px;gap:18px;margin-bottom:12px}
+.brandbar h1{font-size:17px;letter-spacing:-.55px;gap:6px;font-weight:750}
+.brandbar h1 span{font-weight:450}
+#main-nav{gap:16px}
+#main-nav button{border:none;border-bottom:2px solid transparent;border-radius:0;background:none;box-shadow:none;padding:17px 1px;font-weight:550;color:var(--text-secondary)}
+#main-nav button[aria-pressed=true]{border-color:var(--positive);color:var(--positive)}
+#theme-btn{font-size:18px;padding:1px 9px}
+#mode-pill{margin-left:auto;max-width:40%;overflow:hidden;white-space:nowrap}
+#target{max-width:24ch;overflow:hidden;text-overflow:ellipsis}
+#root button,#root select{min-height:32px;max-width:100%;cursor:pointer}
+#root button:disabled,#root select:disabled{cursor:default;opacity:.45}
+#root button.primary{background:var(--accent);color:#fff;box-shadow:none;border-color:transparent;font-weight:650;padding-inline:17px}
+#root h2{letter-spacing:-.2px}
+#root .tools{padding:9px 14px;margin-bottom:12px;gap:9px}
+#policy{display:inline-flex;align-items:center;gap:7px;box-shadow:none;border:0;font-weight:700;background:none;padding-left:0;font-size:12px}
+#policy i{background:#758599;width:32px;height:18px;padding:3px;border-radius:20px}
+#policy i::before{display:block;content:"";width:12px;height:12px;background:white;border-radius:50%}
+#policy[aria-checked=true] i{background:var(--positive)}
+#policy[aria-checked=true] b{color:var(--positive)}
+#policy[aria-checked=true] i::before{transform:translateX(14px)}
+#root #policy:disabled{opacity:.78}
+#ai-link{margin-left:auto}
+#sc-stop{color:var(--critical)}
+#sc-msg:not(:empty),#footer:not(:empty){margin:9px 0 12px;overflow-wrap:anywhere}
+#overview,.dashboard-lower{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:12px;margin-bottom:12px}
+#overview.no-car{grid-template-columns:minmax(0,1fr)}
+#vehicle{display:flex;flex-direction:column;padding:0;overflow:hidden}
+#road-scene{isolation:isolate;position:relative;flex:1;min-height:260px;background:#263747;color:#fff}
+#city-state{position:absolute;left:11px;bottom:10px;display:flex;align-items:center;gap:9px;padding:5px 11px 5px 5px;border:1px solid #ffffff42;border-radius:12px;background:#0b2034da;color:#fff;font-weight:600;font-size:13px;pointer-events:none}
+#city-gear{background:#fcce59;color:#162538;display:grid;place-items:center;border-radius:7px;width:25px;height:25px;font-size:15px}
+#vehicle-canvas{width:100%;height:100%;position:absolute;inset:0;display:block}
+#bus-toast{position:absolute;z-index:1;pointer-events:none;transform:translate(-50%,-100%);left:50%;top:40%;width:max-content;max-width:calc(100% - 14px);filter:drop-shadow(0 4px 10px #0b253844)}
+#bus-notice{display:flex;align-items:center;gap:10px;position:relative;border-radius:17px;background:#fff;color:#132b42;padding:8px 15px 8px 8px;font-size:clamp(14px,1.18vw,18px);line-height:1.16;font-weight:650;transform-origin:50% 105%;letter-spacing:-.25px}
+#bus-notice:after{content:"";position:absolute;top:calc(100% - 2px);left:calc(50% - 9px);border:9px solid transparent;border-top:11px solid #fff}
+#bus-icon{background:color-mix(in srgb,var(--cue) 17%,white);color:color-mix(in srgb,var(--cue) 78%,#0a2244);width:34px;height:34px;border-radius:11px;display:grid;place-items:center;flex:none}
+#bus-delta{white-space:nowrap;color:#124571;font-variant-numeric:tabular-nums;border-left:1px solid #d7e0e9;padding-left:10px;font-weight:700}
+#bus-delta:empty{display:none}
+#bus-delta.down{color:#08705c}
+#root #sound{position:absolute;right:10px;top:10px;display:grid;place-items:center;padding:7px;border:1px solid #ffffff59;border-radius:50%;background:#10263bb5;color:white;box-shadow:none}
+#root #sound[aria-pressed=true],#root #sound:hover{color:#0a2541;background:#fff}
+#sound[aria-pressed=false] .waves,#sound[aria-pressed=true] .mute{display:none}
+@keyframes pop-in{0%{opacity:0;transform:translateY(8px) scale(.82)}62%{opacity:1;transform:translateY(-2px) scale(1.045)}100%{opacity:1;transform:none}}
+@media(prefers-reduced-motion:no-preference){#bus-notice.pop{animation:pop-in .36s ease-out}}
+@media(max-width:420px){#bus-notice{padding:6px 10px 6px 6px;gap:7px;font-size:13px}#bus-icon{width:29px;height:29px}}
+.vitals>div{display:grid;gap:2px;color:var(--text-secondary);font-size:11.5px}
+.vitals b{color:var(--text-primary);font-size:13px;font-weight:600}
+.system{display:flex;flex-direction:column;gap:8px}
+.vitals{display:grid;grid-template-columns:1.55fr 1fr 1fr 1fr}
+.vitals b{font-size:14px;letter-spacing:-.3px}
+#drive-loss{white-space:nowrap}
+#drive-loss-count{font-size:14px;margin-left:5px}
+#chart-sys{flex:1 0 205px;min-height:195px;height:210px}
+#chart-sys canvas{position:absolute;inset:0}
+#chart-sys.waiting{display:grid;place-items:center;background:repeating-linear-gradient(0deg,transparent 0 39px,var(--grid) 39px 40px);border-block:1px solid var(--grid)}
+#chart-sys.waiting:before{content:"Awaiting telemetry";padding:5px 11px;border-radius:8px;background:var(--surface-1);font-size:12px;color:var(--text-secondary)}
+.timing{padding-top:7px;margin-top:7px;border-top:1px solid var(--grid)}
+#root .system{min-width:0}
+#sc-select{width:210px}
+#sc-mode{width:120px}
+#root #test-tools select:disabled{opacity:.75}
+@media(min-width:801px){#road-scene{min-height:clamp(260px,22vw,336px)}}
+@media(max-width:540px){#root #sc-select{width:calc(100% - 125px);padding-inline:4px;font-size:12px}#root .tools button,#root .tools select{font-size:12px;padding-inline:6px}#root #sc-mode{width:108px}
+#root .tools #ai-link{margin-left:auto}}
+#test-tools [role=switch]{min-width:111px}
+
+#intelligence,#advanced,#history,.card{min-width:0}
+#legend-sys{gap:4px 12px;font-size:11px}
+#legend-sys i{height:7px;width:7px}
+.dashboard-lower{grid-template-columns:repeat(2,minmax(0,1fr))}
+.dashboard-lower .row{margin-bottom:9px}
+.app-line{display:grid;grid-template-columns:minmax(90px,1fr) 1.45fr 78px;gap:9px;padding:5px 0;font-size:12px}
+.app-line span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.app-line b{text-align:right;font-weight:550}
+.app-line i{border-radius:3px;overflow:hidden;background:var(--wash);height:7px}
+.app-line em{display:block;height:100%;border-radius:3px}
+.activity-row{display:grid;align-items:start;grid-template-columns:43px minmax(0,1fr);font-size:12px;border-top:1px solid var(--grid);padding:6px 0;overflow-wrap:anywhere}
+#root #activity-switch{font-size:12px;min-height:24px;padding:1px 8px;line-height:1.45;font-weight:500}
+.activity-row.drive{grid-template-columns:43px auto 82px;align-items:center}
+.activity-row.drive b{font-variant-numeric:tabular-nums;text-align:right;font-weight:600}
+.activity-row.drive i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px}
+.activity-row time{color:var(--text-secondary);font-family:ui-monospace,monospace;font-size:11px}
+#comparison,.meta,.ai-status,#session-panel,#host-history,#intelligence .card{margin-bottom:12px}
+.result-head{justify-content:space-between;gap:4px;margin-bottom:9px}
+.stats{display:grid;gap:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.stats>div{display:grid;align-content:start;gap:2px}
+.stats>div+div{border-left:1px solid var(--grid);padding-left:15px}
+.stats b{font-size:19px;letter-spacing:-.4px}
+.stats small{font-size:11.5px;color:var(--text-secondary)}
+.stats .pos{color:var(--positive)}
+#intelligence .ai-status{max-width:none}
+.ai-status p{max-width:94ch;color:var(--text-secondary)}
+summary{cursor:pointer}
+#history-body{overflow:auto}
+#history-body td{max-width:40ch;overflow-wrap:anywhere}
+#footer{word-break:break-word}
+#dashboard .empty{padding:12px 0;text-align:left}
+@media(max-width:960px){
+ .brandbar{gap:12px}#main-nav{gap:12px}.vitals{grid-template-columns:1.45fr 1fr}
+
+ .vitals b{font-size:12px}
+ .system{padding:10px 12px}#root .tools{gap:6px;padding:9px}
+ #root #main-nav button{font-size:12px}
+}
+@media(max-width:800px){
+ #main-nav{width:100%;order:4;justify-content:space-between}
+ #main-nav button{padding:8px 0 12px}
+ .brandbar{padding-top:8px;gap:4px 9px}
+ #overview,.dashboard-lower{grid-template-columns:minmax(0,1fr)}
+ #road-scene{min-height:clamp(218px,52vw,310px)}
+ .vitals{grid-template-columns:repeat(4,minmax(0,1fr))}
+ .viz-root{padding:0 10px 16px}
+ #mode-pill{max-width:44%}
+}
+@media(max-width:540px){
+ .brandbar{padding-inline:9px}
+ #main-nav{gap:5px}
+ #root #main-nav button{font-size:11px}
+ .brandbar h1{font-size:14px} #target{display:none}
+ .vitals{grid-template-columns:1.35fr 1fr}
+ .stats{grid-template-columns:1fr}.stats>div+div{border:0;padding:0}
+ .app-line{grid-template-columns:minmax(84px,1fr) 1fr 68px}
+ .meta .pill{overflow-wrap:anywhere;max-width:100%;flex-wrap:wrap}
+ #root .tools{gap:8px}
+ #sc-select{max-width:55%}
+ #ai-link{margin-left:0}
+
+}
+@media(pointer:coarse){#root button,#root select{min-height:42px}}
+
 </style>
 </head>
 <body>
 <div class="viz-root" id="root">
-  <header>
-    <h1>MANGO Studio</h1>
+  <header class="brandbar">
+    <h1><svg width="27" height="28" viewBox="0 0 28 28" aria-hidden="true"><path fill="#f7a82f" d="M14 6C6 6 9 13 4 16C-2 20 4 27 12 26C24 25 28 7 14 6Z"/><path d="M14 5Q17-1 27 2Q22 9 14 5" fill="#19b681"/><path d="M7 20h3l2-5 2 5 2-3h3" stroke="#5d360e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>MANGO <span>Studio</span></h1>
+    <nav id="main-nav" aria-label="Workspace">
+      <button data-page="dashboard" aria-pressed="true">Dashboard</button>
+      <button data-page="intelligence">Intelligence</button>
+      <button data-page="advanced">Advanced</button>
+      <button data-page="history">History</button>
+    </nav>
     <span class="pill" id="mode-pill"><span class="dot" id="link-dot"></span><b id="mode">connecting</b><span id="target"></span></span>
-    <span class="pill" id="plat-pill" title="where MANGO runs, as mango-identify classified it from CPUID and the PCI server">target: <b id="plat">not recorded</b></span>
-    <span class="pill" id="ctl-pill" title="who decides MANGO's policies right now"><span class="dot" id="ctl-dot"></span>control: <b id="ctl-label">-</b></span>
-    <span class="pill" id="rec-pill" hidden>&#9679; <b>recording</b> <span id="rec-path" class="mono"></span></span>
-    <span class="pill" id="dry-pill" hidden><b>MANGO dry-run</b> decisions logged, nothing applied</span>
-    <span class="pill" id="sc-pill" hidden>scenario <b id="sc-pill-name"></b></span>
-    <span class="spacer"></span>
-    <label class="sub" for="window">Window</label>
-    <select id="window"><option value="60">1 min</option><option value="180" selected>3 min</option><option value="600">10 min</option><option value="0">All</option></select>
-    <button id="opt-btn" title="Turn host planning on or off">Planning</button>
-    <button id="theme-btn" title="Light / dark">Theme</button>
+    <button id="theme-btn" aria-label="Toggle light or dark mode" title="Light / dark">◐</button>
   </header>
-
+  <main id="dashboard">
+    <div class="card tools" id="test-tools" hidden>
+      <button id="policy" role="switch" aria-checked="true" title="Apply memory limits on the next test. OFF observes without enforcing.">MANGO <i></i><b>ON</b></button>
+      <select id="sc-select" aria-label="Application test"></select>
+      <select id="sc-mode" aria-label="Test policy"></select>
+      <select id="test-duration" aria-label="Cockpit Live duration" hidden><option value="160">160s · 2 stops</option><option value="480">480s · 6 stops</option></select>
+      <button id="sc-run" class="primary" disabled>▶ Run</button>
+      <button id="sc-stop" hidden>■ Stop</button>
+      <button id="compare" disabled>⇄ Compare</button>
+      <span id="phase" class="sub"></span>
+      <button id="ai-link">Strategic AI →</button>
+    </div>
+    <div id="sc-msg" class="sub" role="status"></div>
+    <div id="overview">
+      <section id="vehicle" class="card" hidden>
+        <div id="road-scene">
+          <canvas id="vehicle-canvas" aria-label="Animated bus with simulated driving events based on measured app memory"></canvas>
+          <div id="city-state" hidden title="Simulated gear and media state based on QNX buffer activity"><b id="city-gear">P</b><span id="city-status"></span></div>
+          <button id="sound" type="button" aria-label="Notification sound" aria-pressed="false" title="Notification sound">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+              <path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="mute" d="m16 10 5 5m0-5-5 5"/>
+            </svg>
+          </button>
+          <div id="bus-toast" role="status" aria-live="polite" aria-atomic="true" hidden>
+            <div id="bus-notice"><span id="bus-icon" aria-hidden="true"></span><span id="bus-label"></span><span id="bus-delta"></span></div>
+          </div>
+        </div>
+      </section>
+      <section class="card system">
+        <div class="row"><h2>System Memory Usage</h2><span id="level-badge" class="tag">Waiting</span><span class="spacer"></span>
+          <span id="drive-loss" class="sub" hidden title="Instrument cluster frames lost to allocation failures. Timing delays are counted separately.">Frame loss <b id="drive-loss-count">—</b></span>
+          <select aria-label="Chart window" id="window"><option value="60">1 min</option><option value="180" selected>3 min</option><option value="600">10 min</option><option value="0">All</option></select>
+        </div>
+        <div class="vitals">
+         <div>Used / total RAM<b id="ram">—</b></div><div>Free RAM<b id="available">—</b></div>
+         <div title="Across all QNX cores, when idle clocks are available">System CPU<b id="system-cpu">—</b></div><div title="CPU time used by the memory governor, as a share of one core">MANGO CPU<b id="gov-cpu">—</b></div>
+        </div>
+        <div class="chart" id="chart-sys"><canvas></canvas><div class="tip"></div></div>
+        <div class="legend" id="legend-sys"></div>
+      </section>
+    </div>
+    <section id="comparison" class="card" hidden></section>
+    <div class="dashboard-lower">
+      <section class="card"><div class="row"><h2>Application Memory</h2><span class="spacer"></span><span class="sub" id="app-unit">Private RAM</span></div><div id="app-rows"></div></section>
+      <section class="card"><div class="row"><h2 id="activity-title">MANGO Activity</h2><span class="spacer"></span><button id="activity-switch" hidden>MANGO Activity</button><span class="sub" id="activity-mode"></span></div><div id="activity"></div></section>
+    </div>
+  </main>
+  <section id="intelligence" hidden>
+    <section class="card ai-status">
+      <div class="row"><h2>Strategic AI</h2><span id="provider-status" class="tag"></span></div>
+      <p id="ai-summary"></p>
+      <div id="ai-events"></div>
+      <details><summary>OpenAI configuration on QNX</summary>
+      <p>Configure the QNX supervisor with <code>ai.provider=api</code>, <code>ai.api=responses</code> and <code>ai.key_env=OPENAI_API_KEY</code>. Supply the key in the supervisor environment only. Never paste keys into the dashboard. External consultations may incur charges.</p>
+      <p>The supervisor can request diagnostics on unresolved incidents. It validates proposed rules before activation. Standalone and Studio battery runs use separate controllers.</p></details>
+    </section>
+    <div class="card">
+      <div class="card-head"><h2>Planner</h2><span class="sub" id="opt-sub">every plan is scored by the same 30 s simulation before anything is sent</span></div>
+      <div id="opt-body" class="empty">Waiting for the first planning cycle.</div>
+      <div class="controls">
+        <label for="tn">Normal tier</label><input id="tn" type="number" min="600" max="995" step="5">
+        <label for="tb">Background tier</label><input id="tb" type="number" min="500" max="995" step="5">
+        <button id="apply-tiers" title="Send set-tier commands with source=manual">Apply tiers</button>
+        <span id="cmd-msg" class="sub"></span>
+      </div>
+    </div>
+  <div class="card" id="learn-card" hidden style="margin-bottom:12px">
+    <div class="card-head"><h2>Learned rules &amp; verified reclaim</h2><span class="sub" id="learn-sub">shadow-verified rules and kernel-verified cooperative reclaim</span></div>
+    <div class="scroll short"><table><thead><tr><th>Time</th><th>Kind</th><th>Detail</th></tr></thead><tbody id="learn-events"></tbody></table></div>
+  </div>
+  </section>
+  <section id="history" hidden>
   <section class="card" id="session-panel" hidden style="margin-bottom:12px">
     <div class="card-head"><h2>Sessions</h2><span class="sub">This screen follows the QNX memory manager. Closing it leaves memory management running.</span></div>
     <form id="token-form" class="controls">
@@ -124,6 +329,17 @@ tr.chosen td { background: var(--wash); }
     </div>
     <div id="session-report-body" class="scroll" style="margin-top:8px"></div>
   </section>
+    <section class="card" id="host-history"><h2>Test history</h2><div id="history-body"></div></section>
+  </section>
+  <section id="advanced" hidden>
+    <div class="row meta">
+      <span class="pill" id="plat-pill">Target: <b id="plat">not recorded</b></span>
+      <span class="pill" id="ctl-pill"><span class="dot" id="ctl-dot"></span>Control: <b id="ctl-label">-</b></span>
+      <span class="pill" id="rec-pill" hidden>● Recording <span id="rec-path" class="mono"></span></span>
+      <span class="pill" id="dry-pill" hidden>Observation only</span>
+      <span class="pill" id="sc-pill" hidden>Scenario <b id="sc-pill-name"></b></span>
+      <button id="opt-btn" title="Toggle the host solver only">Planning</button>
+    </div>
 
   <div class="tiles">
     <div class="tile"><div class="label">Pressure level</div><div class="value" id="t-level">-</div><div class="note" id="t-level-note">&nbsp;</div></div>
@@ -134,21 +350,12 @@ tr.chosen td { background: var(--wash); }
     <div class="tile"><div class="label">MANGO overhead</div><div class="value" id="t-cpu">-</div><div class="note" id="t-cpu-note">&nbsp;</div></div>
   </div>
 
-  <div class="grid2">
-    <div class="card">
-      <div class="card-head"><h2>System memory in use</h2><span class="sub">stacked by process; lines are the class tiers MANGO enforces through RLIMIT_FREEMEM; ticks on top mark control events</span></div>
-      <div class="legend" id="legend-sys"></div>
-      <div class="chart" id="chart-sys"><canvas></canvas><div class="tip"></div></div>
-    </div>
-    <div class="card">
+    <div class="card" style="margin-bottom:12px">
       <div class="card-head"><h2>Managed processes</h2><span class="sub" id="proc-sub">private memory; dashed = RLIMIT_DATA cap (budget)</span></div>
       <div class="legend" id="legend-proc"></div>
       <div class="chart" id="chart-proc"><canvas></canvas><div class="tip"></div></div>
     </div>
-  </div>
-
-  <div class="grid2 even">
-    <div class="card">
+    <div class="card" style="margin-bottom:12px">
       <div class="card-head"><h2>Fallback ladder</h2><span class="sub">if a level hangs or fails, control steps down one level; the level above is probed again later</span></div>
       <table class="ladder"><thead><tr><th>Level</th><th>State</th><th>Detail</th></tr></thead><tbody id="ladder"></tbody></table>
       <div class="chart lanes" id="chart-lanes"><canvas></canvas><div class="tip"></div></div>
@@ -163,27 +370,10 @@ tr.chosen td { background: var(--wash); }
       </div>
       <div class="scroll short" style="margin-top:8px"><table><thead><tr><th>Time</th><th>Event</th><th>Detail</th></tr></thead><tbody id="events"></tbody></table></div>
     </div>
-    <div class="card">
-      <div class="card-head"><h2>Planner</h2><span class="sub" id="opt-sub">every plan is scored by the same 30 s simulation before anything is sent</span></div>
-      <div id="opt-body" class="empty">Waiting for the first planning cycle.</div>
-      <div class="controls">
-        <label for="tn">Normal tier</label><input id="tn" type="number" min="600" max="995" step="5">
-        <label for="tb">Background tier</label><input id="tb" type="number" min="500" max="995" step="5">
-        <button id="apply-tiers" title="Send set-tier commands with source=manual">Apply tiers</button>
-        <span id="cmd-msg" class="sub"></span>
-      </div>
-    </div>
-  </div>
 
   <div class="grid2 even">
     <div class="card">
       <div class="card-head"><h2>Scenario battery</h2><span class="sub">preloaded use cases, run on the VM and checked against their expectations</span></div>
-      <div class="controls" style="margin-top:0">
-        <select id="sc-select" style="min-width:260px"></select>
-        <select id="sc-mode"><option value="managed">managed</option><option value="rules">MANGO rules only</option><option value="baseline">baseline (dry-run)</option></select>
-        <button id="sc-run">Run on the VM</button>
-        <span id="sc-msg" class="sub"></span>
-      </div>
       <div class="sub" id="sc-desc" style="margin-top:8px"></div>
       <div class="bar" id="sc-bar" hidden><div></div></div>
       <div class="sub" id="sc-state"></div>
@@ -207,15 +397,11 @@ tr.chosen td { background: var(--wash); }
     </div>
   </div>
 
-  <div class="card" id="learn-card" hidden style="margin-bottom:12px">
-    <div class="card-head"><h2>Learned rules &amp; verified reclaim</h2><span class="sub" id="learn-sub">shadow-verified rules and kernel-verified cooperative reclaim</span></div>
-    <div class="scroll short"><table><thead><tr><th>Time</th><th>Kind</th><th>Detail</th></tr></thead><tbody id="learn-events"></tbody></table></div>
-  </div>
-
   <div class="card" style="margin-bottom:12px">
     <div class="card-head"><h2>Processes</h2><span class="sub">table view of the charts; exact bytes on hover</span></div>
     <div class="scroll"><table><thead><tr><th>Process</th><th>PID</th><th>Class</th><th class="num">Private</th><th class="num">Cap</th><th>Cap by</th><th class="num">Tier</th><th>State</th><th></th></tr></thead><tbody id="procs"></tbody></table></div>
   </div>
+  </section>
   <div class="sub" id="footer"></div>
 </div>
 <script>
@@ -223,8 +409,10 @@ tr.chosen td { background: var(--wash); }
 const $ = (id) => document.getElementById(id);
 const MIB = 1048576;
 const fresh = () => ({
+  driveCapped:false, driveLoss:false, driveLow:false, driveSignals:[], cityReverse:null, cityForward:null, routeReady:false,
+  cues: [], buffers: new Map(), ignition: null,
   t0: null, samples: [], decisions: [], optimizer: null, colors: new Map(), order: [], cluster: [], clusterLast: null,
-  decisionCount: 0, rejected: 0, lastLatency: [], events: [], marks: [], lanes: [], memgovFallbacks: 0, lastFallback: null, guard: null, linkDown: null,
+  peaks: new Map(), decisionCount: 0, rejected: 0, lastLatency: [], events: [], marks: [], lanes: [], memgovFallbacks: 0, lastFallback: null, guard: null, linkDown: null,
   learnEvents: [], creditedBytes: 0, grantsCount: 0, rulesVersion: 0, rulesCount: 0, htmlCache: {},
 });
 const state = Object.assign({ next: 0, status: {}, start: null, scenario: null, battery: null }, fresh());
@@ -263,8 +451,8 @@ function useCBackend() {
   cBackend = true;
   $("session-panel").hidden = false;
   $("opt-btn").hidden = true;
-  for (const id of ["adv-btn", "ai-once-btn", "apply-tiers"]) $(id).closest(".controls").hidden = true;
-  $("sc-select").closest(".grid2").hidden = true;
+  for (const id of ["fault-msg", "apply-tiers"]) $(id).closest(".controls").hidden = true;
+  $("sc-checks").closest(".grid2").hidden = true;
   LEVELS[0].label = "AI advisor"; LEVELS[1].label = "Local solver";
   $("t-milp").parentElement.querySelector(".label").textContent = "Local solver";
   const head = $("ladder").closest(".card").querySelector(".card-head");
@@ -344,9 +532,11 @@ $("session-report").addEventListener("click", async () => {
 });
 
 // One color per process (up to 8 distinct series), in fixed order of first appearance; later ones fold into "other".
+const driveApps = ["cluster","nav-cache","hmi-app","media-indexer","camera-pipeline","voice-assistant","ota-update","map-updater"];
 function colorOf(name) {
   if (!state.colors.has(name)) {
-    const slot = state.order.length;
+    const index = isPressureDrive() ? driveApps.indexOf(name) : -1;
+    const slot = index >= 0 ? index : state.order.length;
     state.order.push(name);
     state.colors.set(name, slot < 8 ? "--series-" + (slot + 1) : null);
   }
@@ -365,8 +555,223 @@ function lane(t, key) {
   if (!last || last.key !== key) state.lanes.push({ t, key });
 }
 
+// Cues follow measured private bytes, including when a replay seeks or changes leg.
+// Only the bus demos assign these generic workloads to display and call buffers.
+const isStressDrive = (name=state.scenario?.name) => name==="drive-update" || name==="drive-leak";
+const isCity = (name=state.scenario?.name) => name==="city-driving";
+const isPressureDrive = name => isCity(name) || isStressDrive(name);
+const isBus = (name=state.scenario?.name) => name==="bus-drive" || isPressureDrive(name);
+function appName(name) {
+  if (!isBus()) return name;
+  if (isCity()) {
+    const cityLabel = {"hmi-app":"Rear camera", "camera-pipeline":"Front ADAS", "nav-cache":"Map cache", "map-updater":"New route"}[name];
+    if (cityLabel) return cityLabel;
+  }
+  return {cluster:"Instrument cluster", "nav-cache":"Navigation", "media-indexer":"Media",
+    "camera-pipeline":"Camera", "hmi-app":"ADAS display", "voice-assistant":"Call", "ota-update":"Update"}[name] || name;
+}
+const appCues = {
+  "nav-cache": ["nav", "Navigation on", "Map cache cleared", "Maps refreshed"],
+  "nav-maps": ["nav", "Navigation on", "Map cache cleared", "Maps refreshed"],
+  "hmi-app": ["assist", "ADAS display on", "ADAS display off"],
+  "media-indexer": ["music", "Media on", "Media cache cleared"],
+  "voice-assistant": ["phone", "Incoming call", "Call buffers freed"],
+  "camera-pipeline": ["camera", "Camera capturing", "Camera buffers freed"],
+  "surround-view": ["camera", "Rear camera on", "Rear camera off"],
+  "ota-update": ["update", "Update loading", "Update cache cleared"],
+  "ota-agent": ["update", "Update loading", "Update cache cleared"],
+  "assistant": ["voice", "Voice assistant on", "Voice buffers freed"],
+  "fleet-sync": ["update", "Trip data syncing", "Sync buffers freed"]
+};
+// Only this scenario uses the HMI as the reverse display and keeps the front
+// camera active. These labels describe simulated roles of the actual workloads.
+const cityCues = {
+  ...appCues,
+  "hmi-app": ["camera", "Rear camera on", "Rear buffers freed"],
+  "camera-pipeline": ["assist", "Front ADAS on", "Front ADAS off"],
+  "media-indexer": ["music", "Music playing", "Media buffers freed"],
+  "voice-assistant": ["phone", "Incoming call", "Call ended"],
+  "map-updater": ["nav", "Rerouting", "Route buffers freed"]
+};
+const cueIcons = {
+  phone:"M5 3h4l2 5-3 2c1.5 3 3 4.5 6 6l2-3 5 2v4a2 2 0 0 1-2 2C9 20 4 15 3 5a2 2 0 0 1 2-2Z",
+  warn:"M12 3 2 21h20Z M12 9v5 M12 17v.2",
+  shield:"M12 2 3.5 5.5v6q0 7 8.5 10.5 8.5-3.5 8.5-10.5v-6Z M8 12l3 3 5-6",
+  power:"M12 2v10 M6 5a9 9 0 1 0 12 0",
+  nav:"M21 3 3 11l8 2 2 8Z",
+  assist:"M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M4 10h16 M12 21v-7 M7 10l5 5 5-5",
+  music:"M9 18V6l11-3v12 M9 10l11-3 M9 18a3 3 0 1 0-6 0 3 3 0 1 0 6 0 M20 15a3 3 0 1 0-6 0 3 3 0 1 0 6 0",
+  camera:"M3 7h4l2-3h6l2 3h4v13H3Z M16 13a4 4 0 1 0-8 0 4 4 0 1 0 8 0",
+  update:"M12 3v12 M6 9l6 6 6-6 M4 16v4h16v-4",
+  voice:"M9 5a3 3 0 0 1 6 0v6a3 3 0 1 1-6 0Z M5 10a7 7 0 0 0 14 0 M12 17v4 M9 21h6"
+};
+// A cue's measurement time stays fixed even when several notifications queue together.
+function driveCue(time, name, icon, label, base=0, delta=0, ink=null) {
+  const last = state.cues.at(-1);
+  const show = Math.max(time, (last?.show || 0) + (isPressureDrive() ? 1.55e9 : 1.7e9));
+  if (!isPressureDrive() && show-time > 2.5e9) return;
+  const cue = {name, icon, label, time, measured:time, show, base, delta, ink};
+  state.cues.push(cue);
+  if (state.cues.length > 80) state.cues.shift();
+  return cue;
+}
+const cueInk = c => c.ink || colorOf(c.name) || "--series-1";
+function observeIntervention(rec) {
+  if (!isPressureDrive() || state.scenario?.finished || !rec.t_ns) return;
+  const time = rec.t_ns;
+  // A brief pressure transition can fall between consecutive RAM samples.
+  if (rec.type === "decision" && rec.action === "level" && ["low","critical"].includes(rec.new) && !state.driveLow) {
+    state.driveLow = true;
+    state.driveSignals.push([time,"cluster","warn","Memory pressure",0,0,"--critical"]);
+  }
+  // A dry run contains the same proposed actions. It never earns an intervention cue.
+  if (rec.type === "decision" && (rec.action === "cap" || rec.action === "uncap") && rec.applied === true &&
+      !rec.dry_run && !rec.rejected && state.scenario.mode !== "baseline") {
+    const update = state.scenario.name === "drive-update";
+    if (isCity()) {
+      if (rec.action === "cap" && rec.name === "map-updater" && !state.driveCapped) {
+        state.driveCapped = true;
+        state.driveSignals.push([time,rec.name,"shield","MANGO limited map loading",0,0,"--positive"]);
+      }
+    } else if (rec.name === (update ? "ota-update" : "media-indexer")) {
+      if (rec.action === "cap" && !state.driveCapped)
+        state.driveSignals.push([time,rec.name,"shield",update ? "MANGO limited update" : "MANGO limited media",0,0,"--positive"]);
+      state.driveCapped = rec.action === "cap";
+    }
+  }
+  if (rec.type !== "event" || rec.kind !== "report") return;
+  const app = rec.subscriber || rec.name;
+  if (isCity() && app === "map-updater" && !state.routeReady && rec.items?.held_bytes > 0 &&
+      rec.items.target_bytes >= rec.items.held_bytes && rec.items.target_bytes-rec.items.held_bytes < 2*MIB) {
+    // The workload rounds its allocation down to whole 2 MiB chunks.
+    state.routeReady = true;
+    state.driveSignals.push([time,app,"nav","Route tiles ready"]);
+  }
+  if (app === "nav-cache" && rec.released > 0) {
+    const managedCity = isCity() && state.scenario.mode === "managed" && !rec.dry_run;
+    state.driveSignals.push([time,app,"nav",managedCity ? "Map cache freed on warning" : "Map cache released",0,-rec.released]);
+  }
+  if (app === "cluster" && rec.items?.alloc_fail > 0 && !state.driveLoss) {
+    state.driveLoss = true;
+    state.driveSignals.push([time,app,"warn","Cluster frame loss",0,0,"--critical"]);
+  }
+}
+function observeDrive(sample) {
+  const time = sample.t_ns, apps = sample.procs.filter(managed);
+  if (isPressureDrive() && state.scenario.started && time-state.scenario.started > state.scenario.seconds*1e9) return;
+  if (state.scenario?.name && !hasDriveScene(state.scenario.name)) return;
+  const bus = isBus() || (!state.scenario && apps.some(p=>p.name==="hmi-app") && apps.some(p=>p.name==="camera-pipeline"));
+  const add = (...args) => driveCue(time,...args);
+  if (!state.ignition && apps.some(p=>p.name==="cluster")) {
+    state.ignition = time;
+    add("cluster", "power", "Ignition ON", 0, 0);
+  }
+  const cues = isCity() ? cityCues : appCues;
+  for (const p of apps) {
+    const name = p.name, labels = cues[name];
+    if (!labels || !Number.isFinite(p.private) || (!bus && (name==="hmi-app" || name==="camera-pipeline"))) continue;
+    if (name==="voice-assistant" && !isPressureDrive()) continue;
+    // Ignore idle calibration buffers present at the start of an SDV cycle.
+    const prev = state.buffers.get(name);
+    const prior = prev?.pid === p.pid ? prev : null;
+    const base = prior ? prior.bytes :
+      ["surround-view","assistant","ota-agent","fleet-sync"].includes(name) ? p.private : 0;
+    const delta = p.private - base;
+    const active = prior?.on || false;
+    // A step may return buffers in several samples (e.g. 64 → 18 → 0 MiB).
+    // Keep the gear and audio state active until the app reaches idle.
+    const step = isCity() && (name==="hmi-app" || name==="voice-assistant");
+    const high = step ? Math.max(prior?.high || 0,p.private) : 0;
+    const rising = !active && (step ? p.private >= 6*MIB : delta >= 6*MIB);
+    const falling = active && (step ? p.private < 6*MIB : delta <= -6*MIB);
+    let cue = prior?.cue;
+    if (isCity() && name === "hmi-app") {
+      if (rising) state.cityReverse = time;
+      if (falling) state.cityForward = time;
+    }
+    // During a pressure test, only the app's release report can announce map reclamation.
+    if (isCity() && name==="map-updater" && active && time-(cue?.time || 0)>2e9 && delta>6*MIB) {
+      cue = add(name,"nav","More route tiles",base,delta);
+    } else if (isPressureDrive() && name==="ota-update" && active && time-(cue?.time || 0)>2e9 && delta>6*MIB) {
+      cue = add(name,labels[0],"Update buffer grew",base,delta);
+    } else if (falling && isPressureDrive() && name === "nav-cache") {
+      cue = null;
+    } else if (rising || falling) {
+      const label = falling ? labels[2] : prior?.seen && labels[3] || labels[1];
+      const start = step && falling ? high : base;
+      cue = add(name, labels[0], label, start, p.private-start);
+    } else if (cue && time-cue.time <= 2e9 && Math.sign(delta)===Math.sign(cue.delta)) {
+      // A single allocation can span several samples. Count it only once.
+      if (Math.abs(delta) > .25*MIB) {
+        cue.delta = p.private - cue.base;
+        cue.measured = time;
+      }
+    }
+    state.buffers.set(name,{pid:p.pid, bytes:p.private, high:falling ? 0 : high, on:rising || active && !falling, seen:prior?.seen || rising, cue});
+  }
+  // Show the triggering allocation first, then the decisions and the app's own report.
+  for (const signal of state.driveSignals) driveCue(...signal);
+  state.driveSignals.length = 0;
+  if (isPressureDrive() && !state.driveLow && ["low","critical"].includes(sample.level)) {
+    state.driveLow = true;
+    driveCue(time,"cluster","warn","Memory pressure",0,0,"--critical");
+  }
+}
+function visibleCue(sample) {
+  if (!sample || state.scenario?.finished || state.status.replay_done) return null;
+  return state.cues.findLast(c => c.show <= sample.t_ns && sample.t_ns-c.show < 3.6e9);
+}
+let sound = null;
+function chime() {
+  if (!sound || sound.state !== "running" || $("sound").getAttribute("aria-pressed") !== "true") return;
+  [659.25,987.77].forEach((hz,i)=>{
+    const wave = sound.createOscillator(), gain = sound.createGain(), t = sound.currentTime + .088*i;
+    wave.frequency.value = hz;
+    gain.gain.setValueAtTime(0,t);
+    gain.gain.linearRampToValueAtTime(.045,t+.012);
+    gain.gain.exponentialRampToValueAtTime(.0001,t+.36);
+    wave.connect(gain).connect(sound.destination);
+    wave.start(t); wave.stop(t+.38);
+  });
+}
+$("sound").hidden = !window.AudioContext;
+$("sound").onclick = async () => {
+  const enabled = $("sound").getAttribute("aria-pressed") !== "true";
+  if (enabled) {
+    try { sound ||= new AudioContext(); await sound.resume(); }
+    catch { $("sound").hidden=true; return; }
+  }
+  $("sound").setAttribute("aria-pressed", String(enabled));
+  if (enabled) chime();
+};
+const formatCue = cue => cue.delta ? (cue.delta>0?"+":"−")+Math.round(Math.abs(cue.delta)/MIB)+" MiB" : "";
+function showCue(cue, play) {
+  const toast = $("bus-toast");
+  toast.hidden = !cue;
+  if (!cue) { toast.dataset.key = ""; return; }
+  const key = cue.icon + "/" + cue.name + "/" + cue.time;
+  if (toast.dataset.key !== key) {
+    toast.dataset.key = key;
+    toast.style.setProperty("--cue","var("+cueInk(cue)+")");
+    $("bus-icon").innerHTML = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="'+cueIcons[cue.icon]+'"/></svg>';
+    $("bus-label").textContent = cue.label;
+    $("bus-notice").classList.remove("pop");
+    void toast.offsetWidth;
+    $("bus-notice").classList.add("pop");
+    if (play) chime();
+  }
+  const delta = formatCue(cue);
+  if ($("bus-delta").textContent !== delta) $("bus-delta").textContent = delta;
+  $("bus-delta").classList.toggle("down",cue.delta<0);
+}
+
 function ingest(rec) {
+  if (rec.type === "scenario" && rec.state === "preparing") {
+    Object.assign(state, fresh(), {scenario:rec, start:null});
+    render.paused = null;
+  }
   if (rec.type === "scenario" && rec.state === "running") {
+    render.paused = null;
     Object.assign(state, fresh());           // a scenario starts: fresh charts
     state.scenario = { ...rec, started: rec.t_ns };
   }
@@ -377,10 +782,14 @@ function ingest(rec) {
     $("plat").textContent = brand ? `${plat.detected} (${brand})` : plat.detected;
     $("plat-pill").title = (plat.reasons || []).join("; ") || $("plat-pill").title;
   }
+  observeIntervention(rec);
   switch (rec.type) {
     case "sample": {
       rec.procs ||= [];
+      observeDrive(rec);
       state.samples.push(rec);
+      for (const p of rec.procs) if (managed(p) && p.private > (state.peaks.get(p.name)?.private ?? -1))
+        state.peaks.set(p.name, p);
       if (state.samples.length > 20000) state.samples.shift();
       const rank = { critical: 0, normal: 1, background: 2 };
       rec.procs.filter(managed).sort((a, b) => (rank[a.class] ?? 3) - (rank[b.class] ?? 3) || a.name.localeCompare(b.name)).forEach((p) => colorOf(p.name));
@@ -401,7 +810,7 @@ function ingest(rec) {
       if (rec.event === "recovered") event(rec.t_ns, "recovered", `${levelOf(rec.from).label} → ${levelOf(rec.to).label}: ${rec.reason}`, "↑ " + levelOf(rec.to).label);
       if (rec.event === "probe_failed") event(rec.t_ns, "probe failed", `${levelOf(rec.level).label}: ${rec.reason}`);
       break;
-    case "fault": event(rec.t_ns, "fault injected", `${rec.fault}: ${rec.result}`, "⚡ " + rec.fault.split(" ")[0]); break;
+    case "fault": if (rec.fault !== "clear") event(rec.t_ns, "fault injected", `${rec.fault}: ${rec.result}`, "⚡ " + rec.fault.split(" ")[0]); break;
     case "guard":
       state.guard = rec;
       if (rec.state === "plain" || rec.state === "gave_up") { event(rec.t_ns, "mango-guard", `${rec.last_reason}; cleared ${rec.last_cleared} limits in ${rec.last_recovery_ms} ms`, "plain QNX"); lane(rec.t_ns, "plain"); }
@@ -455,8 +864,9 @@ async function poll() {
   try {
     const j = await request("/api/records?after=" + state.next);
     connectionError = "";
+    if (pending === "accepted") pending = false;
     if (j.reset || (state.status.instance && j.status.instance !== state.status.instance)) {
-      Object.assign(state, fresh(), { start: null, next: 0 });
+      Object.assign(state, fresh(), { start: null, scenario: null, next: 0 });
       $("plat").textContent = "not recorded";
       if (!j.reset) { state.status = j.status; setTimeout(poll, 0); return; }
     }
@@ -464,9 +874,9 @@ async function poll() {
     state.next = j.next;
     state.status = j.status;
     if (cBackend && Date.now() - extrasAt > 3000) await sessionExtras();
-    if (!cBackend && !scenariosRequested) {
+    if (!cBackend && !scenariosRequested && j.status.mode === "live") {
       scenariosRequested = true;
-      request("/api/scenarios").then(b => { state.battery = b; render(); }).catch(() => {});
+      request("/api/scenarios").then(b => { state.battery = b; render(); }).catch(() => { scenariosRequested = false; });
     }
     render();
     delay = j.more || j.records.length >= 4000 ? 0 : 500;
@@ -551,12 +961,14 @@ function marks(c, x0, x1) {
 // ---------- system chart: stacked by process ----------
 function drawSystem() {
   const el = $("chart-sys"), s = windowed();
-  const c = setup(el);
+  const simple = isBus();
+  const c = setup(el, simple ? {l:46,r:20,t:14,b:26} : null);
   if (!s.length) return;
   const total = s[s.length - 1].total, yMax = total;
   const x0 = s[0].t_ns, x1 = s[s.length - 1].t_ns;
   axes(c, x0, x1, yMax, (v) => (v / MIB).toFixed(0));
   const names = state.order.slice(0, 8);
+  if (isPressureDrive()) names.sort((a,b)=>driveApps.indexOf(a)-driveApps.indexOf(b));
   const layers = [{ key: "system", color: "--other", label: "system & kernel" }].concat(names.map((n) => ({ key: n, color: colorOf(n), label: n })));
   if (state.order.length > 8) layers.push({ key: "__more", color: "--other", label: "other managed" });
   const stackAt = (smp) => {
@@ -590,7 +1002,7 @@ function drawSystem() {
     { v: total * (1 - lv.low / 100), label: "LOW: " + lv.low + "% free", dash: [2, 3] },
     { v: total * (1 - lv.critical / 100), label: "CRITICAL: " + lv.critical + "% free", dash: [2, 3] },
   ];
-  const placed = lines.map((ln) => ({ ...ln, y: Y(c, ln.v, yMax) })).sort((a, b) => a.y - b.y);
+  const placed = (simple ? [] : lines).map((ln) => ({ ...ln, y: Y(c, ln.v, yMax) })).sort((a, b) => a.y - b.y);
   let prevLabel = -Infinity;
   for (const ln of placed) {
     const ly = Math.max(ln.y, prevLabel + 13);
@@ -598,7 +1010,18 @@ function drawSystem() {
     prevLabel = ly;
   }
   marks(c, x0, x1);
-  $("legend-sys").innerHTML = layers.map((L) => `<span><i style="background:var(${L.color})"></i>${esc(L.label)}</span>`).join("");
+  const cue = !$("vehicle").hidden && visibleCue(last);
+  if (cue && cue.measured >= x0 && cue.measured <= x1) {
+    const point = s.find(p=>p.t_ns >= cue.measured);
+    const x = X(c,cue.measured,x0,x1), y = Y(c,point.total-point.free,yMax);
+    const ink = css(cueInk(cue));
+    g.save();
+    g.lineWidth = 1.5; g.setLineDash([3,3]); g.strokeStyle = ink;
+    g.beginPath(); g.moveTo(x,c.pad.t); g.lineTo(x,c.h-c.pad.b); g.stroke();
+    g.setLineDash([]); g.fillStyle = ink; g.strokeStyle = css("--surface-1"); g.lineWidth=2;
+    g.beginPath(); g.arc(x,y,5,0,2*Math.PI); g.fill(); g.stroke(); g.restore();
+  }
+  $("legend-sys").innerHTML = layers.map((L) => `<span><i style="background:var(${L.color})"></i>${esc(appName(L.label))}</span>`).join("");
   hoverSetup(el, c, s, x0, x1, (smp) => {
     const st = stackAt(smp);
     return `<div><b>${fmtT(smp.t_ns)}</b> &nbsp; level ${esc(smp.level)}</div>` +
@@ -744,7 +1167,7 @@ function tiles() {
   $("target").textContent = st.target ? " " + st.target : "";
   $("rec-pill").hidden = !st.recording; $("rec-path").textContent = st.recording || "";
   $("opt-btn").classList.toggle("on", !!st.optimizer); $("opt-btn").textContent = "Planning " + (st.optimizer ? "on" : "off");
-  $("footer").textContent = st.last_error ? "last message from the link: " + st.last_error : "";
+  $("footer").textContent = !st.connected && st.last_error ? "last message from the link: " + st.last_error : "";
   if (connectionError) {
     $("mode").textContent = "connection unavailable";
     $("link-dot").style.background = "var(--critical)";
@@ -850,7 +1273,7 @@ function procsTable() {
   setHtml("procs", list.map((p) => {
     const color = managed(p) ? colorOf(p.name) : null;
     const flags = [p.leak ? "leak" : "", p.cap ? (s.dry_run ? "would cap (dry-run)" : "capped") : "", p.protected ? "protected" : ""].filter(Boolean).map((f) => `<span class="tag">${f}</span>`).join(" ");
-    const action = !cBackend && state.status.mode === "live" && managed(p) && p.class !== "critical" ? `<button data-pid="${p.pid}" data-cap="${p.private + MIB}" class="freeze" title="set-proc ${p.pid} cap=current+1MiB">Freeze</button>` : "";
+    const action = !jobStatus().active && !cBackend && state.status.mode === "live" && managed(p) && p.class !== "critical" ? `<button data-pid="${p.pid}" data-cap="${p.private + MIB}" class="freeze" title="set-proc ${p.pid} cap=current+1MiB">Freeze</button>` : "";
     return `<tr><td>${color ? `<i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:var(${color})"></i> ` : ""}${esc(p.name)}</td><td class="num">${p.pid}</td><td>${esc(p.protected ? "protected" : p.class)}</td>` +
       `<td class="num" title="${p.private.toLocaleString()} bytes">${fmtMiB(p.private)}</td><td class="num" title="${p.cap ? p.cap.toLocaleString() + " bytes" : ""}">${p.cap ? fmtMiB(p.cap) : "-"}</td>` +
       `<td>${p.cap ? esc(p.cap_reason || "") : ""}</td><td class="num">${p.tier ? (p.tier / 10).toFixed(1) + "%" : "-"}</td><td>${flags}</td><td>${action}</td></tr>`;
@@ -892,10 +1315,7 @@ function optimizerPanel() {
 }
 function scenarioPanel() {
   const b = state.battery;
-  if (b && !$("sc-select").options.length) {
-    $("sc-select").innerHTML = b.scenarios.map((s) => `<option value="${esc(s.name)}">${esc(s.title)}</option>`).join("");
-    showScenarioDesc();
-  }
+  if (b && !$("sc-select").options.length) populateTests();
   const sc = state.scenario;
   if (!sc) return;
   const running = state.status.control?.scenario_running && !sc.finished;
@@ -904,35 +1324,718 @@ function scenarioPanel() {
   const el = Math.max(0, (lastT - (sc.started || lastT)) / 1e9);
   if (running) $("sc-bar").firstElementChild.style.width = Math.min(100, el * 100 / (sc.seconds || 60)) + "%";
   $("sc-state").innerHTML = `<b>${esc(sc.title || sc.name)}</b> (${esc(sc.mode)}): ` + (running ? `running, ${el.toFixed(0)} of ${sc.seconds} s` :
-    sc.state === "error" ? `<span class="fail">error: ${esc(sc.error)}</span>` : sc.state === "done" ? (sc.mode !== "managed" ? `recorded (${esc(sc.mode)}, not judged)` : sc.pass ? '<span class="pass">PASS</span>' : '<span class="fail">FAIL</span>') + ` &mdash; <span class="mono">${esc(sc.session || "")}</span>` : esc(sc.state));
+    sc.state === "error" ? `<span class="fail">error: ${esc(sc.error)}</span>` : sc.state === "done" ? (!sc.results?.length ? `recorded (${esc(sc.mode)}, not judged)` : sc.pass ? '<span class="pass">PASS</span>' : '<span class="fail">FAIL</span>') + ` &mdash; <span class="mono">${esc(sc.session || "")}</span>` : esc(sc.state));
   const results = sc.results && sc.results.length ? sc.results : (sc.expect || []).map((e) => ({ ...e, pending: true }));
   $("sc-checks").innerHTML = results.map((r) => `<tr><td>${esc(r.why || r.metric)}<div class="mono why">${esc(r.metric)} ${esc(r.op)} ${esc(r.value)}</div></td>` +
     `<td class="num">${r.pending ? "" : r.actual == null ? "no data" : esc(r.metric.includes("bytes") ? fmtMiB(r.actual) : r.metric.endsWith("_ns") ? (r.actual / 1e9).toFixed(1) + " s" : r.actual)}</td>` +
     `<td>${r.pending ? '<span class="tag">pending</span>' : r.pass ? '<span class="status">' + ICON.ok + '<span class="pass">PASS</span></span>' : '<span class="status">' + ICON.bad + '<span class="fail">FAIL</span></span>'}</td></tr>`).join("");
 }
+// Keep test selection separate from telemetry. Changing settings never mutates a running leg.
+const featured = ["city-driving", "bus-drive", "cockpit", "cockpit-live"];
+const hasDriveScene = name => featured.includes(name) || isStressDrive(name);
+const titles = {"city-driving":"City Driving", "drive-update":"Drive + Update", "drive-leak":"Drive + Media Leak", "bus-drive":"Bus Drive", cockpit:"Cockpit Stress", "cockpit-live":"Cockpit Live", "ota-footprint":"OTA Footprint",
+  "ota-budget":"OTA Budget", "slow-leak":"Slow Leak", "bursty-apps":"Bursty Apps", "ota-under-load":"OTA Under Load",
+  "slow-growth":"Slow Growth", "shm-gap":"Shared Memory Gap", "fallback-drill":"Fallback Drill", "ram-contract":"RAM Contract"};
+const modeLabels = {managed:"Managed", rules:"Rules only", baseline:"Observe only", plain:"Plain", static:"Static", adaptive:"Adaptive"};
+const displayName = name => titles[name] || name;
+const selected = () => state.battery?.scenarios.find(x => x.name === $("sc-select").value);
+const jobStatus = () => state.status.control?.dashboard || {};
+const offMode = s => s?.variants?.plain?.as === "baseline" ? "plain" : "baseline";
+const hasMode = mode => [...$("sc-mode").options].some(o => o.value === mode);
+let pending = false, message = "", page = "dashboard", promptedForToken = false;
+function populateTests() {
+  const options = state.battery.scenarios;
+  const group = (label, tests) => '<optgroup label="'+label+'">' + tests.map(s =>
+    '<option value="'+esc(s.name)+'" title="'+esc(s.title)+'">'+esc(displayName(s.name))+
+    (s.name === "cockpit-live" ? "" : " · "+esc(s.seconds)+"s")+'</option>').join("")+'</optgroup>';
+  $("sc-select").innerHTML = group("Featured demos", featured.map(n=>options.find(s=>s.name===n)).filter(Boolean)) +
+    group("Application tests",options.filter(s=>!featured.includes(s.name)));
+  showScenarioDesc();
+}
 function showScenarioDesc() {
-  const b = state.battery; if (!b) return;
-  const s = b.scenarios.find((x) => x.name === $("sc-select").value);
-  if (s) {
-    const modeNames = Array.isArray(s.modes) && s.modes.length ? s.modes : (s.variants && Object.keys(s.variants).length ? Object.keys(s.variants) : ["managed", "rules", "baseline"]);
-    const modeLabels = { managed: "managed", rules: "MANGO rules only", baseline: "baseline (dry-run)" };
-    const cur = $("sc-mode").value;
-    $("sc-mode").innerHTML = modeNames.map((m) => `<option value="${esc(m)}">${esc(modeLabels[m] || m)}</option>`).join("");
-    if (modeNames.includes(cur)) $("sc-mode").value = cur;
+  const s = selected();
+  if (!s) return;
+  const modes = s.modes?.length ? s.modes : s.variants ? Object.keys(s.variants) : ["managed","rules","baseline"];
+  const off = $("sc-mode").value === "baseline" || $("sc-mode").value === "plain";
+  $("sc-mode").innerHTML = modes.map(m=>'<option value="'+esc(m)+'">'+esc(modeLabels[m]||m)+'</option>').join("");
+  $("sc-mode").value = off && modes.includes(offMode(s)) ? offMode(s) : modes.includes("managed") ? "managed" : modes.includes("adaptive") ? "adaptive" : modes[0];
+  $("sc-select").title = s.description;
+  $("sc-desc").textContent = s.description + (s.faults?.length ? " · " + s.faults.map(f => f.at_s+"s "+f.fault).join(", ") : "");
+}
+function showPage(name) {
+  page = name;
+  for (const b of document.querySelectorAll("#main-nav button")) {
+    const current = b.dataset.page === page;
+    b.setAttribute("aria-pressed", String(current));
+    $(b.dataset.page).hidden = !current;
   }
-  $("sc-desc").textContent = s ? `${s.description} (${s.seconds} s${s.faults ? ", faults: " + s.faults.map((f) => f.at_s + " s " + f.fault).join(", ") : ""})` : "";
+  render.paused = null;
+  render();
+}
+for (const b of document.querySelectorAll("#main-nav button")) b.onclick = () => showPage(b.dataset.page);
+$("ai-link").onclick = () => showPage("intelligence");
+$("sc-select").onchange = () => { message = ""; showScenarioDesc(); render(); };
+$("sc-mode").onchange = $("test-duration").onchange = () => { message = ""; render(); };
+$("policy").onclick = () => {
+  const off = offMode(selected());
+  $("sc-mode").value = $("sc-mode").value !== off ? off : hasMode("managed") ? "managed" : "adaptive";
+  message = "";
+  render();
+};
+async function submitTest(action) {
+  if (pending) return;
+  const name = $("sc-select").value;
+  const stop = action === "stop";
+  const body = stop ? "" : name+" "+action+(name === "cockpit-live" ? " "+$("test-duration").value : "");
+  pending = true;
+  message = stop ? "Requesting stop…" : "Checking the QNX target…";
+  render();
+  try {
+    await request(stop ? "/api/scenario/stop" : "/api/scenario", {method:"POST", body});
+    message = "";
+    pending = "accepted";
+  } catch (e) {
+    pending = false;
+    message = e.message;
+    render();
+  }
+}
+$("sc-run").onclick = () => submitTest($("sc-mode").value);
+$("compare").onclick = () => submitTest("compare");
+$("sc-stop").onclick = () => submitTest("stop");
+
+function updateControls() {
+  const job = jobStatus(), st = state.status;
+  const busy = !!job.active || !!st.control?.scenario_running;
+  const locked = busy || !!pending || !!connectionError;
+  if (job.active) document.querySelectorAll("button.fault").forEach(b => b.disabled = true);
+  $("test-tools").hidden = cBackend || !job.can_run;
+  $("opt-btn").hidden = cBackend || st.mode !== "live";
+  $("opt-btn").disabled = locked;
+  $("apply-tiers").disabled = locked || st.mode !== "live";
+  if (job.active && state.battery) {
+    if ($("sc-select").value !== job.name) { $("sc-select").value = job.name; showScenarioDesc(); }
+    if (hasMode(job.leg)) $("sc-mode").value = job.leg;
+    if (job.name === "cockpit-live") $("test-duration").value = String(job.seconds);
+  }
+  const s = selected(), name = s?.name, mode = $("sc-mode").value;
+  const canCompare = (s?.ab === true || name === "ota-budget") && hasMode("managed") && hasMode("baseline");
+  const off = offMode(s), enabled = mode !== off, single = !hasMode(off);
+  const selectMode = $("sc-mode");
+  selectMode.hidden = selectMode.options.length < 3;
+  $("test-duration").hidden = name !== "cockpit-live";
+  $("compare").hidden = !canCompare;
+  $("compare").title = "Run the same test twice, first OFF and then ON";
+  $("policy").setAttribute("aria-checked", String(enabled));
+  $("policy").querySelector("b").textContent = enabled ? "ON" : "OFF";
+  $("policy").disabled = locked || single;
+  $("policy").title = single ? "No observation-only mode for this test" : "Set the next test. OFF logs decisions without applying limits.";
+  for (const id of ["sc-select","sc-mode","test-duration","sc-run","compare"]) $(id).disabled = locked || !s || !job.can_run;
+  $("sc-run").hidden = !!job.active;
+  $("sc-stop").hidden = !job.active;
+  $("sc-stop").disabled = job.stopping || pending || !!connectionError;
+  const sc = state.scenario, t = state.samples.at(-1)?.t_ns;
+  const elapsed = sc?.started && t && !sc.finished && sc.mode === job.leg ? Math.max(0, Math.floor((t-sc.started)/1e9)) : null;
+  const phase = job.mode === "compare" ? job.leg === "baseline" ? "1/2 · OFF" : "2/2 · ON" : modeLabels[job.leg] || job.leg;
+  $("phase").textContent = job.active ? job.stopping ? "Stopping…" : phase + " · "+(elapsed == null ? "Preparing…" : Math.min(elapsed,job.seconds)+"/"+job.seconds+"s") :
+    name === "cockpit-live" ? "Managed only · ≥ 6 GiB" : enabled ? "" : "Observation only";
+  const relevant = job.name && job.name === name;
+  const last = state.samples.length && !st.connected && sc?.name && !busy && job.can_run ?
+    "Last sample · "+displayName(sc.name)+" · "+(modeLabels[sc.mode] || sc.mode) : "";
+  $("sc-msg").textContent = connectionError ? connectionError+(cBackend ? " · Open History to enter your token." : "") :
+    message || (relevant && job.error && (!job.cancelled || job.error !== "Stopped by operator") ? job.error :
+    relevant && job.cancelled && !busy ? "Stopped. Incomplete runs are excluded from comparisons." :
+    last && (!relevant || sc.state !== "done" || sc.mode !== mode) ? last :
+    job.active && sc?.finished && sc.mode !== job.leg ? "Previous leg complete · preparing the next recording." : "");
+  if (job.can_run && (st.connected || job.active)) {
+    $("footer").textContent = "";
+    if (!st.connected && !connectionError) $("mode").textContent = job.stopping ? "Stopping" : "Waiting for QNX";
+  }
+  $("mode-pill").title = "";
+  if (!connectionError && !st.connected && job.can_run && !busy) {
+    const problem = st.last_error && !st.last_error.includes("/dev/memgov") && !st.last_error.includes("No such process") && !job.name;
+    $("mode").textContent = problem ? "Check SSH" : "Host ready";
+    $("link-dot").style.background = "var(--warning)";
+    $("footer").textContent = problem ? st.last_error : "";
+    $("mode-pill").title = st.last_error || "Waiting for the next test or telemetry stream";
+  }
+  if (cBackend && connectionError?.includes("token") && page !== "history" && !webToken && !promptedForToken) {
+    promptedForToken = true;
+    showPage("history");
+  }
+}
+
+// Compare only the two completed legs of the current job. A single run has no counterfactual.
+const missing = "—";
+function scoreCard(job) {
+  const rows = job.results || [];
+  if (!rows.length || job.error || job.cancelled || job.active) return "";
+  const last = rows.at(-1);
+  const verdict = last.judged ? (last.pass ? "PASS" : "FAIL") : "Recorded";
+  const paired = job.mode === "compare";
+  const title = esc(displayName(job.name))+" · "+ (paired ? "OFF → ON" : esc(modeLabels[last.mode] || last.mode));
+  const head = '<div class="result-head"><h2>'+title+'</h2><span class="tag">'+(paired ? "ON · " : "")+verdict+'</span></div>';
+  const card = (label,value,note,positive=false) => '<div><span>'+label+'</span><b class="'+(positive?"pos":"")+'">'+value+'</b><small>'+note+'</small></div>';
+  const summary = last.summary;
+  let body = "";
+  if (paired) {
+    if (rows.length !== 2 || rows[0].mode !== "baseline" || rows[1].mode !== "managed") return "";
+    const a = rows[0].summary, b = rows[1].summary;
+    if (!a.total_bytes || a.total_bytes !== b.total_bytes || a.observed_dry_run !== true || b.observed_dry_run !== false)
+      return head+"Comparison unavailable. Check both recordings and RAM capacity.";
+    const metric = (key, label, divisor, unit, decimals) => {
+      if (!Number.isFinite(a[key]) || !Number.isFinite(b[key])) return card(label,missing,"Insufficient paired measurements");
+      const from = a[key] / divisor, to = b[key] / divisor;
+      const change = +(from-to).toFixed(decimals);
+      const delta = Math.abs(change).toFixed(decimals)+unit;
+      const text = !change ? "No change" : key === "mean_used_bytes" ? delta+(change>0?" saved":" more used") :
+        delta+(key === "decision_latency_p50_ns" ? (change>0?" faster":" slower") : (change>0?" fewer":" more"));
+      return card(label,text,from.toFixed(decimals)+" → "+to.toFixed(decimals)+unit,change > 0);
+    };
+    body = metric("mean_used_bytes","Mean RAM used",MIB," MiB",1) +
+      metric("decision_latency_p50_ns","Policy decision latency · p50",1e6," ms",2) +
+      metric("cluster_frames_lost_to_memory","Memory-related frame loss",1,"",0);
+  } else {
+    const sdv = summary.sdv || {};
+    const number = (n,suffix="") => Number.isFinite(n) ? n+suffix : missing;
+    body = job.name === "cockpit-live" ?
+      card("Camera startup",number(sdv.camera_ttff_max_ms," ms"),"Longest time to first frame")+
+      card("Route replans",number(sdv.nav_replans),"Assistant queries · "+number(sdv.assistant_questions))+
+      card("OTA verified",number(sdv.ota_segments_verified),"Fleet stops · "+number(sdv.fleet_stops)) :
+      card("Mean RAM used",fmtMiB(summary.mean_used_bytes),"Peak · "+fmtMiB(summary.peak_used_bytes))+
+      card("Policy decision latency",Number.isFinite(summary.decision_latency_p50_ns)?(summary.decision_latency_p50_ns/1000).toFixed(1)+" μs":missing,"Median per decision")+
+      card("Cluster frame loss",number(summary.cluster_frames_lost_to_memory),"Memory allocation failures");
+  }
+  const a = rows[0].summary, b = last.summary;
+  const timing = paired && Number.isFinite(a.cluster_frames_late) && Number.isFinite(b.cluster_frames_late)
+    ? '<div class="sub timing">Late frames (timing) · '+a.cluster_frames_late+' → '+b.cluster_frames_late+
+      ' &nbsp; · &nbsp; Separate from memory-related losses</div>' : "";
+  let evidence = "";
+  if (isCity(job.name)) {
+    const pair = read => paired ? read(a)+" → "+read(b) : read(b);
+    const rear = pair(s=>fmtMiB(s.idle_return_bytes?.["hmi-app"]));
+    const maps = pair(s=>fmtMiB(s.nav_cache_released_bytes));
+    const retries = pair(s=>Number.isFinite(s.failed_allocations?.["map-updater"]) ? s.failed_allocations["map-updater"] : missing);
+    evidence = '<div class="sub timing">Rear display returned on shift · '+rear+
+      ' &nbsp; | &nbsp; Map cache returned on warning · '+maps+
+      ' &nbsp; | &nbsp; Route buffer allocation failures · '+retries+'</div>';
+  } else if (isStressDrive(job.name) && paired) {
+    const update = job.name==="drive-update", proc = update ? "ota-update" : "media-indexer";
+    const peak = m=>fmtMiB(m.peak_private?.[proc]);
+    const details = [(update?"Update":"Media")+" peak RAM "+peak(a)+" → "+peak(b)];
+    if (update && b.nav_cache_released_bytes > 0) details.push("Maps returned "+fmtMiB(b.nav_cache_released_bytes));
+    if (b.caps_by_process?.[proc] > 0) details.push("MANGO applied "+b.caps_by_process[proc]+(update?" update":" media")+" cap"+(b.caps_by_process[proc]===1?"":"s"));
+    evidence = '<div class="sub timing">'+details.join(" &nbsp; · &nbsp; ")+'</div>';
+  }
+  return head+'<div class="stats">'+body+'</div>'+evidence+timing;
+}
+function updateResults() {
+  const job = jobStatus();
+  const result = scoreCard(job);
+  $("comparison").hidden = !result || job.name !== $("sc-select").value || !!connectionError;
+  setHtml("comparison",result);
+  $("host-history").hidden = cBackend;
+  if (cBackend || (!result && page !== "history")) return;
+  const key = "mango.history.1."+state.status.target;
+  let history = [];
+  try { history = JSON.parse(localStorage.getItem(key) || "[]"); } catch {}
+  if (!Array.isArray(history)) history = [];
+  if (result && job.results.at(-1).session) {
+    const id = job.results.at(-1).session;
+    if (!history.some(entry=>entry.id === id)) {
+      history.unshift({id,when:new Date().toLocaleString(), job});
+      history.length = Math.min(history.length,20);
+      try { localStorage.setItem(key,JSON.stringify(history)); } catch {}
+    }
+  }
+  if (page !== "history") return;
+  setHtml("history-body",'<p class="sub">Recent completed tests seen in this browser for the current target. Full recordings are on the Studio host.</p>'+
+    (history.map(entry=>'<section class="card">'+scoreCard(entry.job)+'<p class="sub">'+esc(entry.when)+" · "+
+      entry.job.results.map(r=>esc(r.session)).join(" · ")+'</p></section>').join("") || '<div class="empty">No completed tests yet.</div>'));
+}
+function updateIntelligence() {
+  const log = (supervisor.events || []).filter(e => e.ev?.startsWith("ai_"));
+  $("provider-status").textContent = cBackend ? log.length ? "Supervisor events" : "No recent events" : "QNX supervisor only";
+  $("ai-summary").textContent = cBackend ?
+    "The QNX supervisor decides when to request help. Its latest events appear here." :
+    "Studio tests use local planning. Strategic AI runs with the QNX supervisor. View its events in the QNX dashboard. Opening this page sends no API request to OpenAI.";
+  setHtml("ai-events",log.slice(-5).reverse().map(e=>'<div class="sub">'+esc(e.wall || "")+" · "+esc(e.ev.replaceAll("_"," "))+'</div>').join(""));
+}
+
+// Perspective projection of a schematic route. All measurement labels come from the stream.
+const paintVehicle = (() => {
+const cv = $("vehicle-canvas"), ctx = cv.getContext("2d");
+const pi=Math.PI,sin=Math.sin,cos=Math.cos,clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v)),smooth=(a,b,t)=>{const k=clamp((t-a)/(b-a),0,1);return k*k*(3-2*k)};
+let t, backView;
+let W,H,F,cx,cz,cy,ca,sa,cb,sb;
+function resize(canvas,c){
+ const w=canvas.clientWidth,h=canvas.clientHeight,d=Math.min(2,devicePixelRatio||1);
+ if(w<1||h<1)return false;
+ if(canvas.width!==Math.round(w*d)||canvas.height!==Math.round(h*d)){
+  canvas.width=Math.round(w*d);canvas.height=Math.round(h*d);c.setTransform(d,0,0,d,0,0)
+ }
+ return true
+}
+function xyz(x,y,z){const a=x-cx,b=z-cz,r=a*sa+b*ca;return [a*ca-b*sa,(cy-y)*cb-r*sb,r*cb+(cy-y)*sb]}
+function screen(a){return [W/2+F*a[0]/a[2],H/2+F*a[1]/a[2]]}
+function proj(x,y,z){return screen(xyz(x,y,z))}
+function shape(points,color){
+ ctx.beginPath();ctx.moveTo(...points[0]);for(let n=1;n<points.length;n++)ctx.lineTo(...points[n]);
+ ctx.closePath();ctx.fillStyle=color;ctx.fill()
+}
+function face(arr,color){
+ let verts=arr.map(p=>xyz(...p));
+ if(verts.some(v=>v[2]<.24)){
+  const tmp=[];let b=verts[verts.length-1];
+  for(let a of verts){if((a[2]>.24)!==(b[2]>.24)){let u=(.24-b[2])/(a[2]-b[2]);tmp.push([b[0]+(a[0]-b[0])*u,b[1]+(a[1]-b[1])*u,.24])}
+   if(a[2]>.24)tmp.push(a);b=a
+  }
+  if(tmp.length<3)return;verts=tmp
+ }
+ const points=verts.map(screen);
+ if(points.every(a=>a[0]<0)||points.every(a=>a[0]>W)||points.every(a=>a[1]<0)||points.every(a=>a[1]>H))return;
+ shape(points,color)
+}
+function ground(x0,z0,x1,z1,col,y=0){face([[x0,y,z0],[x1,y,z0],[x1,y,z1],[x0,y,z1]],col)}
+function oval(x,y,rx,ry,col){ctx.fillStyle=col;ctx.beginPath();ctx.ellipse(x,y,Math.abs(rx),Math.abs(ry),0,0,pi*2);ctx.fill()}
+function stroke(p,c,w){ctx.beginPath();ctx.moveTo(...p[0]);for(let i=1;i<p.length;i++)ctx.lineTo(...p[i]);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineCap='round';ctx.lineJoin='round';ctx.stroke()}
+function box(x,z,w,d,y,h,cols){
+ let x1=x-w/2,x2=x+w/2,z1=z-d/2,z2=z+d/2,top=y+h;
+ if(cx<x1||cx>x2){let u=cx<x1?x1:x2;face([[u,y,z1],[u,y,z2],[u,top,z2],[u,top,z1]],cols[1])}
+ if(cz<z1||cz>z2){let v=cz<z1?z1:z2;face([[x1,y,v],[x2,y,v],[x2,top,v],[x1,top,v]],cols[0])}
+ if(cy>top)ground(x1,z1,x2,z2,cols[2],top)
+}
+function rng(i){const x=sin(i*134.68+78.6)*4758.67;return x-Math.floor(x)}
+const structures=[],plots=[];
+function city(){
+ let id=19;
+ for(let j=-2;j<=2;j++)for(let k=-3;k<=1;k++){
+  const x=100*j,z=11+90*k,x0=x+6,x1=x+94,z0=z+6,z1=z+84;
+  plots.push([x0,z0,x1,z1]);
+  for(let i=0;i<5;i++){
+   for(let sign of [-1,1]){
+    const a=x0+10+i*17,b=sign===-1?z0+12:z1-12;
+    if(rng(++id)>.17)structures.push({x:a,z:b,type:0,id,w:12+rng(id)*4,d:13,h:7+Math.floor(rng(id+13)*5)*3});
+    else for(let f=-1;f<=1;f++)structures.push({x:a+f*4,z:b,type:1,id:id+f});
+    structures.push({x:a-3,z:b-sign*-9.9,type:1,id:id+4});
+    if(i%2===1)structures.push({x:a+4,z:sign===-1?z0+1.15:z1-1.15,type:2,id});
+   }
+  }
+  for(let i=0;i<3;i++)for(let sign of [-1,1]){
+   const b=z0+23.5+15*i,a=sign<0?x0+12:x1-12;
+   structures.push({x:a,z:b,type:0,id:++id,w:14,d:13.5,h:7+Math.floor(rng(id)*5)*3});
+   structures.push({x:a+sign*10,z:b+4,type:1,id});
+   structures.push({x:a+sign*10,z:b-3,type:1,id:id+7});
+   if(i===1)structures.push({x:a+sign*11,z:b,type:2,id})
+  }
+ }
+}
+city();
+const facades=[['#dfddd6','#b6bfc5','#f7f5e9'],['#c0d1da','#91a9ba','#dde8e9'],['#f2dfc6','#c1ada5','#f6ece2'],['#f6f1e4','#c9cdd0','#faf8ee'],['#acc7cf','#7899ab','#daeaf1']];
+function building(o,depth){
+ const {x,z,h,w,d,id}=o,cols=facades[id%5],N=Math.round((h-4)/3);
+ box(x,z,w,d,.1,h,cols);
+ for(let i=0;i<2;i++){
+  const axis=i===0?x:z,b=i===0?z:x,dim=i===0?w:d,dist=i===0?d:w;
+  const from=i===0?cz:cx,near=b+Math.sign(from-b)*dist/2;
+  if(Math.abs(from-b)<dist/2)continue;
+  const wall=(l,r,y,top,color)=>{
+   const point=(v,Y)=>i===0?[axis+v,Y,near]:[near,Y,axis+v];
+   face([point(l,y),point(r,y),point(r,top),point(l,top)],color)
+  };
+  const s=dim/2-.65;
+  wall(-s,s,.3,3.3,i?'#486777':'#628391');
+  for(let a=-s+2;a<s;a+=2.3)wall(a,a+.14,.3,3.3,cols[i]);
+  wall(-dim/2,dim/2,3.2,3.72,id%7===2?'#c68a54':cols[2]);
+  for(let a=0;a<N;a++){
+   const y=4+a*3;wall(-s,s,y,y+1.86,i?'#527383':'#81a1b1');
+   if(depth<48){
+    wall(-s,s,y+1.49,y+1.86,i?'#3f6176':'#698999');
+    for(let j=-s+1.86;j<s-.2;j+=2.2)wall(j,j+.29,y,y+1.89,cols[i])
+   }
+  }
+  wall(-dim/2,dim/2,h-.32,h+.1,cols[2]);
+ }
+}
+function tree(o){
+ let {x,z,id}=o;
+ const height=2.7+rng(id)*1.7;
+ let a=xyz(x,height,z);
+ if(a[2]<1)return;
+ let [u,v]=screen(a),r=(1.15+rng(id)*.7)*F/a[2];
+ box(x,z,.24,.25,.05,height,['#836956','#6b564b','#b9936b']);
+ const pal=id%3===0?['#408769','#71a567','#aec86c']:id%3===1?['#2c716a','#469672','#87b877']:['#3d8062','#63a25b','#9ac95e'];
+ oval(u,v+r*.05,r,r*.93,pal[0]);oval(u-r*.22,v-r*.21,r*.84,.85*r,pal[1]);oval(u-r*.37,v-r*.43,r*.6,r*.53,pal[2]);
+ oval(u+r*.47,v-r*.11,r*.51,r*.55,pal[1])
+}
+function lamp(o){
+ const {x,z}=o;
+ box(x,z,.115,.115,0,4.6,['#415369','#3a4b5c','#6b7b87']);
+ box(x,z,.55,.44,4.45,.22,['#495d6d','#466172','#8e9ba5']);
+ box(x,z,.3,.31,4.04,.42,['#fff7d8','#f2edd7','#efebd9'])
+}
+const R=9,arc=pi*R/2,finish=28+arc/4,stopD=arc+24+8*(35-finish),bay=11+stopD-arc;
+function pose(d){
+ if(d<0)return {x:2,z:d,yaw:0};
+ if(d>arc)return {x:11+d-arc,z:9,yaw:pi/2};
+ const a=d/R;
+ return {x:11-R*cos(a),z:R*sin(a),yaw:a}
+}
+function motion(t){
+ // In City Driving the bus rolls backwards only during measured rear display
+ // activity. Forward motion begins when the same display returns to idle.
+ if(scene.city && !scene.forward){
+  const u=scene.rear ? smooth(.3,5.7,scene.backTime) : 0;
+  return {...pose(-213-7*u),d:-213-7*u,v:0}
+ }
+ let d=0,v=0;
+ if(t<26){d=t*8-220;v=8}
+ else if(t<28){const u=t-26;d=-12+8*u-u*u;v=8-2*u}
+ else if(t<finish){d=4*(t-28);v=4}
+ else if(t<finish+2){const u=t-finish;d=arc+4*u+u*u;v=4+2*u}
+ else if(t<37){d=arc+12+8*(t-finish-2);v=8}
+ else if(t<40){d=stopD-4/3*(40-t)**2;v=8/3*(40-t)}
+ else d=stopD;
+ let p=pose(d);
+ if(t>44.6){
+  const u=clamp((t-44.6)/11.5,0,1),a=smooth(0,1,u);
+  p.x-=11*a;p.z-=2.05*smooth(.03,.86,a);
+  p.yaw-=Math.atan(.337*6*clamp((a-.03)/.83,0,1)*(1-clamp((a-.03)/.83,0,1))*.66);
+  v=11*6*u*(1-u)/11.5
+ }
+ return {...p,v,d}
+}
+function paintRoad(p,back){
+ const hor=H/2-F*sb/cb;
+ const sky=ctx.createLinearGradient(0,0,0,Math.max(1,hor));sky.addColorStop(0,'#7ec5ee');sky.addColorStop(1,'#e8f5ff');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+ for(let j=-1;j<W/18+3;j++){
+  let h=8+rng(j+10)*33;ctx.fillStyle='#abc8d8';ctx.fillRect(j*18-(ca*160%18),hor-h,19,h+6);
+ }
+ ctx.fillStyle='#687583';ctx.fillRect(0,hor,W,H-hor);
+ for(let i=-2;i<=2;i++){
+  let z=11+i*90,x=100*i;
+  for(let j=-3;j<3;j++){
+   const a=j*100,b=11+j*90;
+   if(Math.abs(z-cz)<94&&Math.abs(a-cx)<184){
+    ground(a+6,z-.07,a+94,z+.07,'#f9d77b');
+    ground(a+6,z+5.4,a+94,z+5.51,'#eef4f1');ground(a+6,z-5.51,a+94,z-5.4,'#eef4f1');
+    for(let n=9;n<94;n+=5.5){ground(a+n,z-3.91,a+n+2.85,z-3.81,'#cad5da');ground(a+n,z+3.81,a+n+2.85,z+3.91,'#cad5da')}
+    for(let n=-4.6;n<4.9;n+=1.15)ground(a+7.5,z+n,a+10.2,z+n+.51,'#deebef')
+   }
+   if(Math.abs(x-cx)<105&&Math.abs(b-cz)<177){
+    ground(x-.075,b+6,x+.075,b+84,'#ffdb7f');
+    ground(x+5.4,b+6,x+5.51,b+84,'#eef4f1');ground(x-5.51,b+6,x-5.4,b+84,'#eef4f1');
+    for(let n=9;n<84;n+=5.5){ground(x+3.86,b+n,x+3.98,b+n+2.85,'#cad5da');ground(x-3.98,b+n,x-3.86,b+n+2.85,'#cad5da')}
+    for(let n=-4.6;n<5;n+=1.15)ground(x+n,b+79.6,x+n+.54,b+82.5,'#e2e9eb');
+    ground(x+.18,b+78.51,x+5.4,b+78.81,'#e0e5e7')
+   }
+  }
+ }
+ for(let [x,z,x1,z1] of plots){
+  if(x>cx+92||x1<cx-92||z>cz+92||z1<cz-92)continue;
+  ground(x,z,x1,z1,'#f4f1df',.1);ground(x+.28,z+.28,x1-.28,z1-.28,'#c8d2d0',.12);ground(x+3.45,z+3.45,x1-3.45,z1-3.45,'#a8c794',.13)
+ }
+ for(let i=0;i<6;i++)ground(34+7*i,5.42,34.13+7*i,7.16,'#dce6e6');
+ ground(44.6,5.35,56.8,5.55,'#ffd373');
+ if(!back && t<40 && (scene.maps || scene.assist)){
+  const route=(u)=>{
+   if(t<25)return {x:2,z:u,yaw:0};
+   return pose(u)
+  };
+  const dot=(u,l)=>{let k=route(u);return [k.x+l*cos(k.yaw),.04,k.z-l*sin(k.yaw)]};
+  const end=Math.min(t<25?90:stopD,p.d+80);
+  if(scene.assist)for(let k of [-1,1]){
+   for(let d=p.d-2.4;d<Math.min(end,p.d+20);d+=.9){
+    const a=1.46*k,b=1.55*k;
+    face([dot(d,a),dot(d,b),dot(d+.94,b),dot(d+.94,a)],'#53fbe0');
+   }
+  }
+  if(scene.maps)for(let d=p.d;d<end;d+=1.2){const e=Math.min(end,d+1.23);face([dot(d,-.52),dot(d,.52),dot(e,.52),dot(e,-.52)],'#1f6bee')}
+  if(scene.maps)for(let d=Math.ceil((p.d+3)/5)*5;d<end-2;d+=5){
+   face([dot(d,-.39),dot(d+.6,0),dot(d,.39),dot(d+.46,.39),dot(d+1.1,0),dot(d+.46,-.39)],'#effaff')
+  }
+ }
+}
+function van(p,parked=false,color='#ffb42f'){
+ const {x,z,yaw}=p,C=cos(yaw),S=sin(yaw);
+ const at=(u,v,w)=>[x+u*C+w*S,v,z+w*C-u*S];
+ const rect=(a,b,l,r,w,col)=>face([at(a,l,w),at(b,l,w),at(b,r,w),at(a,r,w)],col);
+ const roof=(x0,x1,w0,w1,h,col)=>face([at(x0,h,w0),at(x1,h,w0),at(x1,h,w1),at(x0,h,w1)],col);
+ const foot=(cx-x)*C-(cz-z)*S;
+ const tail=(cx-x)*S+(cz-z)*C;
+ roof(-1.28,1.35,-2.43,2.52,.025,'#13233452');roof(-1.06,1.15,-2.35,2.3,.035,'#071a30a8');
+ for(let i of [-1,1])for(let k of [-1,1]){
+  const Y=at(i*.97,.38,k*1.5),Z=xyz(...Y);if(Z[2]<1)continue;
+  const [a,b]=screen(Z),r=F*.39/Z[2];oval(a,b,r*.74,r,'#16202b');oval(a,b,r*.42,r*.61,'#46525e');oval(a,b,r*.24,r*.39,'#afbecc')
+ }
+ if(!parked){
+  for(let i of [-1,1]){
+   const c=t<40&&t>25&&t<32&&i===1&&Math.floor(t*3)%2===0?'#ffac29':'#243547';
+   rect(i*1.22,i*.96,1.01,1.2,1.35,c)
+  }
+ }
+ for(let i of [-1,1]){
+  if(i*foot<.97)continue;
+  const side=(z0,z1,y0,y1,x0,col)=>face([at(i*x0,y0,z0),at(i*x0,y0,z1),at(i*x0,y1,z1),at(i*x0,y1,z0)],col);
+  side(-2.29,2.34,.34,1.2,.99,parked?color:'#d88413');
+  side(-2.29,1.6,1.2,1.91,.99,parked?color:'#e9971b');
+  side(-2.26,2.3,.33,.5,1,'#263546');
+  side(-2.16,.44,1.03,1.76,1,'#28455c');
+  side(-2.1,.35,1.53,1.72,1,'#486580');
+  for (let pillar of [-1.4,-.55]) side(pillar,pillar+.085,1,1.76,1.01,'#233748');
+  if(!parked) side(-2.28,2.31,.74,.84,1.012,'#fff1bc');
+  face([at(i*.99,1.9,1.52),at(i*.99,1.19,2.34),at(i*.99,1.19,1.52)],parked?color:'#d2892b');
+  face([at(i,1.8,.57),at(i,1.8,1.5),at(i,1,2.03),at(i,1,.57)],'#2e4e67');
+  side(.62,.96,.84,.9,1.008,'#26374a')
+ }
+ if(tail<0){
+  rect(-.99,.99,.34,1.94,-2.3,parked?color:'#ffaf27');
+  rect(-.97,.97,.3,.55,-2.31,'#1f2b39');
+  rect(-.94,.94,.35,.42,-2.32,'#546270');
+  rect(-.033,.033,.61,1.85,-2.313,'#a46d21');
+  rect(-.94,.94,1.04,1.8,-2.32,'#162f41');
+  for(let j of [-1,1]){
+   rect(.042*j,.87*j,1.13,1.73,-2.33,'#2a475d');
+   face([at(.07*j,1.72,-2.336),at(.85*j,1.72,-2.336),at(.85*j,1.47,-2.336),at(.07*j,1.23,-2.336)],'#41617b');
+   rect(.75*j,.955*j,.56,1.07,-2.34,'#632d30');
+   rect(.78*j,.939*j,.62,1.03,-2.35,t>=37&&!parked?'#ff5041':'#d93727');
+   rect(.78*j,.94*j,.73,.84,-2.36,!parked&&t>=43?'#fffce2':!parked&&t>25&&t<32&&j===1&&Math.floor(t*3)%2===0?'#fff597':'#fe9954')
+  }
+  rect(-.29,.29,.62,.77,-2.34,'#fff5d3');rect(-.29,.29,1.84,1.89,-2.34,t>37?'#fb5346':'#dc4932');
+  if(!parked){
+   rect(-.6,.6,.806,1.08,-2.36,'#192f42');
+   const [a,b]=proj(...at(0,.94,-2.38)),[u,v]=proj(...at(.6,.94,-2.38));
+   ctx.save();ctx.translate(a,b);ctx.rotate(Math.atan2(v-b,u-a));
+   ctx.font='700 '+Math.max(5,F*.0175)+'px Segoe UI, sans-serif';
+   ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#ffce53';ctx.fillText('MANGO',0,0);ctx.restore();
+  }
+ }else{
+  rect(-.99,.99,.33,1.18,2.34,color);rect(-.95,.95,.36,.62,2.36,'#344150');
+  face([at(-.94,1.17,2.34),at(.94,1.17,2.34),at(.94,1.89,1.52),at(-.94,1.89,1.52)],'#2c526e')
+ }
+ roof(-.99,.99,-2.32,1.61,1.94,parked?color:'#ffcb5c');
+ for(let i of [-1,1]){roof(.82*i,.91*i,-2.22,1.36,1.964,parked?'#aab5ba':'#e6a337');roof(.86*i,.92*i,-2.22,1.36,1.98,'#fff5ce')}
+ roof(-.73,.73,.37,1.42,1.965,'#365268');roof(-.68,.68,.45,1.29,1.98,'#547489')
+ if(!parked){
+  roof(-.6,.6,-1.44,-.23,1.991,'#bf8833');
+  roof(-.56,.56,-1.4,-.26,2.045,'#fff5cd');
+  for(let i=0;i<6;i++)roof(-.37,.37,-1.21+.123*i,-1.16+.123*i,2.055,'#948669')
+ }
+}
+function street(){
+ if(!resize(cv,ctx))return;
+ W=cv.clientWidth;H=cv.clientHeight;
+ const p=motion(t),back=backView;
+ const a=back?(scene.city?pi:pi*1.5):p.yaw-.26+.17*sin(t*.23),pitch=back?.173:.345;
+ ca=cos(a);sa=sin(a);cb=cos(pitch);sb=sin(pitch);
+ F=Math.min(H*(back?.83:1.12),W*(back?.68:.98));
+ const cameraOffset=back?2.29:-9.7;
+ cx=p.x+cameraOffset*sa;cz=p.z+cameraOffset*ca;cy=back?1.32:5.9;
+ paintRoad(p,back);
+ let objs=[];
+ for(let o of structures){
+  const dx=o.x-cx,dz=o.z-cz,depth=dx*sa+dz*ca;
+  if(depth>(o.type?65:100)||depth<(o.type?.6:-7)||Math.abs(dx*ca-dz*sa)>depth*W/(2*F)+(o.type?4:17))continue;
+  objs.push([depth,o]);
+  if(o.type===1)ground(o.x-1.9,o.z-1.1,o.x+1.05,o.z+1.3,'#19445226',.14)
+ }
+ for(let o of [{x:-2,z:-113-t*5.2,yaw:pi},{x:-2,z:71-t*5.2,yaw:pi},{x:-4.46,z:-19,yaw:pi},{x:-4.52,z:-41,yaw:pi},{x:28,z:15.45,yaw:pi*1.5},{x:79,z:15.45,yaw:pi*1.5}]){
+  const dx=o.x-cx,dz=o.z-cz,depth=dx*sa+dz*ca;
+  if(depth>4&&depth<60&&Math.abs(dx*ca-dz*sa)<depth*W/(2*F)+2)objs.push([depth,{...o,type:3}])
+ }
+ objs.sort((a,b)=>b[0]-a[0]);
+ for(let [depth,o] of objs){
+  if(o.type===0)building(o,depth);
+  if(o.type===1)tree(o);
+  if(o.type===2)lamp(o);
+  if(o.type===3)van(o,true,'#acc2cf')
+ }
+ if(back){
+  for(let i of [-1,1]){
+   for(let j=0;j<3;j++){
+    let d=[1,2.2,3.9,6],color=['#ff6252','#ffdc58','#6ae795'][j];
+    let point=(m,v)=>proj(cx+m*sa-i*v*ca,.03,cz+m*ca+i*v*sa);
+    stroke([point(d[j],1.13),point(d[j+1]-.08,1.13)],color,3);
+    stroke([point(d[j+1]-.08,1.13),point(d[j+1]-.08,.83)],color,2.6)
+   }
+  }
+
+ }else{
+
+  if(scene.capture){
+   const spot=(u,w)=>proj(p.x+u*cos(p.yaw)+w*sin(p.yaw),.1,p.z+w*cos(p.yaw)-u*sin(p.yaw));
+   for(const i of [-1,1])for(const v of [4,9]){
+    stroke([spot(i*1.17,v),spot(i*2,v),spot(i*2,v+(v===4?1:-1))],"#f7fffc",2.3);
+   }
+  }
+  van(p)
+ }
+ const lift=back ? 76 : proj(p.x+1.6*sa,2.03,p.z+1.6*ca)[1]-18;
+ $("bus-toast").style.top=clamp(lift,64,H*.58)+"px";
+}
+
+return (seconds, rear) => { t = seconds; backView = rear; street(); };
+})();
+
+// Drive the illustration from QNX timestamps. The view freezes when telemetry stops.
+let scene = null, frameRequest = 0, lastFrame = 0;
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+function drawDrive(now) {
+  frameRequest = 0;
+  if (!scene || document.hidden || page !== "dashboard" || $("vehicle").hidden) return;
+  const dt = scene.play && !reduceMotion.matches ? Math.max(0,Math.min(.55,(now-scene.at)/1000)) : 0;
+  const time = scene.offset + dt*scene.speed;
+  if (!lastFrame || now-lastFrame > 42) {
+    // The bus starts rolling after its first observed cluster sample.
+    const seconds = scene.live ? Math.min(79.99,time) : Math.max(0,Math.min(36.9,(time-scene.from)*36.9/Math.max(1,scene.duration-scene.from)));
+    scene.backTime = time-scene.reverseAt;
+    paintVehicle(seconds,scene.rear);
+    lastFrame = now;
+  }
+  if (scene.play && dt < .55 && !reduceMotion.matches) frameRequest = requestAnimationFrame(drawDrive);
+}
+function replayPosition(st,elapsed) {
+  return st.mode==="replay" && !reduceMotion.matches && Number.isFinite(st.playhead) ? st.playhead : elapsed;
+}
+function updateVehicle(sample, apps) {
+  const st = state.status, job = jobStatus(), sc = state.scenario;
+  const sizes = new Map(apps.map(p=>[p.name,p.private]));
+  const inferred = sizes.has("surround-view") && sizes.has("nav-maps") ? "cockpit-live" :
+    sizes.has("hmi-app") && sizes.has("camera-pipeline") && sizes.has("media-indexer") && sizes.has("cluster") ? "bus-drive" :
+    sizes.has("media-indexer") && sizes.has("cluster") ? "cockpit" : null;
+  const name = sc?.name || inferred || (!sample && job.can_run ? $("sc-select").value : null);
+  const visible = hasDriveScene(name), waiting = visible && !sample;
+  $("vehicle").hidden = !visible;
+  $("overview").classList.toggle("no-car",!visible);
+  if (!visible) { scene = null; showCue(null,false); return; }
+  const live = name === "cockpit-live";
+  const first = sc?.started || state.samples.find(s => s.procs.some(p=>p.name === "cluster"))?.t_ns || sample?.t_ns;
+  const elapsed = waiting ? 0 : Math.max(0,Math.min((sample.t_ns-first)/1e9,(sc?.seconds || Infinity) - (live ? .001 : 0)));
+  const position = replayPosition(st,elapsed);
+  const offset = live ? position%80 : position;
+  const reversing = live && elapsed%80 >= 43 && elapsed%80 < 58;
+  const camera = sizes.get("surround-view");
+  // Default surround-view keeps 32 MiB of idle calibration data. Require a
+  // measured increase and a scheduled manoeuvre before switching perspectives.
+  const idleCamera = reversing ? state.samples.find(s => s.t_ns >= first && s.t_ns-first < 40e9 &&
+    s.procs.some(p=>p.name === "surround-view"))?.procs.find(p=>p.name === "surround-view")?.private : null;
+  const city = isCity(name);
+  const forward = city && state.cityForward != null;
+  const reverseAt = city && state.cityReverse ? (state.cityReverse-first)/1e9 : 0;
+  const rear = city ? !forward && state.cityReverse != null && sizes.get("hmi-app") >= 6*MIB :
+    reversing && idleCamera != null && camera > idleCamera + 8*MIB;
+  const replay = st.mode === "replay";
+  const play = !waiting && !connectionError && !sc?.finished && (replay ? !st.replay_done : !!st.connected);
+  const stamp = sample?.t_ns;
+  const bus = isBus(name);
+  const duration = bus ? (sc?.seconds || 40) : 60;
+  const capture = bus && sizes.get("camera-pipeline") > 6*MIB;
+  const assist = city ? capture : bus && sizes.get("hmi-app") > 6*MIB;
+  const maps = bus ? (sizes.get("nav-cache") > 6*MIB || isPressureDrive(name) && sizes.has("nav-cache") && state.buffers.get("nav-cache")?.seen) : !!(sizes.get("nav-cache") || sizes.get("nav-maps"));
+  const ignition = state.ignition ? Math.max(0,(state.ignition-first)/1e9) : 0;
+  const from = city ? (forward ? (state.cityForward-first)/1e9 : duration) :
+    bus ? state.ignition ? ignition+1 : duration : 0;
+  $("city-state").hidden = !city || !sample || !!sc?.finished || !!st.replay_done;
+  if (city) {
+    const call = sizes.get("voice-assistant") >= 6*MIB;
+    const music = sizes.get("media-indexer") > 6*MIB;
+    $("city-gear").textContent = rear ? "R" : forward ? "D" : "P";
+    $("city-status").textContent = rear ? "Rear camera" : !forward ? "Parked" :
+      call ? (music ? "Call · music paused" : "In call") : music ? "Music playing" :
+      assist ? "Front ADAS" : maps ? "Navigation" : "Drive";
+  }
+  showCue(visibleCue(sample),play);
+  if (!scene || scene.stamp !== stamp || scene.live !== live || scene.city !== city || scene.play !== play || scene.bus !== bus || scene.offset !== offset) {
+    scene = {stamp,live,bus,city,forward,reverseAt,offset,from,duration,rear,play,assist,capture,maps,speed:st.playbackSpeed || 1,at:performance.now()};
+  }
+  if (!frameRequest) { lastFrame=0; frameRequest=requestAnimationFrame(drawDrive); }
+}
+
+let inspectPolicy = false;
+$("activity-switch").onclick = () => { inspectPolicy = !inspectPolicy; updateDashboard(); };
+function driveActivity(sample) {
+  const bus = isBus();
+  const drive = bus && !inspectPolicy;
+  $("activity-title").textContent = drive ? "Drive Events" : "MANGO Activity";
+  $("activity-mode").hidden = bus;
+  $("activity-switch").hidden = !bus;
+  $("activity-switch").textContent = drive ? "MANGO Activity" : "Drive Events";
+  if (!drive) return false;
+  setHtml("activity",state.cues.filter(c=>sample && c.time<=sample.t_ns).sort((a,b)=>b.time-a.time).slice(0,isPressureDrive()?6:5).map(c=>
+    '<div class="activity-row drive"><time>'+fmtT(c.time+5e8)+'</time><span><i style="background:var('+cueInk(c)+')"></i>'+
+    esc(c.label)+'</span><b>'+formatCue(c)+'</b></div>').join("") || '<div class="empty">Waiting for ignition…</div>');
+  return true;
+}
+function updateDashboard() {
+  const s = state.samples.at(-1), prev = state.samples[Math.max(0,state.samples.length-21)];
+  const dt = s && prev ? s.t_ns-prev.t_ns : 0;
+  const pct = n=>Number.isFinite(n) ? Math.max(0,n).toFixed(1)+"%" : missing;
+  const cpu = s?.system_cpu, before = prev?.system_cpu;
+  $("system-cpu").textContent = dt>0 && cpu?.cores && cpu.cores===before?.cores && cpu.idle_ns>=before.idle_ns
+    ? pct(100*(1-(cpu.idle_ns-before.idle_ns)/dt/cpu.cores)) : missing;
+  $("gov-cpu").textContent = dt>0 && s.memgov?.pid && s.memgov.pid===prev.memgov?.pid && s.memgov.cpu_ns>=prev.memgov.cpu_ns
+    ? pct(100*(s.memgov.cpu_ns-prev.memgov.cpu_ns)/dt) : missing;
+  $("ram").textContent = s ? (s.total-s.free)/MIB >= 1024 ? ((s.total-s.free)/MIB/1024).toFixed(2)+" / "+(s.total/MIB/1024).toFixed(2)+" GiB" :
+    Math.round((s.total-s.free)/MIB)+" / "+fmtMiB(s.total) : missing;
+  $("available").textContent = s ? fmtMiB(s.free) : missing;
+  $("chart-sys").classList.toggle("waiting",!s);
+  $("drive-loss").hidden = !isPressureDrive();
+  $("window").hidden = isPressureDrive();
+  const completedLoss = state.status.replay_done ? state.status.fullLoss :
+    state.scenario?.state==="done" && jobStatus().name===state.scenario.name ? jobStatus().results?.find(r=>r.mode===state.scenario.mode)?.summary?.cluster_frames_lost_to_memory : null;
+  const lost = completedLoss ?? state.clusterLast?.alloc_fail;
+  $("drive-loss-count").textContent = Number.isFinite(lost) ? lost.toLocaleString("en-US") : missing;
+  $("drive-loss-count").style.color = lost ? "var(--critical)" : "var(--text-primary)";
+  $("level-badge").textContent = s ? (s.level || "unknown").toUpperCase() : "Waiting";
+  $("level-badge").style.color = s?.level === "ok" ? "var(--positive)" : s ? "var(--critical)" : "";
+  const apps = (s?.procs || []).filter(managed).sort((a,b)=>b.private-a.private);
+  const completed = state.scenario?.state === "done" || state.status.replay_done;
+  const shown = completed ? [...state.peaks.values()].sort((a,b)=>b.private-a.private) : apps;
+  const max = Math.max(1,...shown.map(p=>p.private));
+  $("app-unit").textContent = completed ? "Peak private RAM per app" : apps.length ? "Private RAM · "+apps.length+" processes" : "Private RAM";
+  setHtml("app-rows",shown.slice(0,7).map(p=>'<div class="app-line"><span title="'+esc(p.name+" · "+p.class)+'">'+esc(appName(p.name))+
+    '</span><i><em style="background:var('+(colorOf(p.name)||"--other")+');width:'+Math.max(.5,p.private*100/max)+'%"></em></i><b>'+
+    fmtMiB(p.private)+'</b></div>').join("") || '<div class="empty">Waiting for application samples.</div>');
+  $("activity-mode").textContent = s ? s.dry_run ? "Observation only" : "Managed" : "";
+  const changes = state.decisions.slice(-30).map(d=>({
+    t:d.t_ns, kind:(d.rejected ? "Refused " : d.dry_run ? "Would apply " : !d.applied ? "Skipped " : "Applied ")+d.action,
+    detail:(d.name ? d.name+" · " : "")+(d.reason||"").replace(/(\d+) of (\d+) bytes/g,(_,x,y)=>fmtMiB(+x)+" of "+fmtMiB(+y)).replace(/(\d+) bytes/g,(_,n)=>fmtMiB(+n))
+  }));
+  const events = [...changes,...state.learnEvents.slice(-6),...state.events.slice(-6).filter(e=>e.kind !== "link down")].sort((a,b)=>b.t-a.t);
+  if (!driveActivity(s)) setHtml("activity",events.slice(0,5).map(e=>'<div class="activity-row"><time>'+fmtT(e.t)+'</time><div><b>'+
+    esc(e.kind.replaceAll("_"," "))+'</b> · '+esc(e.detail)+'</div></div>').join("") ||
+    '<div class="empty">Policy decisions and memory reclaim events will appear here.</div>');
+  updateVehicle(s,apps);
+  if (s) drawSystem();
+  else {
+    $("legend-sys").textContent = jobStatus().can_run ? "Run one test, or choose Compare for consecutive OFF and ON recordings." : "Waiting for QNX telemetry…";
+    const canvas = $("chart-sys").querySelector("canvas");
+    canvas.getContext("2d").clearRect(0,0,canvas.width,canvas.height);
+  }
 }
 function render() {
-  if (render.paused) { tiles(); if (cBackend) cPanels(); return; }
-  tiles(); drawSystem(); drawProcs(); drawLanes(); drawCluster(); learnPanel(); decisionsTable(); procsTable();
+  tiles();
   if (cBackend) cPanels();
-  else { ladderPanel(); optimizerPanel(); scenarioPanel(); }
+  else if (state.battery) scenarioPanel();
+  updateControls();
+  updateResults();
+  if (page === "intelligence") {
+    updateIntelligence();
+    learnPanel();
+    if (!cBackend) optimizerPanel();
+  }
+  if (render.paused) return;
+  if (page === "dashboard") updateDashboard();
+  if (page === "advanced") {
+    drawProcs(); drawLanes(); drawCluster(); decisionsTable(); procsTable();
+    if (!cBackend) ladderPanel();
+  }
 }
+
 
 async function post(path, body) {
   if (cBackend) return { ok: false, error: "Use the local supervisor for policy control" };
-  const options = path === "/api/advisor" ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: body }) } : { body };
-  const r = await fetch(path, { method: "POST", ...options });
+  const r = await fetch(path, { method: "POST", body });
   return r.json().catch(() => ({ ok: r.ok }));
 }
 async function command(line) {
@@ -955,11 +2058,6 @@ document.querySelectorAll("button.fault[data-fault]").forEach((b) => b.addEventL
   $("fault-msg").textContent = j.ok ? j.message : "not done: " + j.error;
 }));
 $("opt-btn").addEventListener("click", () => post("/api/optimizer", state.status.optimizer ? "off" : "on"));
-$("sc-select").addEventListener("change", showScenarioDesc);
-$("sc-run").addEventListener("click", async () => {
-  const j = await post("/api/scenario", $("sc-select").value + " " + $("sc-mode").value);
-  $("sc-msg").textContent = j.ok ? "starting (MANGO restarts first)..." : "not started: " + j.error;
-});
 $("bench-run").addEventListener("click", async () => {
   const btn = $("bench-run");
   btn.disabled = true;

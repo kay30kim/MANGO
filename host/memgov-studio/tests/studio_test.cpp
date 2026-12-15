@@ -594,6 +594,51 @@ TEST(nearest_rank_percentiles) {
     CHECK(!detail::pct({}, 0.5));
 }
 
+TEST(dashboard_records_time_weighted_usage_and_declines_incomplete_windows) {
+    auto dir = temp_dir("dashboard-mean");
+    auto sample = [](int t, int free) {
+        return obj({{"type", "sample"}, {"level", "ok"}, {"t_ns", t}, {"free", free}, {"total", 1000}, {"procs", Value::array()}});
+    };
+    auto measure = [&](std::vector<Value> rows) {
+        CHECK(sys::write_file(dir / "stream.ndjson", ndjson(rows)));
+        auto s = summarize(sys::path_str(dir));
+        CHECK_MSG(s, s.error());
+        return s.value()["mean_used_bytes"];
+    };
+    auto hello = J(R"({"type":"hello","interval_ms":100})");
+    auto a = sample(100000000, 600), b = sample(200000000, 300), c = sample(400000000, 100);
+    CHECK(measure({hello, a, b, c}).f64_or(-1) == 600.0);
+    CHECK(measure({a, b, c}).is_null());
+    CHECK(measure({hello, a}).is_null());
+    CHECK(measure({hello, a, sample(600000000, 300)}).is_null());
+    CHECK(measure({hello, sample(100000000, 1001), b}).is_null());
+    fs::remove_all(dir);
+}
+
+TEST(dashboard_test_controls_require_an_interactive_unrecorded_host) {
+    auto can_run = [](Args args) {
+        auto shared = new_shared(StoreStatus{}, std::make_shared<const Args>(args), Value::object());
+        auto job = shared->dashboard_status();
+        CHECK(job["active"] == false && job["stopping"] == false);
+        return job["can_run"] == true;
+    };
+    Args args;
+    args.cmd = "live";
+    CHECK(!can_run(args));
+    args.host = "test-vm";
+    CHECK(can_run(args));
+    args.record = "existing";
+    CHECK(!can_run(args));
+    args.record.reset();
+    args.duration_s = 30;
+    CHECK(!can_run(args));
+    args.duration_s.reset();
+    args.cmd = "battery";
+    CHECK(!can_run(args));
+    args.cmd = "replay";
+    CHECK(!can_run(args));
+}
+
 TEST(platform_comes_from_memgov_and_legacy_sessions_read_not_recorded) {
     fs::path dir = temp_dir("report-platform");
     std::string d = sys::path_str(dir);
@@ -610,6 +655,23 @@ TEST(platform_comes_from_memgov_and_legacy_sessions_read_not_recorded) {
     s = summarize(d).value();
     CHECK(s["platform"]["detected"] == "qemu" && s["platform"]["cpu"] == "AMD EPYC Processor" && s["target_profile"] == "qemu");
     CHECK(contains(s["platform"]["reasons"][0].str_or(""), "two independent sources"));
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+TEST(idle_buffer_returns_require_the_same_process_and_an_explicit_idle_target) {
+    fs::path dir = temp_dir("idle-buffers");
+    auto report = [](int pid, int held, int target) {
+        return obj({{"type", "event"}, {"kind", "report"}, {"pid", pid}, {"subscriber", "hmi-app"},
+                    {"released", 0}, {"items", obj({{"held_bytes", held}, {"target_bytes", target}})}});
+    };
+    sys::write_file(dir / "stream.ndjson",
+                    ndjson({J(R"({"type":"sample","t_ns":1,"total":1000,"free":600,"level":"ok","procs":[]})"),
+                            report(1, 100, 100), report(2, 0, 0), report(1, 0, 100),
+                            report(2, 64, 64), report(2, 0, 0), report(2, 0, 0)}));
+    auto s = summarize(sys::path_str(dir)).value();
+    CHECK(s["idle_return_bytes"]["hmi-app"] == 64);
+    CHECK(s["nav_cache_released_bytes"] == 0);
     std::error_code ec;
     fs::remove_all(dir, ec);
 }
@@ -767,6 +829,67 @@ TEST(embedded_battery_parses_and_every_scenario_is_complete) {
     }
     auto names = scenario::all_names(b);
     CHECK(std::find(names.begin(), names.end(), "camera-pipeline") != names.end());
+}
+
+TEST(city_driving_releases_reverse_buffers_and_reroutes_during_the_call_in_both_legs) {
+    Value b = scenario::load(std::nullopt).value();
+    const auto *sc = scenario::find(b, "city-driving");
+    CHECK(sc && (*sc)["ab"] == true && (*sc)["demo_only"] == true && (*sc)["seconds"] == 52);
+    auto on = scenario::mode_spec(*sc, "managed"), off = scenario::mode_spec(*sc, "baseline");
+    CHECK(on && off);
+    std::string cmd = scenario::workload_command(*sc, on.value().vars);
+    CHECK(cmd == scenario::workload_command(*sc, off.value().vars));
+    CHECK(contains(cmd, "./hmi-app --pattern step --base-mib 0 --peak-mib 64 --start-s 3 --hold-s 6"));
+    CHECK(contains(cmd, "sleep 12; exec ./nav-cache") && contains(cmd, "--hold-s 80 --cooperative 1"));
+    CHECK(contains(cmd, "./camera-pipeline --pattern step") && contains(cmd, "--start-s 16 --hold-s 60"));
+    CHECK(contains(cmd, "./media-indexer --mode burst --start-s 20"));
+    CHECK(contains(cmd, "./voice-assistant --pattern step") && contains(cmd, "--start-s 26 --hold-s 16"));
+    CHECK(contains(cmd, "./map-updater --pattern step") && contains(cmd, "--start-s 32 --hold-s 60"));
+    CHECK(!contains(cmd, "ota-") && !contains(cmd, "leak"));
+    double k = scenario::ram_scale(b, *sc, 7122ull * 1048576);
+    CHECK(k == 9.46);
+    auto large = scenario::scale_scenario(b, *sc, k);
+    std::string scaled = scenario::workload_command(large, on.value().vars);
+    CHECK(contains(scaled, "--peak-mib 64 --start-s 3") && contains(scaled, "--peak-mib 32 --start-s 26"));
+    CHECK(contains(scaled, "--burst-mib 96") && contains(scaled, "--spike-mib 1741"));
+    CHECK(contains(scaled, "--peak-mib 1968 --start-s 32"));
+}
+
+TEST(drive_pressure_demos_keep_the_same_apps_open_for_both_legs) {
+    Value b = scenario::load(std::nullopt).value();
+    for (const char *name : {"drive-update", "drive-leak"}) {
+        const auto *sc = scenario::find(b, name);
+        CHECK(sc && (*sc)["ab"] == true && (*sc)["demo_only"] == true);
+        auto on = scenario::mode_spec(*sc, "managed"), off = scenario::mode_spec(*sc, "baseline");
+        CHECK(on && off);
+        std::string cmd = scenario::workload_command(*sc, on.value().vars);
+        CHECK(cmd == scenario::workload_command(*sc, off.value().vars));
+        CHECK(contains(cmd, "./nav-cache") && contains(cmd, "--hold-s 80 --cooperative 1"));
+        CHECK(contains(cmd, "./camera-pipeline") && contains(cmd, "./hmi-app"));
+        CHECK(contains(cmd, "./voice-assistant --pattern step --base-mib 0 --peak-mib 48 --start-s 19"));
+        CHECK((*sc)["seconds"].u64_or(0) < 60);
+        if ((*sc)["name"] == "drive-update") {
+            CHECK(contains(cmd, "./ota-update --mode burst --start-s 24"));
+            CHECK(contains(cmd, "./media-indexer --mode burst --start-s 11 --burst-mib 96 --hold-s 60"));
+        } else {
+            CHECK(!contains(cmd, "./ota-update"));
+            CHECK(contains(cmd, "sleep 11; exec ./media-indexer --mode leak"));
+        }
+    }
+}
+
+TEST(bus_drive_is_opt_in_and_stages_the_same_workloads_for_both_modes) {
+    Value b = scenario::load(std::nullopt).value();
+    const auto *sc = scenario::find(b, "bus-drive");
+    CHECK(sc && (*sc)["seconds"] == 40 && (*sc)["demo_only"] == true);
+    auto on = scenario::mode_spec(*sc, "managed"), off = scenario::mode_spec(*sc, "baseline");
+    CHECK(on && off);
+    std::string cmd = scenario::workload_command(*sc, on.value().vars);
+    CHECK(cmd == scenario::workload_command(*sc, off.value().vars));
+    CHECK(contains(cmd, "sleep 4; exec ./nav-cache"));
+    CHECK(contains(cmd, "exec ./hmi-app --pattern step --base-mib 0 --peak-mib 88 --start-s 10"));
+    CHECK(contains(cmd, "exec ./media-indexer --mode burst --start-s 16"));
+    CHECK(contains(cmd, "exec ./camera-pipeline --pattern step --base-mib 0 --peak-mib 128 --start-s 22"));
 }
 
 TEST(long_cockpit_is_opt_in_and_has_bounded_whole_cycles) {

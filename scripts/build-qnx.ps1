@@ -115,8 +115,6 @@ if ($Standalone) {
         Copy-Item -LiteralPath (Join-Path $Root "config\$name") -Destination $bundle -Force
     }
     $web = New-Item -ItemType Directory -Force (Join-Path $bundle 'web')
-    # Brand the standalone screen while leaving the shared development UI unchanged.
-    $page = [IO.File]::ReadAllText((Join-Path $Root 'host/memgov-studio/web/index.html'))
-    [IO.File]::WriteAllText((Join-Path $web.FullName 'index.html'), $page.Replace('>memgov studio<', '>MANGO Studio<'))
+    Copy-Item -LiteralPath (Join-Path $Root 'host/memgov-studio/web/index.html') -Destination $web.FullName -Force
     Write-Output "Standalone bundle: $bundle (on QNX: ./mango)"
 }
