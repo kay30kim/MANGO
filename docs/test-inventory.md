@@ -4,8 +4,8 @@ Measured December 15, 2026. The host, target and scenario battery count differen
 
 | Runner | Coverage | Time | Basis |
 |---|---|---:|---|
-| [Windows host](#windows-host) | 10 C executables and 67 cases in one Studio executable | 16.71 s | Measured, binaries already built |
-| [QNX target](#qnx-target) | 83 integration + 126 standalone + 74 advisor + 465 session checks | 4 min 33 s | Recorded on AMD hardware, December 15, including SSH, build-free copy and test setup |
+| [Windows host](#windows-host) | 10 C executables and 73 cases in one Studio executable | 19.16 s | Measured, binaries already built |
+| [QNX target](#qnx-target) | 83 integration + 126 standalone + 74 advisor + 472 session checks | 4 min 30 s | Recorded on AMD hardware, December 15, including SSH, build-free copy and test setup |
 | [Scenario battery](#scenario-battery) | 10 scenarios, 15 runs | 18 min 53 s | Elapsed on AMD hardware, December 15, prebuilt binaries, including deploy, restarts and recording (815 s is workload time) |
 | [Latency A/B](#latency-ab) | 3 OFF/ON trial pairs of one renderer and three caches | 3 min 42 s | Recorded on AMD hardware, December 15, prebuilt binaries, including SSH and setup |
 | [Reactive uploads](#reactive-uploads) | Reactive MANGO must complete 6/6 uploads on seeds 7 and 99 | about 10 min per drive | Recorded on AMD hardware, December 15, including setup |
@@ -21,17 +21,17 @@ powershell -ExecutionPolicy Bypass -File scripts\build-host.ps1
 
 | Executable | What it checks | Elapsed |
 |---|---|---:|
-| [`memgov_policy_test`](../tests/memgov_policy_test.c) | Policy parsing, pressure levels, leak detection, caps, grants, verified reclaim and journal recovery | 0.013 s |
-| [`memgov_rules_test`](../tests/memgov_rules_test.c) | Rule parsing, shadow evaluation, activation, demotion and ruleset integrity | 0.010 s |
-| [`memgov_agent_test`](../tests/memgov_agent_test.c) | Message parsing, knowledge base integrity and incident investigation | 0.031 s |
-| [`memgov_platform_test`](../tests/memgov_platform_test.c) | Target identification against recorded hardware and emulator probes | 0.020 s |
-| [`memgov_ai_modes_test`](../tests/memgov_ai_modes_test.c) | Runs the supervisor in four AI modes with replayed answers and a mock agent | 8.631 s |
-| [`memgov_solver_test`](../tests/memgov_solver_test.c) | Grid solver decisions against reference cases (96 checks) | 0.014 s |
-| [`memgov_advisor_test`](../tests/memgov_advisor_test.c) | Provider configuration, requests and reply validation (62 checks on Windows) | 0.064 s |
-| [`bounded_cache_test`](../tests/bounded_cache.c) | Cache hits, eviction, capacity changes and allocation failures | 0.010 s |
-| [`buffer_pool_test`](../tests/buffer_pool.c) | Pool bounds, overflow, allocation and reuse | 0.009 s |
-| [`workload_telemetry_test`](../tests/workload_telemetry.c) | Service percentiles, recent samples and failed requests | 0.010 s |
-| [`studio_test`](../host/memgov-studio/tests/studio_test.cpp) | Planning, controller failures, live control, recording and evidence replay (67 cases) | 7.894 s |
+| [`memgov_policy_test`](../tests/memgov_policy_test.c) | Policy parsing, pressure levels, leak detection, caps, grants, verified reclaim and journal recovery | 0.015 s |
+| [`memgov_rules_test`](../tests/memgov_rules_test.c) | Rule parsing, shadow evaluation, activation, demotion and ruleset integrity | 0.016 s |
+| [`memgov_agent_test`](../tests/memgov_agent_test.c) | Message parsing, knowledge base integrity and incident investigation | 0.024 s |
+| [`memgov_platform_test`](../tests/memgov_platform_test.c) | Target identification against recorded hardware and emulator probes | 0.022 s |
+| [`memgov_ai_modes_test`](../tests/memgov_ai_modes_test.c) | Runs the supervisor in four AI modes with replayed answers and a mock agent | 8.720 s |
+| [`memgov_solver_test`](../tests/memgov_solver_test.c) | Grid solver decisions against reference cases (96 checks) | 0.016 s |
+| [`memgov_advisor_test`](../tests/memgov_advisor_test.c) | Provider configuration, requests and reply validation (62 checks on Windows) | 0.079 s |
+| [`bounded_cache_test`](../tests/bounded_cache.c) | Cache hits, eviction, capacity changes and allocation failures | 0.016 s |
+| [`buffer_pool_test`](../tests/buffer_pool.c) | Pool bounds, overflow, allocation and reuse | 0.023 s |
+| [`workload_telemetry_test`](../tests/workload_telemetry.c) | Service percentiles, recent samples and failed requests | 0.035 s |
+| [`studio_test`](../host/memgov-studio/tests/studio_test.cpp) | Planning, controller failures, live control, recording and evidence replay (73 cases) | 10.200 s |
 
 ### Studio case timings
 
@@ -44,73 +44,79 @@ Each row below comes from a **separate invocation** using the case name as a fil
 
 | # | Case filter | Elapsed |
 |---:|---|---:|
-| 1 | `quiet_system_relaxes_tiers_to_their_maximum` | 10 ms |
-| 2 | `growing_background_process_is_contained_to_keep_the_reserve` | 22 ms |
-| 3 | `recurring_normal_peak_lowers_the_normal_tier_when_background_holds_a_lot` | 24 ms |
-| 4 | `freezes_come_first_then_tightening_then_relaxing_then_removals` | 10 ms |
-| 5 | `critical_demand_is_never_traded_away` | 10 ms |
-| 6 | `guards_reject_protected_critical_out_of_bounds_rule_caps_and_repeats` | 13 ms |
-| 7 | `a_cache_fill_is_not_a_trend_but_a_leak_is` | 12 ms |
-| 8 | `a_process_held_at_its_cap_keeps_its_trend` | 10 ms |
-| 9 | `plans_and_models_round_trip_through_json` | 9 ms |
-| 10 | `observe_parses_memgov_samples` | 11 ms |
-| 11 | `cap_below_current_never_fabricates_instant_reclaim` | 12 ms |
-| 12 | `solver_failure_and_recovery_preserve_fallback_and_backoff` | 12 ms |
-| 13 | `without_an_advisor_the_solver_is_the_top` | 14 ms |
-| 14 | `deadline_turns_hangs_exceptions_and_errors_into_reasons` | 434 ms |
-| 15 | `hung_planners_cannot_pile_up_threads` | 348 ms |
-| 16 | `validation_refuses_what_planners_may_not_touch` | 19 ms |
-| 17 | `hedge_shifts_weight_away_from_overshooting_linear_expert` | 12 ms |
-| 18 | `system_drawdown_detects_unmodeled_shm_drain` | 11 ms |
-| 19 | `profile_bank_records_oscillation_drops_and_peaks` | 11 ms |
-| 20 | `sha256_evidence_digest_matches_known_vectors` | 14 ms |
-| 21 | `quiet_system_changes_nothing_but_loosens_tiers` | 13 ms |
-| 22 | `a_leak_gets_a_budget_and_the_reserve_holds` | 28 ms |
-| 23 | `milp_is_never_worse_than_the_grid_it_starts_from` | 52 ms |
-| 24 | `a_leak_held_at_its_budget_keeps_the_budget` | 21 ms |
-| 25 | `never_caps_critical_or_rule_capped_processes` | 11 ms |
-| 26 | `milp_objective_tracks_the_simulation` | 45 ms |
-| 27 | `forty_processes_solve_within_the_time_limit_and_never_lose_to_the_warm_start` | 819 ms |
-| 28 | `milp_never_loses_to_the_grid_on_the_preloaded_cases` | 1688 ms |
-| 29 | `preloaded_cases_score_as_archived` | 1612 ms |
-| 30 | `ssh_keeps_port_identity_and_pinned_host_file_as_arguments` | 15 ms |
-| 31 | `tactical_advisor_commands_are_retired_before_any_connection` | 13 ms |
-| 32 | `solver_rejects_stale_pid_identity_and_local_ownership` | 12 ms |
-| 33 | `control_actions_require_same_origin` | 12 ms |
-| 34 | `utc_stamp_matches_known_dates` | 15 ms |
-| 35 | `records_stream_and_exact_csv` | 20 ms |
-| 36 | `keeps_exact_lines_and_pages_by_index` | 11 ms |
-| 37 | `nearest_rank_percentiles` | 11 ms |
-| 38 | `platform_comes_from_memgov_and_legacy_sessions_read_not_recorded` | 30 ms |
-| 39 | `reaction_latency_counts_only_kernel_triggers_and_cpu_adds_up_each_lifetime` | 25 ms |
-| 40 | `forecast_error_compares_the_prediction_with_the_window_that_followed` | 28 ms |
-| 41 | `incomplete_or_contradictory_counters_cannot_be_scored` | 16 ms |
-| 42 | `recorded_cockpit_and_controller_restart_match_the_workload` | 90 ms |
-| 43 | `services_and_the_reclaim_ledger_are_read_and_checked` | 21 ms |
-| 44 | `private_ratio_needs_equal_work_and_independent_pid_samples_inside_each_hold` | 13 ms |
-| 45 | `adaptive_arm_reports_its_limit_and_rejects_impossible_buffers` | 13 ms |
-| 46 | `embedded_battery_parses_and_every_scenario_is_complete` | 12 ms |
-| 47 | `long_cockpit_is_opt_in_and_has_bounded_whole_cycles` | 12 ms |
-| 48 | `ram_scaling_keeps_the_reference_vm_unchanged_and_scales_marked_sizes` | 11 ms |
-| 49 | `lookup_and_evaluate_follow_dotted_paths` | 11 ms |
-| 50 | `workload_commands_detach_and_substitute_seconds` | 11 ms |
-| 51 | `a_green_counter_requires_the_right_mode_workload_and_duration` | 11 ms |
-| 52 | `long_cockpit_rejects_missing_service_events_and_failed_services` | 14 ms |
-| 53 | `rejudges_every_archived_scenario_from_raw_evidence` | 229 ms |
-| 54 | `runs_every_mode_once_per_round_and_balances_start_position` | 13 ms |
-| 55 | `rejects_unresolved_workload_variables_before_starting_battery` | 16 ms |
-| 56 | `pairs_within_scenario_and_round_even_after_failed_expectations` | 10 ms |
-| 57 | `lower_is_better_metrics_give_a_reduction_factor_and_a_criterion` | 13 ms |
-| 58 | `lowest_proven_capacity_and_saving_with_errors_kept_apart` | 26 ms |
-| 59 | `sdv_report_reproduces_the_archived_summary` | 105 ms |
-| 60 | `evidence_arithmetic_matches_python` | 13 ms |
-| 61 | `verify_evidence_replays_an_archived_campaign` | 559 ms |
-| 62 | `host_api_requires_its_bearer_token` | 22 ms |
-| 63 | `host_api_without_a_token_keeps_the_origin_check_and_has_no_ui` | 14 ms |
-| 64 | `host_listens_on_loopback_or_requires_a_token` | 12 ms |
-| 65 | `local_transport_runs_commands_here_without_ssh` | 11 ms |
-| 66 | `studio_relays_api_calls_to_the_host_with_the_token` | 17 ms |
-| 67 | `studio_reports_an_unreachable_host_and_rejects_unsafe_options` | 2053 ms |
+| 1 | `quiet_system_relaxes_tiers_to_their_maximum` | 22 ms |
+| 2 | `growing_background_process_is_contained_to_keep_the_reserve` | 19 ms |
+| 3 | `recurring_normal_peak_lowers_the_normal_tier_when_background_holds_a_lot` | 29 ms |
+| 4 | `freezes_come_first_then_tightening_then_relaxing_then_removals` | 30 ms |
+| 5 | `critical_demand_is_never_traded_away` | 16 ms |
+| 6 | `guards_reject_protected_critical_out_of_bounds_rule_caps_and_repeats` | 24 ms |
+| 7 | `a_cache_fill_is_not_a_trend_but_a_leak_is` | 27 ms |
+| 8 | `a_process_held_at_its_cap_keeps_its_trend` | 17 ms |
+| 9 | `plans_and_models_round_trip_through_json` | 14 ms |
+| 10 | `observe_parses_memgov_samples` | 19 ms |
+| 11 | `cap_below_current_never_fabricates_instant_reclaim` | 50 ms |
+| 12 | `solver_failure_and_recovery_preserve_fallback_and_backoff` | 26 ms |
+| 13 | `without_an_advisor_the_solver_is_the_top` | 18 ms |
+| 14 | `deadline_turns_hangs_exceptions_and_errors_into_reasons` | 459 ms |
+| 15 | `hung_planners_cannot_pile_up_threads` | 367 ms |
+| 16 | `validation_refuses_what_planners_may_not_touch` | 21 ms |
+| 17 | `hedge_shifts_weight_away_from_overshooting_linear_expert` | 19 ms |
+| 18 | `system_drawdown_detects_unmodeled_shm_drain` | 61 ms |
+| 19 | `profile_bank_records_oscillation_drops_and_peaks` | 119 ms |
+| 20 | `sha256_evidence_digest_matches_known_vectors` | 33 ms |
+| 21 | `quiet_system_changes_nothing_but_loosens_tiers` | 30 ms |
+| 22 | `a_leak_gets_a_budget_and_the_reserve_holds` | 29 ms |
+| 23 | `milp_is_never_worse_than_the_grid_it_starts_from` | 105 ms |
+| 24 | `a_leak_held_at_its_budget_keeps_the_budget` | 85 ms |
+| 25 | `never_caps_critical_or_rule_capped_processes` | 30 ms |
+| 26 | `milp_objective_tracks_the_simulation` | 80 ms |
+| 27 | `forty_processes_solve_within_the_time_limit_and_never_lose_to_the_warm_start` | 832 ms |
+| 28 | `milp_never_loses_to_the_grid_on_the_preloaded_cases` | 2428 ms |
+| 29 | `preloaded_cases_score_as_archived` | 2447 ms |
+| 30 | `ssh_keeps_port_identity_and_pinned_host_file_as_arguments` | 17 ms |
+| 31 | `tactical_advisor_commands_are_retired_before_any_connection` | 21 ms |
+| 32 | `solver_rejects_stale_pid_identity_and_local_ownership` | 19 ms |
+| 33 | `control_actions_require_same_origin` | 18 ms |
+| 34 | `utc_stamp_matches_known_dates` | 26 ms |
+| 35 | `records_stream_and_exact_csv` | 40 ms |
+| 36 | `keeps_exact_lines_and_pages_by_index` | 20 ms |
+| 37 | `nearest_rank_percentiles` | 19 ms |
+| 38 | `dashboard_records_time_weighted_usage_and_declines_incomplete_windows` | 77 ms |
+| 39 | `dashboard_test_controls_require_an_interactive_unrecorded_host` | 23 ms |
+| 40 | `platform_comes_from_memgov_and_legacy_sessions_read_not_recorded` | 40 ms |
+| 41 | `idle_buffer_returns_require_the_same_process_and_an_explicit_idle_target` | 32 ms |
+| 42 | `reaction_latency_counts_only_kernel_triggers_and_cpu_adds_up_each_lifetime` | 30 ms |
+| 43 | `forecast_error_compares_the_prediction_with_the_window_that_followed` | 40 ms |
+| 44 | `incomplete_or_contradictory_counters_cannot_be_scored` | 17 ms |
+| 45 | `recorded_cockpit_and_controller_restart_match_the_workload` | 136 ms |
+| 46 | `services_and_the_reclaim_ledger_are_read_and_checked` | 32 ms |
+| 47 | `private_ratio_needs_equal_work_and_independent_pid_samples_inside_each_hold` | 20 ms |
+| 48 | `adaptive_arm_reports_its_limit_and_rejects_impossible_buffers` | 18 ms |
+| 49 | `embedded_battery_parses_and_every_scenario_is_complete` | 30 ms |
+| 50 | `city_driving_releases_reverse_buffers_and_reroutes_during_the_call_in_both_legs` | 20 ms |
+| 51 | `drive_pressure_demos_keep_the_same_apps_open_for_both_legs` | 21 ms |
+| 52 | `bus_drive_is_opt_in_and_stages_the_same_workloads_for_both_modes` | 21 ms |
+| 53 | `long_cockpit_is_opt_in_and_has_bounded_whole_cycles` | 23 ms |
+| 54 | `ram_scaling_keeps_the_reference_vm_unchanged_and_scales_marked_sizes` | 20 ms |
+| 55 | `lookup_and_evaluate_follow_dotted_paths` | 18 ms |
+| 56 | `workload_commands_detach_and_substitute_seconds` | 20 ms |
+| 57 | `a_green_counter_requires_the_right_mode_workload_and_duration` | 18 ms |
+| 58 | `long_cockpit_rejects_missing_service_events_and_failed_services` | 22 ms |
+| 59 | `rejudges_every_archived_scenario_from_raw_evidence` | 378 ms |
+| 60 | `runs_every_mode_once_per_round_and_balances_start_position` | 21 ms |
+| 61 | `rejects_unresolved_workload_variables_before_starting_battery` | 18 ms |
+| 62 | `pairs_within_scenario_and_round_even_after_failed_expectations` | 21 ms |
+| 63 | `lower_is_better_metrics_give_a_reduction_factor_and_a_criterion` | 17 ms |
+| 64 | `lowest_proven_capacity_and_saving_with_errors_kept_apart` | 41 ms |
+| 65 | `sdv_report_reproduces_the_archived_summary` | 169 ms |
+| 66 | `evidence_arithmetic_matches_python` | 19 ms |
+| 67 | `verify_evidence_replays_an_archived_campaign` | 922 ms |
+| 68 | `host_api_requires_its_bearer_token` | 88 ms |
+| 69 | `host_api_without_a_token_keeps_the_origin_check_and_has_no_ui` | 31 ms |
+| 70 | `host_listens_on_loopback_or_requires_a_token` | 14 ms |
+| 71 | `local_transport_runs_commands_here_without_ssh` | 25 ms |
+| 72 | `studio_relays_api_calls_to_the_host_with_the_token` | 22 ms |
+| 73 | `studio_reports_an_unreachable_host_and_rejects_unsafe_options` | 2072 ms |
 
 ## QNX target
 
@@ -121,7 +127,7 @@ The December 15 run on the AMD laptop started from the current tree: it rebuilt 
 | [Integration](../tests/memgov_integration_test.c) | 83/83 | Kernel limits, recovery, leases, admission, reclaim, privileges, ruleset replacement and platform probes |
 | [Standalone](../tests/memgov_run_test.c) | 126/126 | Startup, managed workloads, supervisor recovery, solver and provider modes, shutdown and cleanup |
 | [Advisor](../tests/memgov_advisor_test.c) | 74/74 | Provider contract plus QNX worker timeouts, cancellation and mocked API exchanges |
-| [Session](../tests/memgov_session_test.c) | 465/465 | C recording, replay, reports, and the HTTP server that shares the Studio screen from the target |
+| [Session](../tests/memgov_session_test.c) | 472/472 | C recording, replay, reports, and the HTTP server that shares the Studio screen from the target |
 
 Use a dedicated test target with SSH access and stop any existing MANGO runtime first. The script deploys test programs and exercises process failures. Omit `-NoBuild` to rebuild. The earlier [Arm64 run](sessions/qemu-aarch64/) used the 48-check integration suite. Keep some free space on the target's `/persist` partition: a full disk makes the copy step fail.
 
@@ -530,4 +536,4 @@ A fifth drive (seed 7) stalled on the target and is not counted. [Why a 15% rese
 scripts\run-battery.ps1 -HostAddress <target> -Open
 ```
 
-The runner writes the comparison under `sessions\<stamp>-battery\`. The December 15 run on the AMD laptop took 1,133 s from start to finish, exited with code 0, and all 11 judged runs passed their expectations (the 4 baseline runs are recorded, not judged). Read the [test audit](test-audit.md) for measurement caveats and the [delivery-van archive](sessions/sdv/) for the separate eight-minute experiment.
+The runner writes the comparison under `sessions\<stamp>-battery\`. The December 15 run on the AMD laptop took 1,133 s from start to finish, exited with code 0, and all 11 judged runs passed their expectations (the 4 baseline runs are recorded, not judged). Read the [test audit](test-audit.md) for measurement caveats and the [delivery-van archive](sessions/sdv/) for the separate eight-minute experiment. The four live-cockpit scenarios added afterwards (`city-driving`, `bus-drive`, `drive-update`, `drive-leak`) were not part of that run and have not been re-run since the rename.

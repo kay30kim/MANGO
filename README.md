@@ -155,8 +155,8 @@ The [test runner](docs/test-runner.md) cross-compiles, copies the binaries to th
 
 | Run | Result | Time |
 |---|---|---:|
-| Windows host: MANGO Host, Studio and 10 C suites | 67 Host and Studio tests and 10 C suites pass | 16.7 s, excluding compilation |
-| QNX 8.0 on the AMD laptop | 83 integration, 126 standalone, 74 advisor and 465 session checks pass | 4 min 33 s, excluding the build |
+| Windows host: MANGO Host, Studio and 10 C suites | 73 Host and Studio tests and 10 C suites pass | 19.2 s, excluding compilation |
+| QNX 8.0 on the AMD laptop | 83 integration, 126 standalone, 74 advisor and 472 session checks pass | 4 min 30 s, excluding the build |
 | Latency A/B | passes in two runs, p99 within noise | 3 min 42 s |
 | Reactive MANGO uploads | 6/6 uploads in 4 of 4 finished drives | about 10 min per drive |
 | Scenario battery | 10 scenarios, 15 runs, every expectation passes | 18 min 53 s |
