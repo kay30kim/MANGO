@@ -13,7 +13,7 @@ Measured on an AMD laptop running QNX 8.0, with synthetic workloads:
 | Cluster frames lost to failed allocations (stress test) | 1,733 (MANGO observing only) | **0** |
 | Mean RAM of a six-program cockpit over an eight-minute simulated drive | 3,236 MiB (static partitions) | **2,973 MiB** (8.15% less, with a learned rule) |
 
-In the second test all six uploads finished and the rear-view image appeared within 2 s on every reversing manoeuvre. MANGO does not reserve RAM or guarantee deadlines; see [Limitations](#limitations).
+In the second test all six uploads finished and the rear-view image appeared within 2 s on every reversing manoeuvre. MANGO does not reserve RAM or guarantee deadlines; see [limitations](docs/reference.md#limitations).
 
 ## The problem
 
@@ -162,16 +162,6 @@ The [test runner](docs/test-runner.md) cross-compiles, copies the binaries to th
 | Scenario battery | 10 scenarios, 15 runs, every expectation passes | 18 min 53 s |
 
 Runners: `scripts\test-memgov.ps1` (functional), `scripts\run-battery.ps1` (scenarios), `scripts\test-latency.ps1` (latency), `scripts\test-reactive.ps1` (reactive uploads). The [test inventory](docs/test-inventory.md) lists what each suite checks.
-
-## Limitations
-
-- The workloads are synthetic. Results come from one bare-metal AMD laptop and from QEMU guests, not from production applications or an automotive-qualified target.
-- Limits and admission decisions do not reserve RAM or guarantee deadlines. Memory a process maps with `shm_open` does not appear in its private memory, so a per-process cap does not stop it; only the class tier does.
-- The seed 99 route and the supervisor-disconnect run were each tested once.
-- A live language-model call from the target is not verified. The supervisor is tested with mock and replay providers.
-- MANGO Host on the target (`--local`) has run on x86_64 for short sessions only. Arm64 runs in QEMU, which gives no Arm timing.
-
-The [full list](docs/reference.md#limitations) has more.
 
 ## Repository
 
