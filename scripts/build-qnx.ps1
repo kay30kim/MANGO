@@ -7,7 +7,7 @@
 # The SDP environment comes from, in order: -SdkEnv; $env:QNX_SDP_ENV; "SdkEnv" in qnx.local.json;
 # a shell where qnxsdp-env.bat already ran (QNX_HOST set and qcc on PATH); the SDP installer's
 # default location, %USERPROFILE%\qnx800\qnxsdp-env.bat.
-param([string[]]$Target = @(), [string]$SdkEnv = '', [ValidateSet('x86_64', 'aarch64le')][string]$Arch = 'x86_64', [switch]$Standalone)
+param([string[]]$Target = @(), [string]$SdkEnv = '', [ValidateSet('x86_64', 'aarch64le')][string]$Arch = 'x86_64', [switch]$Standalone, [string]$OutputDirectory = '')
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -24,7 +24,9 @@ if (-not $sdkReady -and -not (Test-Path -LiteralPath $SdkEnv)) {
 }
 
 $OutRel = if ($Arch -eq 'x86_64') { '.build\qnx' } else { ".build\qnx-$Arch" }
-$Out = Join-Path $Root $OutRel
+# Test suites can use a fresh output directory rather than shared build artifacts.
+if ($Standalone -and $OutputDirectory) { throw '-OutputDirectory cannot be combined with -Standalone.' }
+$Out = if ($OutputDirectory) { [IO.Path]::GetFullPath($OutputDirectory) } else { Join-Path $Root $OutRel }
 New-Item -ItemType Directory -Force $Out | Out-Null
 # Names and messages are truncated on purpose with snprintf(), so -Wformat-truncation is off.
 $Common = "-Vgcc_nto$Arch" + ' -std=gnu11 -O2 -Wall -Wextra -Werror -Wno-format-truncation -static'
@@ -82,7 +84,10 @@ $lines += 'set FAILED=0'
 foreach ($name in $Programs.Keys) {
     if ($selected -and $name -notin $selected) { continue }
     $source = Join-Path $Root $Programs[$name]
-    if (-not (Test-Path -LiteralPath $source)) { continue }
+    if (-not (Test-Path -LiteralPath $source)) {
+        if ($selected) { throw "Missing source for requested program: $name ($source)" }
+        continue
+    }
     $exe = Join-Path $Out $name
     $compiler = 'qcc'
     $flags = $Common

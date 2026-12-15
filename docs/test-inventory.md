@@ -7,6 +7,7 @@ Measured December 13, 2026. The host, target and scenario battery count differen
 | [Windows host](#windows-host) | 10 C executables and 72 cases in one Studio executable | 19.21 s | Measured, binaries already built |
 | [QNX target](#qnx-target) | 65 integration + 99 standalone + 53 advisor checks | 3 min 34 s | Recorded on AMD hardware, including SSH and test setup |
 | [Scenario battery](#scenario-battery) | 10 scenarios, 15 runs | 13 min 35 s | Configured workload time before setup and teardown |
+| [Latency A/B](#latency-ab) | 3 OFF/ON trial pairs of one renderer and three caches | about 5 min | Recorded on AMD hardware, December 15, including SSH and setup |
 | [Delivery van](sdv-experiment.md) | 6 stops per drive, 17 archived drives | 8 min per drive | Configured workload time before setup and teardown |
 
 ## Windows host
@@ -404,6 +405,25 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 217. temporary API request removed after the chat exchange
 
 </details>
+
+## Latency A/B
+
+[`scripts\test-latency.ps1`](../scripts/test-latency.ps1) builds the programs, copies them to the target, runs [`latency-ab.sh`](../scripts/target/latency-ab.sh) there and judges the result. It runs one 60 fps renderer and three cache services, once with memgov OFF and once ON, and fails when a service does not complete, when memgov ON misses more renderer frames than OFF, or when the mean request p99 rises by more than 25 %. The method, options and the way a test reaches QNX are in [latency-benchmark.md](latency-benchmark.md).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\test-latency.ps1 -HostAddress <target>
+```
+
+Recorded on the AMD laptop (revision `10d2542`, 3 trials of 30 s, mean per trial), result PASS:
+
+| Service | p99 OFF | p99 ON | Change |
+|---|---:|---:|---:|
+| `memory_workload` | 552.6 us | 545.8 us | -1.2 % |
+| `map-tiles` | 587.6 us | 558.2 us | -5.0 % |
+| `media-thumbs` | 572.3 us | 524.1 us | -8.4 % |
+| All three | 570.8 us | 542.7 us | -4.9 % |
+
+The p99 ranges overlap (OFF 540-637 us, ON 497-568 us), so the differences are noise. Neither condition missed a renderer frame. memgov ON trimmed the caches to 9.8-13.5 MiB, which cost 0.1-4.5 % of the hits and 5.2 MiB less free RAM consumed.
 
 ## Scenario battery
 
