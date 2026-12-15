@@ -69,7 +69,11 @@ double ram_scale(const Value &battery, const Value &sc, uint64_t total_bytes) {
     if (sc["scale_with_ram"] != true) return 1.0;
     auto r = battery["ram_scaling"]["reference_mib"].as_f64();
     double reference = (r && *r > 0.0 ? *r : 1024.0) * MIB;
-    double k = std::floor((double)total_bytes / reference * 100.0) / 100.0;
+    // Some scenarios keep part of the footprint fixed (OS and selected apps).
+    // Scale the remaining working sets against the same RAM budget in both legs.
+    double reserve = sc["scale_reserve_mib"].f64_or(0.0) * MIB;
+    if (reserve < 0 || reserve >= reference) reserve = 0;
+    double k = std::floor(((double)total_bytes - reserve) / (reference - reserve) * 100.0) / 100.0;
     return k > 1.0 ? k : 1.0;
 }
 
@@ -80,7 +84,8 @@ Value scale_scenario(const Value &battery, const Value &sc_in, double k) {
     for (auto &f : battery["ram_scaling"]["args"].items())
         if (auto s = f.as_str()) flags.push_back(*s);
     if (Array *ws = sc["workloads"].as_array_mut())
-        for (auto &w : *ws)
+        for (auto &w : *ws) {
+            if (w.get("scale") && w["scale"] == false) continue;
             if (Array *args = w["args"].as_array_mut())
                 for (size_t i = 1; i < args->size(); i++) {
                     auto f = (*args)[i - 1].as_str();
@@ -89,6 +94,7 @@ Value scale_scenario(const Value &battery, const Value &sc_in, double k) {
                     std::optional<double> n = s ? parse_f64(*s) : std::nullopt;
                     if (is_size && n) (*args)[i] = Value(sfmt("%.0f", std::round(*n * k)));
                 }
+        }
     if (Array *es = sc["expect"].as_array_mut())
         for (auto &e : *es)
             if (e["scale"] == true)
@@ -349,7 +355,7 @@ std::string workload_command(const Value &sc, const Object &vars) {
 static std::string stop_command(const std::vector<std::string> &names) {
     return "for p in memgov-guard memgov " + join(names, " ") +
            "; do slay -s TERM $p >/dev/null 2>&1; done; sleep 1; i=0; while [ $i -lt 15 ] && pidin -F %N | grep -qE '^(" + join(names, "|") +
-           ")$'; do sleep 1; i=$((i+1)); done; rm -f /dev/shmem/memgov.state; grep pages_free /proc/vm/stats";
+           ")[[:space:]]*$'; do sleep 1; i=$((i+1)); done; rm -f /dev/shmem/memgov.state; grep pages_free /proc/vm/stats";
 }
 
 Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const std::string &host, const Value &battery, const Value &sc_in,
@@ -359,17 +365,20 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
     if (!name_p) return R::err("scenario without a name");
     std::string name = *name_p;
     Value scv = sc_in;
-    if (a.seconds) scv["seconds"] = Value(*a.seconds);  // the command line overrides the scenario's duration
+    if (a.cmd == "battery" && a.seconds) scv["seconds"] = Value(*a.seconds);
     const Value &sc0 = scv;
     double seconds = sc0["seconds"].f64_or(60.0);
     auto spec_r = mode_spec(sc0, mode);
     if (!spec_r) return R::err(spec_r.error());
     ModeSpec spec = spec_r.value();
     const bool isolated = sc0["demo_only"] == true;
-    if (isolated) {
-        auto idle = ssh_run(a, "root", host, "test ! -e /dev/memgov && echo COCKPIT_IDLE", TIMEOUT_S);
-        if (!idle || !contains(idle.value(), "COCKPIT_IDLE"))
-            return R::err("cockpit-live requires a dedicated idle target; existing governor left untouched");
+    const bool interactive = a.cmd == "live";
+    if (isolated || interactive) {
+        auto idle = ssh_run(a, "root", host,
+            "if test ! -e /dev/memgov && test ! -e /dev/name/local/memgov-run; then echo COCKPIT_IDLE; else echo BUSY; fi", TIMEOUT_S);
+        if (!idle) return R::err("Cannot verify idle QNX target: " + idle.error());
+        if (!contains(idle.value(), "COCKPIT_IDLE"))
+            return R::err("Use a dedicated idle target. Existing MANGO runtime left untouched.");
     }
     bool baseline = spec.base == "baseline", judged = spec.judged;
     bool planning_before;
@@ -379,16 +388,18 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
         planning_before = shared->optimizer_on.exchange(false);
     }
     auto names = all_names(battery);
-    if (isolated) {
+    if (isolated || interactive) {
         names.clear();
         for (auto &w : sc0["workloads"].items()) names.push_back(w["name"].str_or(""));
     }
     bool owns_recorder = false, started_governor = false;
     auto result = [&]() -> R {
+        if (shared->cancel_job) return R::err("Stopped by operator");
         auto total = target_ram(a, host);
         if (!total) return R::err(total.error());
         if (total.value() / MIB < sc0["min_ram_mib"].u64_or(0))
-            return R::err("target has insufficient RAM for the fixed cockpit domain");
+            return R::err("target has insufficient RAM for " + name + " (minimum " +
+                          std::to_string(sc0["min_ram_mib"].u64_or(0)) + " MiB)");
         double ram_k = ram_scale(battery, sc0, total.value());
         Value scaled = scale_scenario(battery, sc0, ram_k);
         const Value &sc = scaled;
@@ -397,7 +408,14 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
         auto f = apply_fault(*shared, "clear");
         if (!f) return R::err(f.error());
         reset_ladder(*shared);
-        if (auto r = ssh_run(a, "root", host, stop_command(names), TIMEOUT_S); !r) return R::err(r.error());
+        if (interactive) {
+            // Do not stop an existing workload just because someone clicked Run.
+            auto check = ssh_run(a, "root", host, "p=$(pidin -F %N) || exit 1; "
+                "if echo \"$p\" | grep -qE '(^|/)(memgov|memgov-guard|" + join(names, "|") +
+                ")[[:space:]]*$'; then echo BUSY; elif [ $? -eq 1 ]; then echo READY; else exit 1; fi", TIMEOUT_S);
+            if (!check || trim(check.value()) != "READY")
+                return R::err("Cannot start: check target for running workloads and verify root SSH.");
+        } else if (auto r = ssh_run(a, "root", host, stop_command(names), TIMEOUT_S); !r) return R::err(r.error());
         std::string config = spec.config;
         const Object *ram_cfg = battery["ram_scaling"]["config"].as_object();
         if (ram_k > 1.0 && ram_cfg && !ram_cfg->empty()) {
@@ -407,6 +425,7 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
             if (auto r = ssh_run(a, "root", host, c.value(), TIMEOUT_S); !r) return R::err(r.error());
             config = ram_config;
         }
+        if (shared->cancel_job) return R::err("Stopped by operator");
         shared->dry_run = baseline;
         shared->optimizer_on = spec.base != "rules";
         std::string start = std::string("cd ") + ROOT_DIR + "; (nohup ./memgov-guard -- ./memgov -c " + config + (baseline ? " -n" : "") +
@@ -435,6 +454,7 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
                 // normally the start event (config) arrives with the backlog; do not wait forever for it
                 if (st.status.connected && streaming && (started || sys::secs_since(t0) > 8.0)) break;
             }
+            if (shared->cancel_job) return R::err("Stopped by operator");
             if (sys::secs_since(t0) > 20.0) return R::err("the live link did not pick up the new memgov within 20 s");
             sys::sleep_s(0.2);
         }
@@ -474,8 +494,22 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
         }
         note(*shared, "running", obj({{"name", name}, {"mode", mode}, {"title", sc["title"]}, {"description", sc["description"]}, {"seconds", seconds},
                                       {"expect", sc["expect"]}, {"faults", sc["faults"]}, {"session", sys::path_str(dir)}}));
+        if (shared->cancel_job) return R::err("Stopped by operator");
         auto started = Clock::now();
         if (auto r = ssh_run(a, "qnxuser", host, workload_command(sc, spec.vars), TIMEOUT_S); !r) return R::err(r.error());
+        // A delayed shell must have exec'd before cleanup by program name.
+        double last_launch = 0;
+        for (auto &w : sc["workloads"].items()) last_launch = std::max(last_launch, w["start_s"].f64_or(0.0));
+        auto wait_until = [&](double deadline) {
+            while (sys::secs_since(started) < deadline) {
+                if (shared->cancel_job) {
+                    if (last_launch > 0) sys::sleep_s(std::max(0.0, last_launch + 0.25 - sys::secs_since(started)));
+                    return false;
+                }
+                sys::sleep_s(std::min(0.2, std::max(0.0, deadline - sys::secs_since(started))));
+            }
+            return !shared->cancel_job.load();
+        };
         // faults on time (relative to the workload start)
         std::vector<std::pair<double, std::string>> faults;
         for (auto &fv : sc["faults"].items()) {
@@ -485,19 +519,18 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
         }
         std::stable_sort(faults.begin(), faults.end(), [](auto &x, auto &y) { return x.first < y.first; });
         for (auto &[at, fault] : faults) {
-            double wait = at - sys::secs_since(started);
-            if (wait > 0.0) sys::sleep_s(wait);
+            if (!wait_until(at)) return R::err("Stopped by operator");
             if (judged) {
                 auto r = apply_fault(*shared, fault);
                 if (!r) return R::err("fault " + fault + " failed: " + r.error());
                 note(*shared, "fault", obj({{"name", name}, {"fault", fault}, {"result", r.value()}}));
             }
         }
-        double left = seconds + 2.0 - sys::secs_since(started);
-        if (left > 0.0) sys::sleep_s(left);
+        if (!wait_until(seconds + 2.0)) return R::err("Stopped by operator");
         if (auto r = apply_fault(*shared, "clear"); !r) return R::err(r.error());
         auto logs = ssh_run(a, "root", host, stop_command(names), TIMEOUT_S);
         if (!logs) return R::err(logs.error());
+        started_governor = false;
         for (auto &w : sc["workloads"].items()) {
             auto wn = w["name"].as_str();
             if (!wn) continue;
@@ -550,10 +583,11 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
             shared->store.status.recording.reset();
         }
         apply_fault(*shared, "clear");
-        ssh_run(a, "root", host, stop_command(names), TIMEOUT_S);
     }
-    if (!result && !owns_recorder && started_governor && isolated)
-        ssh_run(a, "root", host, stop_command(names), TIMEOUT_S);
+    if (!result && started_governor) {
+        auto cleanup = ssh_run(a, "root", host, stop_command(names), TIMEOUT_S);
+        if (!cleanup) result = R::err(result.error() + "; target cleanup unconfirmed: " + cleanup.error());
+    }
     shared->dry_run = a.dry_run;
     shared->optimizer_on = planning_before;
     shared->scenario_running = false;

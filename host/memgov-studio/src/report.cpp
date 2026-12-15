@@ -435,6 +435,9 @@ Result<Value> summarize(const std::string &dir) {
             break;
         }
     uint64_t unobserved_ns = 0;
+    // Time-weight the sampled system usage over the observed recording.
+    long double used_byte_ns = 0;
+    bool known_usage = true;
     for (size_t i = 0; i + 1 < samples.size(); i++) {
         uint64_t a = u(*samples[i], "t_ns"), b = u(*samples[i + 1], "t_ns");
         if (b < a) return Result<Value>::err("system sample time went backwards");
@@ -443,6 +446,10 @@ Result<Value> summarize(const std::string &dir) {
             unobserved_ns += dt;
             continue;
         }
+        const auto total = (*samples[i])["total"].as_u64();
+        const auto free = u(*samples[i], "free");
+        if (!total || *total < free) known_usage = false;
+        else used_byte_ns += static_cast<long double>(*total - free) * dt;
         const Value &lv = (*samples[i])["level"];
         level_ns[lv == "low" ? 1 : lv == "critical" ? 2 : 0] += dt;
     }
@@ -624,7 +631,8 @@ Result<Value> summarize(const std::string &dir) {
     Value bias = signed_err.empty() ? Value() : Value((long long)signed_err[(signed_err.size() - 1) / 2]);
 
     // Per-process numbers for the scenario expectations (maps keyed by process name).
-    Object peak, fails, held, caps_by_process, caps_by_class, caps_by_source;
+    Object peak, fails, held, idle_returns, caps_by_process, caps_by_class, caps_by_source;
+    std::map<std::pair<std::string, uint64_t>, uint64_t> previous_held;
     for (auto s : samples)
         for (auto &p : (*s)["procs"].items()) {
             if (p["protected"].i64_or(0) != 0 || p["class"] == "unmanaged") continue;
@@ -640,6 +648,16 @@ Result<Value> summarize(const std::string &dir) {
         if (auto b = r["items"]["held_bytes"].as_u64()) {
             uint64_t prev = held.count(name) ? held[name].u64_or(0) : 0;
             held[name] = Value((unsigned long long)std::max(*b, prev));
+            // A memload step can return its own buffers in either leg. Track the
+            // largest observed transition to idle separately from warning reports.
+            if (auto pid = u(r, "pid")) {
+                auto &last = previous_held[{name, pid}];
+                if (last && !*b && r["items"]["target_bytes"].as_u64() == 0 && !u(r, "released")) {
+                    uint64_t best = idle_returns.count(name) ? idle_returns[name].u64_or(0) : 0;
+                    idle_returns[name] = Value((unsigned long long)std::max(best, last));
+                }
+                last = *b;
+            }
         }
         auto f = r["items"]["fails"].as_u64();
         if (!f) f = r["items"]["alloc_fail"].as_u64();
@@ -755,6 +773,8 @@ Result<Value> summarize(const std::string &dir) {
         {"ota_ram", ota_ram.value()},
         {"ota_adaptive", ota_adaptive.value()},
         {"peak_used_bytes", opt_u(peak_used)},
+        {"mean_used_bytes", known_usage && span && interval_ns && !unobserved_ns
+                                ? Value(static_cast<double>(used_byte_ns / span)) : Value()},
         {"peak_noncritical_private_bytes", (unsigned long long)peak_noncritical},
         {"reaction_latency_p50_ns", opt_u(pct(react, 0.5))},
         {"reaction_latency_p99_ns", opt_u(pct(react, 0.99))},
@@ -814,6 +834,7 @@ Result<Value> summarize(const std::string &dir) {
         {"planners", Value(planners)},
         {"peak_private", Value(peak)},
         {"peak_reported_held", Value(held)},
+        {"idle_return_bytes", Value(idle_returns)},
         {"failed_allocations", Value(fails)},
         {"caps_by_process", Value(caps_by_process)},
         {"caps_by_class", Value(caps_by_class)},

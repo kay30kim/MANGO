@@ -181,6 +181,16 @@ bool Shared::studio_hung() {
     return faults.studio_hang_until && Clock::now() < *faults.studio_hang_until;
 }
 
+Value Shared::dashboard_status() {
+    std::lock_guard<std::mutex> lock(job_m);
+    Value out = job;
+    out["active"] = job_active;
+    out["stopping"] = cancel_job.load() && job_active;
+    out["can_run"] = args && args->cmd == "live" && host.has_value() && !args->record && !args->duration_s;
+    out["command"] = args ? args->cmd : "";
+    return out;
+}
+
 Value Shared::control_json() {
     Value ladder, last;
     {
@@ -199,7 +209,7 @@ Value Shared::control_json() {
     return obj({{"ladder", ladder},
                 {"faults", obj({{"solver_hang", faults.solver_hang.load()}, {"solver_error", faults.solver_error.load()}, {"studio_hang_s", hang}})},
                 {"planning", optimizer_on.load()}, {"dry_run", dry_run.load()}, {"scenario_running", scenario_running.load()},
-                {"solver_engine", SOLVER_ENGINE}, {"last", last}});
+                {"dashboard", dashboard_status()}, {"solver_engine", SOLVER_ENGINE}, {"last", last}});
 }
 
 std::shared_ptr<Shared> new_shared(StoreStatus status, std::shared_ptr<const Args> a, Value battery) {
@@ -807,12 +817,12 @@ static int battery(std::shared_ptr<const Args> a) {
     for (auto sc : list) if ((*sc)["demo_only"] == true) isolated = true;
     if (isolated) {
         if (list.size() != 1 || !a->host) {
-            std::cerr << "cockpit-live must be run alone on a dedicated target\n";
+            std::cerr << "Demo scenarios must be run alone on a dedicated target\n";
             return 2;
         }
         auto idle = ssh_run(*a, "root", *a->host, "test ! -e /dev/memgov && echo COCKPIT_IDLE", 10);
         if (!idle || !contains(idle.value(), "COCKPIT_IDLE")) {
-            std::cerr << "cockpit-live requires an idle target; existing governor left untouched\n";
+            std::cerr << "Demo scenarios require an idle target; existing governor left untouched\n";
             return 2;
         }
     }
