@@ -7,6 +7,15 @@
 # scripts\target.ps1 writes one per QEMU guest with its port, pinned host key and identity, so
 # nothing depends on the user's ~/.ssh/config. Without it, ssh uses the user's own configuration
 # (for example a bare-metal target reached as root@qnx-amd.local).
+# Starts mango-studio (the browser UI) next to a running mango-host and opens the page.
+# Returns the process it started, or $null when the UI is not built. Stop it with Stop-StudioUi.
+function Start-StudioUi([string]$Root) {
+    $exe = Join-Path $Root '.build\studio\mango-studio.exe'
+    if (-not (Test-Path -LiteralPath $exe)) { Write-Warning "mango-studio is not built ($exe); run scripts\build-host.ps1"; return $null }
+    return Start-Process -FilePath $exe -ArgumentList '--open' -PassThru
+}
+function Stop-StudioUi($Process) { if ($Process -and -not $Process.HasExited) { Stop-Process -Id $Process.Id } }
+
 $script:BaseSsh = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=5', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=3', '-o', 'MACs=hmac-sha2-512', '-o', 'LogLevel=ERROR')
 $script:Ssh = $script:BaseSsh
 if ($env:MEMGOV_SSH_CONFIG) { $script:Ssh = @('-F', $env:MEMGOV_SSH_CONFIG) + $script:Ssh }

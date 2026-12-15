@@ -248,8 +248,8 @@ if ($MyInvocation.InvocationName -ne '.') {
             if ($Port) { $studioOptions += @('--port', "$Port") }
             if ($IdentityFile) { $studioOptions += @('--identity', (Resolve-Path -LiteralPath $IdentityFile).Path) }
             if ($Observe) { $studioOptions += '--no-optimizer' }
-            if (!$NoBrowser) { $studioOptions += '--open' }
-            & $studio @studioOptions
+            $ui = if (!$NoBrowser) { Start-StudioUi $script:QemuRoot }
+            try { & $studio @studioOptions } finally { Stop-StudioUi $ui }
         } elseif ($Action -eq 'shell') { & ssh @connection "$User@$address" }
         else {
             & ssh @connection "$User@$address" 'uname -a'

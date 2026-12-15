@@ -1,5 +1,6 @@
 # Runs the preloaded scenario battery (scenarios/battery.json) on the QNX VM with the live view.
 #   scripts\run-battery.ps1 [-HostAddress <ip>] [-Port 22] [-Only cockpit,slow-leak] [-Modes managed] [-NoBuild] [-NoDeploy] [-Open]
+# -Open also starts mango-studio, which shows the host's live view in the browser.
 # -Port is the target's SSH port for mango-host (for example a QEMU guest behind a host port forward;
 # deploy.ps1 then needs an ~/.ssh/config Host entry with that port, used as -HostAddress).
 # Each scenario restarts memgov under mango-guard, records a session in sessions\, injects its
@@ -22,7 +23,7 @@ if (-not $NoDeploy) {
 $studioArgs = @('battery', '--host', $HostAddress, '--port', [string]$Port, '--repeat', [string]$Repeat, '--sessions', (Join-Path $Root 'sessions'))
 if ($Only) { $studioArgs += @('--only', $Only) }
 if ($Modes) { $studioArgs += @('--modes', $Modes) }
-if ($Open) { $studioArgs += '--open' }
 $ErrorActionPreference = 'Continue'
-& $Studio @studioArgs 2>&1 | ForEach-Object { "$_" }
+$ui = if ($Open) { Start-StudioUi $Root }
+try { & $Studio @studioArgs 2>&1 | ForEach-Object { "$_" } } finally { Stop-StudioUi $ui }
 exit $LASTEXITCODE

@@ -1,6 +1,6 @@
-# Builds memgov, mangoctl, the demo workloads and the QNX-side tests with the QNX SDP 8.0 toolchain
+# Builds mango-rm, mangoctl, the demo workloads and the QNX-side tests with the QNX SDP 8.0 toolchain
 # (qcc) into .build\qnx (x86_64) or .build\qnx-aarch64le (64-bit Arm).
-#   scripts\build-qnx.ps1 [-Target memgov,cluster,...] [-Arch x86_64|aarch64le] [-SdkEnv <path to qnxsdp-env.bat>]
+#   scripts\build-qnx.ps1 [-Target mango-rm,cluster,...] [-Arch x86_64|aarch64le] [-SdkEnv <path to qnxsdp-env.bat>]
 #   scripts\build-qnx.ps1 -Standalone [-Arch ...] builds a ready-to-copy C runtime bundle.
 # The same sources build for both: the only architecture-specific code is the CPUID probe of
 # mango-identify (src/common/mg_platform.h), which other architectures compile out.

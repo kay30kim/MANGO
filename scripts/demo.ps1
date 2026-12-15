@@ -1,4 +1,4 @@
-# The memgov demonstration, start to finish, in one command:
+# The MANGO demonstration, start to finish, in one command:
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\demo.ps1
 #
@@ -15,12 +15,12 @@
 #    5 qnx            the guest runs QNX 8.0.0
 #    6 deploy         memgov, the workloads and the tests are installed in the guest
 #    7 identity       mango-identify on the guest classifies it as the requested profile (qemu), with evidence
-#    8 app            memgov starts, answers mangoctl and publishes the same platform; the workloads are installed
+#    8 app            MANGO starts, answers mangoctl and publishes the same platform; the workloads are installed
 #    9 tests          unit tests on the guest and on this PC, then scripts\test-memgov.ps1 (integration)
 #   10 cockpit        the digital-cockpit A/B: the same workload observed only (dry-run), then enforced
 #   11 drill          controller failures: solver hang, studio hang, memgov hang
 #   12 restart        the guest is halted and started again on the same virtual disk; what was
-#                     deployed, the SSH host key and memgov's readiness must survive
+#                     deployed, the SSH host key and MANGO's readiness must survive
 # Results: sessions\demo-<stamp>\ with demo-report.md (open this first), demo-report.json, one log per
 # step, the recorded sessions (stream.ndjson, CSVs, workload logs) and the guest's console log.
 #
@@ -37,7 +37,7 @@
 #   -HostAddress <host> -TargetProfile bare-metal
 #                        run the same checks on an existing target instead of starting QEMU (for
 #                        example the physical laptop); the restart step then needs physical access and is skipped
-#   -Open                open memgov studio's live view in the browser during the scenarios
+#   -Open                open MANGO Studio's live view in the browser during the scenarios
 param(
     [ValidateRange(20, 600)][int]$Seconds = 60,
     [ValidateRange(1024, 16384)][int]$MemoryMiB = 2048,
@@ -148,8 +148,8 @@ function First-SampleNs([string]$Stream) {
     return [uint64]($l | ConvertFrom-Json).t_ns
 }
 
-# Share of samples by who held control: the AI advisor, the HiGHS solver (both through memgov's
-# lease), or memgov's own deterministic rules (no lease).
+# Share of samples by who held control: the HiGHS solver (through MANGO's lease), or MANGO's own
+# deterministic rules (no lease).
 function Get-PolicyLayers([string]$Stream) {
     $n = @{ advisor = 0; solver = 0; rules = 0 }
     $total = 0
@@ -167,8 +167,10 @@ function Mib($b) { if ($null -eq $b) { return '-' } ; return ('{0:N1} MiB' -f ([
 
 $exitCode = 0
 $failure = ''
+$studioUi = $null
 try {
-    Write-Host "memgov demo: profile $TargetProfile, results in $RunDir" -ForegroundColor Cyan
+    if ($Open) { $studioUi = Start-StudioUi $Root }
+    Write-Host "MANGO demo: profile $TargetProfile, results in $RunDir" -ForegroundColor Cyan
     $script:Facts.run_dir = $RunDir
     $script:Facts.started_local = $T0.ToString('s')
     $script:Facts.target_profile = $TargetProfile
@@ -278,10 +280,10 @@ try {
         $r = Remote 'root' "cd $Dir; slay -s TERM mango-guard mango-rm >/dev/null 2>&1; sleep 1; (nohup ./mango-rm -c memgov-cockpit.conf -n > /tmp/memgov-demo-ready.log 2>&1 < /dev/null &); sleep 2; ./mangoctl status; slay -s TERM mango-rm >/dev/null 2>&1; sleep 1; cat /tmp/memgov-demo-ready.log"
         Write-LogLine $log $r.out
         $hello = ($r.out -split "`n" | Where-Object { $_.StartsWith('{"type":"hello"') } | Select-Object -First 1)
-        if (-not $hello) { Fail "memgov did not answer mangoctl status: $($r.out)" }
+        if (-not $hello) { Fail "MANGO did not answer mangoctl status: $($r.out)" }
         $h = $hello | ConvertFrom-Json
-        if (-not $h.platform) { Fail 'memgov did not publish its platform' }
-        if ($h.platform.detected -ne $TargetProfile) { Fail "memgov reports platform '$($h.platform.detected)'" }
+        if (-not $h.platform) { Fail 'MANGO did not publish its platform' }
+        if ($h.platform.detected -ne $TargetProfile) { Fail "MANGO reports platform '$($h.platform.detected)'" }
         $script:Facts.guest_ram_bytes = [uint64]$h.total
         $w = Remote 'qnxuser' 'ls memgov-demo'
         Write-LogLine $log $w.out
@@ -316,7 +318,6 @@ try {
     Step 'cockpit' {
         param($log)
         $sa = @('battery', '--host', $script:TargetHost, '--only', 'cockpit', '--modes', 'baseline,managed', '--seconds', [string]$Seconds, '--sessions', $RunDir, '--target-profile', $TargetProfile)
-        if ($Open) { $sa += '--open' }
         $code = Invoke-Logged $log { & $Studio @sa }
         $bdir = (Get-Content $log | Select-String 'battery results in (.+)$' | Select-Object -Last 1)
         if (-not $bdir) { Fail 'mango-host did not save battery results' }
@@ -362,7 +363,6 @@ try {
         Step 'drill' {
             param($log)
             $sa = @('battery', '--host', $script:TargetHost, '--only', 'fallback-drill', '--sessions', $RunDir, '--target-profile', $TargetProfile)
-            if ($Open) { $sa += '--open' }
             $code = Invoke-Logged $log { & $Studio @sa }
             $bdir = (Get-Content $log | Select-String 'battery results in (.+)$' | Select-Object -Last 1)
             if (-not $bdir) { Fail 'mango-host did not save the drill results' }
@@ -410,7 +410,7 @@ try {
             if ($r.out -notmatch '"detected":"qemu"') { Fail "mango-identify after the restart: $($r.out)" }
             $r = Remote 'root' "cd $Dir; (nohup ./mango-rm -c memgov-cockpit.conf -n > /tmp/memgov-demo-ready.log 2>&1 < /dev/null &); sleep 2; ./mangoctl status; slay -s TERM mango-rm >/dev/null 2>&1; rm -f $Dir/demo-persist.txt"
             Write-LogLine $log $r.out
-            if ($r.out -notmatch '"type":"hello"') { Fail 'memgov did not start after the restart' }
+            if ($r.out -notmatch '"type":"hello"') { Fail 'MANGO did not start after the restart' }
             $script:Facts.restart = [ordered]@{ same_disk = $script:Target.disk; host_key_kept = $true; marker_kept = $true; memgov_ready = $true; ssh_after_s = $w.ssh_s }
             "same disk, same host key, marker and deployed programs kept, memgov ready $($w.ssh_s) s after the new boot"
         }
@@ -421,6 +421,7 @@ try {
     if (-not ($_.Exception -is [DemoFailure])) { $failure = "unexpected error: $failure ($($_.InvocationInfo.PositionMessage))" }
     Write-Host "`nFAILED: $failure" -ForegroundColor Red
 } finally {
+    Stop-StudioUi $studioUi
     if ($script:Target) {
         if ($KeepTarget) { Write-Host "guest left running: scripts\target.ps1 stop -Name $($script:Target.name) -RemoveDisk" }
         else {
@@ -435,7 +436,7 @@ try {
     $result = [ordered]@{ result = $(if ($exitCode -eq 0) { 'pass' } else { 'fail' }); failure = $failure; checks = $script:Checks; facts = $script:Facts }
     $result | ConvertTo-Json -Depth 12 | Set-Content -Encoding UTF8 (Join-Path $RunDir 'demo-report.json')
     # demo-report.md: the checks as a table, the facts, and the cockpit A/B report when there is one
-    $md = @("# memgov demo: $($result.result.ToUpper())", '')
+    $md = @("# MANGO demo: $($result.result.ToUpper())", '')
     if ($failure) { $md += @("**Failure:** $failure", '') }
     $md += @('| Step | Check | Result | Detail | Log |', '|---|---|---|---|---|')
     foreach ($c in $script:Checks) { $md += "| $($c.step) | $($c.name) | $($c.status) | $(($c.detail -replace '\|', '/')) | $(if ($c.log) { Split-Path $c.log -Leaf }) |" }

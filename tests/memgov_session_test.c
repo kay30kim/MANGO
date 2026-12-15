@@ -441,7 +441,7 @@ static void live_http_test(const char *base, const char *runtime_dir, const char
     client.doc = malloc(sizeof *client.doc);
     check(client.doc != NULL, "allocate live HTTP parser");
     char *page = http_call(&client, "GET", "/", "", "", 200);
-    check(strstr(page, "memgov studio") && strstr(page, "session-panel"),
+    check(strstr(page, "MANGO Studio") && strstr(page, "session-panel"),
           "QNX serves the shared Studio screen");
     free(page);
     char *json = NULL;
