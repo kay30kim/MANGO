@@ -1,4 +1,4 @@
-// `mango-studio bench`: the planners side by side on preloaded synthetic cases (no target needed).
+// `mango-host bench`: the planners side by side on preloaded synthetic cases (no target needed).
 // Every plan is scored by the same simulation; times are wall clock on this machine.
 #include <chrono>
 #include <cmath>

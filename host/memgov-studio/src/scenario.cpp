@@ -442,7 +442,7 @@ Result<Value> run(const std::shared_ptr<Shared> &shared, const Args &a, const st
         auto git = sys::run({"git", "status", "--porcelain"});
         Value dirty = git.started && git.code == 0 ? Value(!git.out.empty()) : Value();
         auto commit = git_commit();
-        Value meta = obj({{"tool", "mango-studio"}, {"version", STUDIO_VERSION_STR}, {"mode", "scenario"}, {"scenario", sc}, {"scenario_mode", mode},
+        Value meta = obj({{"tool", "mango-host"}, {"version", STUDIO_VERSION_STR}, {"mode", "scenario"}, {"scenario", sc}, {"scenario_mode", mode},
                           {"target", a.user + "@" + host + ":" + std::to_string(a.port)}, {"created_utc", utc_stamp(sys::now_unix())},
                           {"git_commit", commit ? Value(*commit) : Value()},
                           // what the caller asked for, and what memgov found itself running on (mango-identify)

@@ -83,7 +83,7 @@ Both deployment modes preserve existing supervisor settings and install defaults
 | Location | Programs and tools |
 | --- | --- |
 | QNX laptop | C runtime bundle, Studio web files, configs and persistent `runtime/` data. A supported local browser can display Studio. |
-| Development PC (optional) | Browser and SSH for the C-hosted Studio; optional mango-studio (C++17) and the host tests, PowerShell build/deploy launchers. The studio is built by `scripts\build-host.ps1` (also run by `deploy.ps1` without `-Standalone`, and by `demo.ps1`). |
+| Development PC (optional) | Browser and SSH for the C-hosted Studio; optional mango-host (C++17) and the host tests, PowerShell build/deploy launchers. The studio is built by `scripts\build-host.ps1` (also run by `deploy.ps1` without `-Standalone`, and by `demo.ps1`). |
 
 PC tools are not copied by standalone deployment. Its launcher starts local
 control; it does not start a viewer or install a local model.

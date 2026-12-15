@@ -84,6 +84,8 @@ RunResult run(const std::vector<std::string> &argv, const std::string &input = "
 class Socket {
 public:
     explicit Socket(intptr_t s) : s_(s) {}
+    // Connects to host:port (IPv4, IPv6 or a name); nullptr and *error when it cannot.
+    static std::unique_ptr<Socket> connect(const std::string &addr, std::string *error);
     ~Socket();
     Socket(const Socket &) = delete;
     Socket &operator=(const Socket &) = delete;

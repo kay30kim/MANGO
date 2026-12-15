@@ -10,7 +10,7 @@ five questions on the bare-metal QNX target:
 4. What does the learning layer add over MANGO's own reactive policy?
 5. Can the same work run in less RAM?
 
-Every number in the results section is computed by `mango-studio sdv-report` from MANGO's
+Every number in the results section is computed by `mango-host sdv-report` from MANGO's
 samples and the workloads' own logs. The raw data of every run is in `measurements/sdv/<run>/`. A
 compact copy is in [`docs/sessions/sdv/`](sessions/sdv/). Packet loss and deadline misses are not
 the headline: they are reported only as secondary indicators of what memory pressure costs.
@@ -203,7 +203,7 @@ shadow, promotion). The code is in `src/supervisor/memgov_supervisor.c` (`on_sam
 
 All runs: 6 cycles (480 s), carve-out 3026 MiB (3009 MiB private, so the domain is 4114 MiB),
 2026-12-12, bare metal. The table is the output of
-`mango-studio sdv-report <run>...` (abridged). The evidence is in [`sessions/sdv/`](sessions/sdv/).
+`mango-host sdv-report <run>...` (abridged). The evidence is in [`sessions/sdv/`](sessions/sdv/).
 
 | Metric | static | uncoordinated | MANGO | learn | rules |
 |---|---:|---:|---:|---:|---:|

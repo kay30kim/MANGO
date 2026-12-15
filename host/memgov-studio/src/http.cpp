@@ -1,5 +1,8 @@
-// Minimal HTTP/1.1 server for the local web UI. One thread per connection, Connection: close.
-//   GET  /                       the UI (embedded web/index.html)
+// Minimal HTTP/1.1 server for the mango-host API (mango-host is its UI client). One thread per
+// connection, Connection: close. With a token configured, every /api request must carry
+// "Authorization: Bearer <token>"; without one the API is loopback-only and checks the Origin.
+//   GET  /                       {"service":"mango-host",...} (no token needed: a liveness probe)
+//   GET  /api/info               host version, mode and target
 //   GET  /api/records?after=N    {"next":M,"status":{...},"records":[...raw NDJSON records...]}
 //   POST /api/command            body: "set-tier ..." or "set-proc ..." (sent with source=manual)
 //   POST /api/optimizer          body: "on" or "off" (planning on the host)
@@ -14,54 +17,23 @@
 #include <thread>
 
 #include "commands.hpp"
+#include "httpx.hpp"
 #include "studio.hpp"
-
-extern const unsigned char studio_index_data[];
-extern const unsigned long studio_index_size;
 
 namespace mg {
 namespace http {
 
 std::unique_ptr<sys::Listener> bind(const std::string &addr, std::string *error) { return sys::Listener::bind(addr, error); }
 
-static bool ieq(const std::string &a, const std::string &b) {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return tolower((unsigned char)x) == tolower((unsigned char)y); });
-}
-
-static std::vector<std::string> head_lines(const std::string &head) {
-    std::vector<std::string> out;
-    for (auto &l : split(head, '\n')) {
-        std::string s = l;
-        if (!s.empty() && s.back() == '\r') s.pop_back();
-        out.push_back(s);
-    }
-    if (!out.empty() && out.back().empty()) out.pop_back();
-    return out;
-}
-
-static std::optional<std::string> header(const std::string &head, const char *name, bool trim_key = false) {
-    auto ls = head_lines(head);
-    for (size_t i = 1; i < ls.size(); i++) {
-        size_t c = ls[i].find(':');
-        if (c == std::string::npos) continue;
-        std::string k = ls[i].substr(0, c);
-        if (trim_key) k = trim(k);
-        if (ieq(k, name)) return trim(ls[i].substr(c + 1));
-    }
-    return std::nullopt;
-}
-
-bool same_origin(const std::string &head) {
-    auto host = header(head, "host"), origin = header(head, "origin");
-    bool local = false;
-    if (host) {
-        size_t c = host->rfind(':');
-        std::string name = c == std::string::npos ? *host : host->substr(0, c);
-        local = name == "127.0.0.1" || name == "localhost" || name == "[::1]";
-    }
-    if (!local) return false;  // reject DNS rebinding to the local listener
-    if (host && origin) return ieq(*origin, "http://" + *host);
-    return host.has_value();  // local CLI clients do not send Origin
+// Compares in constant time so that response timing does not reveal the token.
+static bool token_ok(const std::string &head, const std::string &token) {
+    auto h = header(head, "authorization", true);
+    const std::string prefix = "Bearer ";
+    if (!h || h->size() <= prefix.size() || h->compare(0, prefix.size(), prefix) != 0) return false;
+    std::string given = h->substr(prefix.size());
+    unsigned diff = (unsigned)(given.size() ^ token.size());
+    for (size_t i = 0; i < given.size(); i++) diff |= (unsigned char)given[i] ^ (unsigned char)token[i % std::max<size_t>(token.size(), 1)];
+    return diff == 0;
 }
 
 static void respond(sys::Socket &s, const char *code, const char *ctype, const std::string &body) {
@@ -113,12 +85,26 @@ static void handle(std::unique_ptr<sys::Socket> sp, std::shared_ptr<Shared> shar
         body.append(chunk, (size_t)n);
     }
     body = trim(body.substr(0, std::min(body.size(), length)));
-    if (method == "POST" && !same_origin(head))
-        return respond(s, "403 Forbidden", "application/json", "{\"ok\":false,\"error\":\"cross-origin requests are forbidden\"}");
     const char *J = "application/json";
+    const bool api = path.compare(0, 5, "/api/") == 0;
+    if (shared->args->token) {
+        if (api && !token_ok(head, *shared->args->token))
+            return respond(s, "401 Unauthorized", J, "{\"ok\":false,\"error\":\"missing or wrong bearer token\"}");
+    } else if (method == "POST" && !same_origin(head))
+        return respond(s, "403 Forbidden", J, "{\"ok\":false,\"error\":\"cross-origin requests are forbidden\"}");
 
     if (method == "GET" && (path == "/" || path == "/index.html"))
-        return respond(s, "200 OK", "text/html; charset=utf-8", std::string((const char *)studio_index_data, studio_index_size));
+        return respond(s, "200 OK", J, sfmt("{\"service\":\"mango-host\",\"version\":%s}", quote(STUDIO_VERSION_STR).c_str()));
+    if (method == "GET" && path == "/api/info") {
+        std::string out;
+        {
+            std::lock_guard<std::mutex> g(shared->store_m);
+            const StoreStatus &st = shared->store.status;
+            out = sfmt("{\"service\":\"mango-host\",\"version\":%s,\"mode\":%s,\"target\":%s,\"transport\":%s}", quote(STUDIO_VERSION_STR).c_str(),
+                       quote(st.mode).c_str(), quote(st.target).c_str(), quote(shared->args->local ? "local" : "ssh").c_str());
+        }
+        return respond(s, "200 OK", J, out);
+    }
     if (method == "GET" && path == "/api/records") {
         size_t after = 0;
         if (auto q = query_param(query, "after"))
@@ -179,6 +165,8 @@ static void handle(std::unique_ptr<sys::Socket> sp, std::shared_ptr<Shared> shar
         std::string name = words.size() > 0 ? words[0] : "", mode = words.size() > 1 ? words[1] : "managed";
         const Value *sc = scenario::find(shared->battery, name);
         if (!sc) return respond(s, "404 Not Found", J, "{\"ok\":false,\"error\":\"no such scenario\"}");
+        if (shared->args->local)
+            return respond(s, "409 Conflict", J, "{\"ok\":false,\"error\":\"scenarios need the ssh transport: run mango-host on a PC, not --local\"}");
         if (!shared->host || shared->args->cmd != "live")
             return respond(s, "409 Conflict", J, "{\"ok\":false,\"error\":\"scenarios run in live mode only\"}");
         if (shared->scenario_running.exchange(true)) return respond(s, "409 Conflict", J, "{\"ok\":false,\"error\":\"a scenario is already running\"}");

@@ -1,4 +1,4 @@
-// `mango-studio sdv-report <run>... [--json]`: the delivery-van cockpit experiment
+// `mango-host sdv-report <run>... [--json]`: the delivery-van cockpit experiment
 // (docs/sdv-experiment.md, scripts\run-sdv.ps1). One column per run: physical memory from memgov's
 // samples (free RAM is pages_free; per-process private memory is wired on QNX, so it is physical),
 // the service each workload delivered (from its own log), and what memgov did (its events).
@@ -717,7 +717,7 @@ int command(const std::vector<std::string> &raw) {
     for (size_t i = 2; i < raw.size(); i++)
         if (!starts_with(raw[i], "--")) dirs.push_back(raw[i]);
     if (dirs.empty()) {
-        std::cerr << "usage: mango-studio sdv-report <run dir>... [--json]\n";
+        std::cerr << "usage: mango-host sdv-report <run dir>... [--json]\n";
         return 2;
     }
     bool as_json = std::find(raw.begin(), raw.end(), "--json") != raw.end();

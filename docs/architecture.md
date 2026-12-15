@@ -41,9 +41,9 @@ flowchart LR
         O --> S -- "blocking read()" --> C
         C -- "devctl SET_PROC / SET_TIER / LEASE" --> E
     end
-    subgraph HOST["Windows host: mango-studio (C++17)"]
+    subgraph HOST["Host PC: mango-host (C++17) and mango-studio"]
         L["SSH link"] --> ST["Store + recorder"]
-        ST --> UI["Local web UI"]
+        ST --> API["HTTP API (bearer token off loopback)"] --> UI["mango-studio: web UI"]
         ST --> LAD["Fallback ladder"]
         LAD --> ADV["Adaptive ML advisor (advisor-ml)<br/>+ optional external AI / mock"]
         LAD --> SOL["MILP solver (HiGHS)<br/>warm-started by the grid search"]
@@ -71,7 +71,7 @@ Who decides MANGO's policies at any moment, from the top:
 | Level | Runs | Steps down when | Effect of stepping down |
 |---|---|---|---|
 | 1. Adaptive ML / AI advisor | built-in `advisor-ml` (online Hedge ensemble + per-program signatures + system drawdown, zero API key) or an external NDJSON advisor (`advisor-mock` also kept for deterministic fault drills) | no answer within 2 s, an invalid plan, the process exits | the solver plans alone |
-| 2. MILP solver | a thread in mango-studio with a 1.5 s deadline (HiGHS time limit 0.8 s) | deadline missed, error, exception | the studio releases the lease: MANGO undoes the controller's tiers and caps at once |
+| 2. MILP solver | a thread in mango-host with a 1.5 s deadline (HiGHS time limit 0.8 s) | deadline missed, error, exception | the studio releases the lease: MANGO undoes the controller's tiers and caps at once |
 | 3. MANGO rules | MANGO on the target | MANGO hangs or dies | mango-guard attempts recovery of owned limits and a bounded number of restarts |
 | 4. plain QNX | procnto only, between a MANGO failure and its restart (or for good after too many restarts) | — | — |
 
@@ -269,11 +269,27 @@ start event of a MANGO that mango-guard restarted is never missed.
   `voice-assistant`, `telemetry-logger`, `browser`, `map-updater`, `plugin-host`, `ipc-broker`), and
   [`config/memgov-battery.conf`](../config/memgov-battery.conf) gives each name its class.
 
-## mango-studio (Windows, C++17)
+## MANGO Host and Studio (C++17)
 
-[`host/memgov-studio`](../host/memgov-studio). One dependency: HiGHS 1.16 (MIT), fetched as source by
-CMake and linked statically; JSON, SHA-256, ZIP reading and the HTTP server (Winsock or POSIX sockets)
-are in the sources, and the UI is a single HTML page embedded in the binary at build time.
+[`host/memgov-studio`](../host/memgov-studio) builds two programs:
+
+- **`mango-host`** is headless. It holds the recorder, the fallback ladder, the MILP solver and the link to
+  the target, and serves them over an HTTP API (`GET /api/records`, `POST /api/command`, ...). It reaches the
+  target over SSH, or with `--local` runs `mangoctl` directly so that it can live on the target. The API
+  listens on loopback; on any other address it refuses to start without `MANGO_TOKEN` or `--token-file`, and
+  then every `/api` request needs `Authorization: Bearer <token>`. The scenario battery needs SSH and is not
+  available with `--local`.
+- **`mango-studio`** is the web UI and nothing else. It serves the page on loopback and relays `/api/*` to a
+  host (`--host-url`, `--token-file`), so the browser never holds the token. It has no solver and no HiGHS.
+
+`mango-host` cross-compiles for QNX with [`qnx-toolchain.cmake`](../host/memgov-studio/qnx-toolchain.cmake)
+(`cmake --build ... --target mango-host`, about 8 MiB, HiGHS included). Checked once on the AMD laptop:
+`mango-host bench` ran the HiGHS planners on the target, and `mango-host live --local` recorded 30 samples in
+15 s from a running MANGO Target. The solver loop under load, a long run and the aarch64 build are not tested.
+
+The host has one dependency, HiGHS 1.16 (MIT), fetched as source by CMake and linked statically. JSON,
+SHA-256, ZIP reading and the HTTP server (Winsock or POSIX sockets) are in the sources, and the UI is a
+single HTML page embedded in `mango-studio` at build time.
 
 - **Link.** One persistent `ssh root@target mangoctl stream --commands`; it reconnects every 2 s and
   reads mango-guard's status when the link drops.
@@ -345,12 +361,12 @@ SciPy and JuMP).
 - **Checks.** The plan is validated (bounds, only cappable processes, caps ≥ 4 MiB), scored by the
   simulation, and compared with the solver's plan: when the solver's is cheaper by more than 5% (and 10
   cost units) the solver overrules the advisor. Then the same host and MANGO guards apply.
-- **Advisors.** `mango-studio advisor-ml` runs a strictly causal online Hedge ensemble + per-program
+- **Advisors.** `mango-host advisor-ml` runs a strictly causal online Hedge ensemble + per-program
   profile bank + system-wide free-RAM drawdown tracker completely offline (reducing 30 s `min_free`
   forecast MAE by 5.7% on archived VM runs and 9.0% on bare metal, verified via `forecast-bench`).
-  `mango-studio advisor-mock` answers with the grid search and is kept for deterministic drills. Any
+  `mango-host advisor-mock` answers with the grid search and is kept for deterministic drills. Any
   external program speaking this protocol plugs in via `--advisor "<command>"` or `--advisor-command <JSON argv>`
-  (user-triggered via **Ask AI once**); the model advisor, `mango-studio advisor-api`
+  (user-triggered via **Ask AI once**); the model advisor, `mango-host advisor-api`
   ([`openai_advisor.cpp`](../host/memgov-studio/src/openai_advisor.cpp), contract in
   [advisor-contract.md](advisor/advisor-contract.md)), is one such program, for any OpenAI-compatible API.
 
@@ -362,13 +378,13 @@ expectations on recorded metrics (`cluster_frames_lost_to_memory`, `min_free_byt
 `lease_fallbacks`, `memgov_restarts`, ...). Running one: stop leftovers, start MANGO under mango-guard
 (dry-run for a baseline), wait until the link streams from the new MANGO, record, start the workloads
 as `qnxuser`, inject the faults on time, stop, copy the workload logs into the session, evaluate. The
-battery is embedded in the executable and can be run from the UI or with `mango-studio battery`.
+battery is embedded in the executable and can be run from the UI or with `mango-host battery`.
 
 A scenario can define its own modes as variants of a base mode (`baseline`, `rules`, `managed`), each
 with its MANGO config, workload variables and whether the expectations judge it; `ram-contract` judges
 `plain`, `static` and `adaptive` with one service contract. `tools/experiments/ram-sweep.ps1` runs it at several
 guest RAM sizes (the VM is reconfigured and rebooted for each, and what QNX reports is recorded), and
-`mango-studio capacity` finds the lowest size at which every run of each strategy met the contract,
+`mango-host capacity` finds the lowest size at which every run of each strategy met the contract,
 keeping infrastructure errors apart from policy failures
 ([`capacity.cpp`](../host/memgov-studio/src/capacity.cpp)).
 
@@ -376,7 +392,7 @@ keeping infrastructure errors apart from policy failures
 
 | Proposal | Implemented | Why |
 |---|---|---|
-| Python host viewer | C++17 (`mango-studio`) | Requested: something more efficient than Python. First written in Rust, then ported to C++ (2026-12-12) so the repository keeps to C and C++; the port was checked output for output against the Rust version on the archived sessions |
+| Python host viewer | C++17 (`mango-host`) | Requested: something more efficient than Python. First written in Rust, then ported to C++ (2026-12-12) so the repository keeps to C and C++; the port was checked output for output against the Rust version on the archived sessions |
 | Claude, Codex and local-model backends | MILP solver + grid heuristic; the AI is an advisor slot with a mock | Requested: AI theoretical for now, a solver instead |
 | Device nodes `/dev/memgov/{policy,stream,ctl}` | One node `/dev/memgov` with `devctl` modes | Simpler; `cat /dev/memgov` still works |
 | Leak rule: "still growing in the last third" | Every third of the window must grow | On the target, a cache filled late in the window was frozen as a leak; a regression test covers it |
@@ -396,6 +412,6 @@ keeping infrastructure errors apart from policy failures
 | Studio | [`tests/studio_test.cpp`](../host/memgov-studio/tests/studio_test.cpp) (72 tests) | Simulation and grid search, MILP (quiet, leak, never worse than the grid, never caps critical or memgov-capped processes, objective vs simulation, 40 processes within the time limit), Adaptive ML Hedge forecaster + system drawdown, ladder (fail, probe, backoff), deadlines (hang, exception, error) and the hung-thread limit, advisor validation, scenario file and expectations, paired statistics, elastic services and the reclaim ledger, capacity analysis, bench, recorder exactness, the OpenAI request contract, `sdv-report` and `verify-evidence` on archived runs |
 | Integration on QNX | [`scripts/test-memgov.ps1`](../scripts/test-memgov.ps1) | 83 integration checks over SSH, including lease expiry, release and expired-lease takeover, crash recovery, mango-guard, `io_unblock`, `resume-memgov`, budgets and `DCMD_MEMGOV_POLICY`, original limits, PID reuse, torn journal, admission with verified reclaim, learned-rule & agent target tests, `/dev/shmem` orphan detection (`DCMD_PROC_MAPINFO`), `mango-identify`, `_NTO_CHF_FIXED_PRIORITY` and `procmgr_ability()` lockdown, MANGO as uid 1000 governing a root process, and the static tiers kept when mango-guard gives up |
 | Scenarios on the VM | [`scripts/run-battery.ps1`](../scripts/run-battery.ps1) | 10 scenarios, recorded, checked, re-judged offline with `verify`; `--repeat N` for paired rounds |
-| Minimum RAM | [`tools/experiments/ram-sweep.ps1`](../tools/experiments/ram-sweep.ps1) | `ram-contract` at several guest RAM sizes; `mango-studio capacity` |
+| Minimum RAM | [`tools/experiments/ram-sweep.ps1`](../tools/experiments/ram-sweep.ps1) | `ram-contract` at several guest RAM sizes; `mango-host capacity` |
 
 What each test measures, how it could pass wrongly and what guards against it: [test-audit.md](test-audit.md).

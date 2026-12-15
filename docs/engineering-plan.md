@@ -65,12 +65,12 @@ The repository currently mixes **7 languages across 150+ code files (~32,500 LOC
 | Language | Current Files / LOC | Action | Target State |
 |---|---:|---|---|
 | **C (`.c`, `.h`)** | 36 / 13,668 | Keep & harden (Phases 1–3) + port image auditor | **Primary language** (all QNX target binaries + core host tools) |
-| **C++ (`.cpp`, `.hpp`)** | 9 / 1,334 | Expand to replace Rust `mango-studio` with native HiGHS C++ API (Phase 5); optionally port `src/workloads/` to C11 if pure-C QNX target is desired | **Host Studio + HiGHS MILP** (~3,800 LOC, 8 files; shares `src/common/`) |
+| **C++ (`.cpp`, `.hpp`)** | 9 / 1,334 | Expand to replace Rust `mango-host` with native HiGHS C++ API (Phase 5); optionally port `src/workloads/` to C11 if pure-C QNX target is desired | **Host Studio + HiGHS MILP** (~3,800 LOC, 8 files; shares `src/common/`) |
 | **Rust (`.rs`, `.toml`)** | 21 / 7,405 | **Port to C++17 & remove (Phase 5).** `Cargo.toml` only depends on `serde_json` and `good_lp` (which compiles **C++ HiGHS** via CMake + `libclang`!). Delete `shadow_main.rs` (Python bridge) and `manual_advisor.rs` (~2,100 LOC eliminated outright). | **0 files** (eliminates `rustc`, `cargo`, `libclang`, `bindgen`) |
 | **Python (`.py`)** | 42 / 6,794 | **Retire legacy AI campaign & port utilities (Phase 4).** ~80% is Sprint 4–6 OpenAI campaign code superseded by C11 `mango-supervisor` (which already calls OpenAI via `curl`). Port `audit_elf.py`/`validate_image.py` → `src/tools/memgov_img_audit.c` (C11). Preserve committed `docs/evidence/` data. | **0 files** (eliminates Python runtime dependency) |
 | **PowerShell (`.ps1`)** | 43 / 2,642 | **Delete 22 legacy advisor/manual wrappers; consolidate remaining 21 → ~6 thin scripts** (`build-qnx`, `build-host`, `deploy`, `test-memgov`, `run-experiments`, `qemu-target` + image build/flash). Keep `Makefile` for POSIX. | **~6 thin OS scripts** (~900 LOC) |
 | **POSIX Shell (`.sh`)** | 4 / 150 | **Keep as-is** (`scripts/target/*.sh`, `image/scripts/validate_target.sh`, `image/qemu-aarch64/build.sh`). | **4 tiny target scripts** (150 LOC) |
-| **HTML/JS (`.html`)** | 2 / 1,011 | Keep `web/index.html` (884 LOC) embedded inside C++ `mango-studio`; delete obsolete `benchmark_dashboard.html`. | **1 embedded UI file** (884 LOC, zero Node.js) |
+| **HTML/JS (`.html`)** | 2 / 1,011 | Keep `web/index.html` (884 LOC) embedded inside C++ `mango-host`; delete obsolete `benchmark_dashboard.html`. | **1 embedded UI file** (884 LOC, zero Node.js) |
 
 > **Execution order:** Phases 1–3 (QNX fixes in C11) come first because they change what the target does; Phases 4–5 (languages) only change the host side and were done in parallel once the 65-check suite passed. Phase 6 closes. The repo stays shippable after every phase.
 
@@ -79,7 +79,7 @@ The repository currently mixes **7 languages across 150+ code files (~32,500 LOC
 | Language | Files / LOC | Where |
 |---|---:|---|
 | C (`.c`, `.h`) | 38 / 15,276 | QNX target programs, `mango-supervisor`, host tools and their tests |
-| C++ (`.cpp`, `.hpp`) | 44 / 13,128 | `mango-studio` (HiGHS fetched by CMake), `memory_workload` and its tests |
+| C++ (`.cpp`, `.hpp`) | 44 / 13,128 | `mango-host` (HiGHS fetched by CMake), `memory_workload` and its tests |
 | PowerShell (`.ps1`) | 25 / 2,651 | Windows build, deploy, test and image scripts |
 | POSIX shell (`.sh`) | 5 / 193 | target-side scripts |
 | HTML (`.html`) | 1 / 904 | the studio UI, embedded at build time |
@@ -283,11 +283,11 @@ Eliminates `rustc`, `cargo`, `good_lp`, `libclang`, and `bindgen` completely.
   `image/build-image.ps1`, which already needs PowerShell. Their outputs were checked byte for byte against
   the Python originals (the generated buildfiles, `operator.pub`, `image.json`, the audit report), a flipped
   byte is caught by both, and the QEMU check passed 11/11. `build-image.ps1 -Virtual` runs the QEMU check.
-- **2026-12-12, Phase 4.2.** `docs/evidence/multi-benchmark/verify.py` became `mango-studio
+- **2026-12-12, Phase 4.2.** `docs/evidence/multi-benchmark/verify.py` became `mango-host
   verify-evidence` (C++), not a mode of `memgov_learn_report.c`: it needs ZIP reading and SHA-256, which
   the studio already has. It reproduces CPython's float sums and `statistics.mean` exactly, gives the same
   verdict as `verify.py` on all 4 archives and rejects the same tampered files.
-- **2026-12-12, Phase 4.2.** Kay's Python OpenAI advisor for the studio became `mango-studio
+- **2026-12-12, Phase 4.2.** Kay's Python OpenAI advisor for the studio became `mango-host
   advisor-openai` (same contract, strict schema, key on curl's stdin). On 2026-12-13 it became `advisor-api`
   (the old name still works) and, with the supervisor, accepts any OpenAI-compatible endpoint (`--api
   responses|chat`, `--base-url`, `--key-env`); the default stays OpenAI with `gpt-6.1-terra`, the model of the

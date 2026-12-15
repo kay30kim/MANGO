@@ -1624,7 +1624,7 @@ static char *chat_extract(const char *resp, char *err, size_t errn) {
     return text;
 }
 
-/* Extracts the single output_text of a Responses API reply (same checks as mango-studio advisor-api). */
+/* Extracts the single output_text of a Responses API reply (same checks as mango-host advisor-api). */
 static char *openai_extract(const char *resp, char *err, size_t errn) {
     static mj_tok t[16384];
     mj_doc d;

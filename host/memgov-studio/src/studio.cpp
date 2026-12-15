@@ -27,28 +27,30 @@ static Value strings(const std::vector<std::string> &v) {
 }
 static Value opt_str(const std::optional<std::string> &s) { return s ? Value(*s) : Value(); }
 
-// Do not forward a provider key through Studio SSH.
+// Do not forward a provider key through the host SSH link.
 static std::vector<std::string> secret_env = {"OPENAI_API_KEY"};
 
 // ---------------------------------------------------------------- arguments
 
 [[noreturn]] void usage() {
-    std::cerr << "SSH options: --identity <path> --known-hosts <path>\n";
+    std::cerr << "SSH options: --identity <path> --known-hosts <path>\n"
+                 "Transport: ssh to --host, or --local when mango-host runs on the target itself.\n"
+                 "API: --http <addr> (default 127.0.0.1:7340). Any other address needs MANGO_TOKEN or --token-file.\n";
     std::cerr << "usage:\n"
-                 "  mango-studio live --host <ip> [--user root] [--port 22] [--target-profile qemu|bare-metal] [--ctl <path>] [--record <name>] [--sessions <dir>]\n"
+                 "  mango-host live --host <ip> [--user root] [--port 22] [--target-profile qemu|bare-metal] [--ctl <path>] [--record <name>] [--sessions <dir>]\n"
                  "                     [--no-optimizer] [--dry-run] [--interval <s>] [--reserve-mib <n>]\n"
-                 "                     [--solver-deadline-ms <n>] [--retry-s <s>] [--http <addr>] [--duration <s>] [--open]\n"
-                 "  mango-studio battery --host <ip> [--only a,b] [--modes managed,baseline] [--repeat 1..100] [--seconds <s>] [--battery <file>] [--open]\n"
-                 "  mango-studio replay <session> [--speed <x>] [--optimizer] [--http <addr>] [--open]\n"
-                 "  mango-studio optimize <session> [--every <s>]\n"
-                 "  mango-studio bench [--json]\n"
-                 "  mango-studio forecast-bench <session>... [--json]\n"
-                 "  mango-studio plms <memgov.conf> [--session <dir>]\n"
-                 "  mango-studio report <session>... [--json]\n"
-                 "  mango-studio sdv-report <run>... [--json]\n"
-                 "  mango-studio verify <scenario-session>... [--json]\n"
-                 "  mango-studio verify-evidence <campaign.zip|dir>\n"
-                 "  mango-studio capacity <sweep-dir>... [--scenario ram-contract] [--reference static] [--target adaptive] [--json]\n"
+                 "                     [--solver-deadline-ms <n>] [--retry-s <s>] [--http <addr>] [--duration <s>] [--local] [--token-file <path>]\n"
+                 "  mango-host battery --host <ip> [--only a,b] [--modes managed,baseline] [--repeat 1..100] [--seconds <s>] [--battery <file>]\n"
+                 "  mango-host replay <session> [--speed <x>] [--optimizer] [--http <addr>]\n"
+                 "  mango-host optimize <session> [--every <s>]\n"
+                 "  mango-host bench [--json]\n"
+                 "  mango-host forecast-bench <session>... [--json]\n"
+                 "  mango-host plms <memgov.conf> [--session <dir>]\n"
+                 "  mango-host report <session>... [--json]\n"
+                 "  mango-host sdv-report <run>... [--json]\n"
+                 "  mango-host verify <scenario-session>... [--json]\n"
+                 "  mango-host verify-evidence <campaign.zip|dir>\n"
+                 "  mango-host capacity <sweep-dir>... [--scenario ram-contract] [--reference static] [--target adaptive] [--json]\n"
                  ;
     std::exit(2);
 }
@@ -101,7 +103,12 @@ Args parse_args_from(const std::vector<std::string> &raw) {
         else if (k == "--reserve-mib") a.reserve_mib = parse_or_usage<double>(val());
         else if (k == "--http") a.http = val();
         else if (k == "--duration") a.duration_s = parse_or_usage<double>(val());
-        else if (k == "--open") a.open = true;
+        else if (k == "--local") a.local = true;
+        else if (k == "--token-file") {
+            std::string text;
+            if (!sys::read_file(sys::fs::u8path(val()), text)) usage();
+            a.token = trim(text);
+        }
         else if (k == "--speed") a.speed = parse_or_usage<double>(val());
         else if (k == "--every") a.every_s = parse_or_usage<double>(val());
         else if (k == "--session") a.session = val();
@@ -129,6 +136,10 @@ Args parse_args_from(const std::vector<std::string> &raw) {
         else usage();
     }
     if (a.cmd == "replay") a.optimizer = explicit_optimizer;
+    if (!a.token) {
+        auto t = sys::getenv_str("MANGO_TOKEN");
+        if (t && !trim(*t).empty()) a.token = trim(*t);
+    }
     return a;
 }
 
@@ -221,6 +232,8 @@ std::optional<std::string> git_commit() {
 }
 
 std::vector<std::string> ssh_command(const Args &a, const std::string &user, const std::string &host, const std::string &remote) {
+    // mango-host on the target itself: run the command here, no network hop.
+    if (a.local) return {"sh", "-c", remote};
     std::vector<std::string> c{"ssh"};
     auto cfg = sys::getenv_str("MEMGOV_SSH_CONFIG");
     if (cfg && !cfg->empty()) {
@@ -639,20 +652,25 @@ Result<std::string> apply_fault(Shared &shared, const std::string &spec) {
 
 // ---------------------------------------------------------------- commands
 
-static std::thread start_ui(const std::shared_ptr<Shared> &shared, const std::string &addr, bool open) {
+// The API listens on loopback without a token. Any other address needs one: the API can change the
+// limits of every process on the target.
+static std::thread start_ui(const std::shared_ptr<Shared> &shared, const std::string &addr) {
+    if (!http::is_loopback(addr) && !shared->args->token) {
+        std::cerr << "mango-host: --http " << addr << " is not a loopback address; set MANGO_TOKEN or --token-file so that the API requires a token\n";
+        std::exit(2);
+    }
     std::string error;
     auto listener = http::bind(addr, &error);
     if (!listener) {
-        // Recording and planning keep working without the UI.
-        std::cerr << "mango-studio: cannot serve the UI on " << addr << " or the next 49 ports: " << error << "\n";
+        // Recording and planning keep working without the API.
+        std::cerr << "mango-host: cannot serve the API on " << addr << " or the next 49 ports: " << error << "\n";
         return std::thread([] {
             while (true) sleep_s(3600);
         });
     }
     std::string bound = listener->local_addr();
     std::thread t(http::serve, std::shared_ptr<sys::Listener>(std::move(listener)), shared);
-    std::cout << "mango-studio: UI at http://" << bound << "/\n" << std::flush;
-    if (open) sys::open_browser("http://" + bound + "/");
+    std::cout << "mango-host: API at http://" << bound << "/" << (shared->args->token ? " (token required)" : "") << "\n" << std::flush;
     return t;
 }
 
@@ -704,27 +722,27 @@ static void finish(Shared &shared, const Value &extra) {
     }
     std::lock_guard<std::mutex> g(shared.recorder_m);
     if (shared.recorder) {
-        if (shared.recorder->finish(extra)) std::cout << "mango-studio: session saved in " << sys::path_str(shared.recorder->dir) << "\n" << std::flush;
-        else std::cerr << "mango-studio: could not finish the session\n";
+        if (shared.recorder->finish(extra)) std::cout << "mango-host: session saved in " << sys::path_str(shared.recorder->dir) << "\n" << std::flush;
+        else std::cerr << "mango-host: could not finish the session\n";
     }
 }
 
 static Value load_battery(const Args &a) {
     auto b = scenario::load(a.battery);
     if (!b) {
-        std::cerr << "mango-studio: " << b.error() << "\n";
+        std::cerr << "mango-host: " << b.error() << "\n";
         std::exit(2);
     }
     return b.value();
 }
 
 static std::pair<std::shared_ptr<Shared>, std::string> start_live(std::shared_ptr<const Args> a) {
-    if (!a->host) {
-        std::cerr << "mango-studio: --host is required (or set MEMGOV_HOST)\n";
+    if (!a->host && !a->local) {
+        std::cerr << "mango-host: --host is required (or set MEMGOV_HOST), or use --local on the target itself\n";
         std::exit(2);
     }
-    std::string host = *a->host;
-    std::string target = a->user + "@" + host + ":" + std::to_string(a->port);
+    std::string host = a->local ? "local" : *a->host;
+    std::string target = a->local ? "local" : a->user + "@" + host + ":" + std::to_string(a->port);
     StoreStatus status;
     status.mode = "live";
     status.target = target;
@@ -732,7 +750,7 @@ static std::pair<std::shared_ptr<Shared>, std::string> start_live(std::shared_pt
     status.dry_run = a->dry_run;
     auto shared = new_shared(status, a, load_battery(*a));
     if (a->record) {
-        Value meta = obj({{"tool", "mango-studio"}, {"version", STUDIO_VERSION_STR}, {"mode", "live"}, {"target", target}, {"mangoctl", a->ctl},
+        Value meta = obj({{"tool", "mango-host"}, {"version", STUDIO_VERSION_STR}, {"mode", "live"}, {"target", target}, {"mangoctl", a->ctl},
                           {"created_utc", utc_stamp(sys::now_unix())}, {"args", strings(a->raw)}, {"git_commit", opt_str(git_commit())},
                           {"target_profile", opt_str(a->target_profile)},
                           {"planning", obj({{"enabled", a->optimizer}, {"interval_s", a->interval_s}, {"horizon_s", 30}, {"reserve_mib", a->reserve_mib},
@@ -740,10 +758,10 @@ static std::pair<std::shared_ptr<Shared>, std::string> start_live(std::shared_pt
         std::string error;
         auto r = Recorder::create(sys::fs::u8path(a->sessions), *a->record, meta, &error);
         if (!r) {
-            std::cerr << "mango-studio: cannot create the session: " << error << "\n";
+            std::cerr << "mango-host: cannot create the session: " << error << "\n";
             std::exit(1);
         }
-        std::cout << "mango-studio: recording to " << sys::path_str(r->dir) << "\n" << std::flush;
+        std::cout << "mango-host: recording to " << sys::path_str(r->dir) << "\n" << std::flush;
         {
             std::lock_guard<std::mutex> g(shared->store_m);
             shared->store.status.recording = sys::path_str(r->dir);
@@ -759,7 +777,7 @@ static std::pair<std::shared_ptr<Shared>, std::string> start_live(std::shared_pt
 static int live(std::shared_ptr<const Args> a) {
     auto [shared, host] = start_live(a);
     (void)host;
-    std::thread ui = start_ui(shared, a->http, a->open);
+    std::thread ui = start_ui(shared, a->http);
     if (a->duration_s) {
         sleep_s(*a->duration_s);
         size_t n;
@@ -777,6 +795,10 @@ static int live(std::shared_ptr<const Args> a) {
 
 // Runs the scenario battery on the target with the live view open, then prints the results.
 static int battery(std::shared_ptr<const Args> a) {
+    if (a->local) {
+        std::cerr << "mango-host: battery drives the scenarios over ssh; run it from a PC, not with --local\n";
+        std::exit(2);
+    }
     Value definitions = load_battery(*a);
     std::vector<const Value *> list;
     for (auto &s : definitions["scenarios"].items()) {
@@ -789,7 +811,7 @@ static int battery(std::shared_ptr<const Args> a) {
     for (auto &n : a->only)
         if (!scenario::find(definitions, n)) unknown = true;
     if (list.empty() || unknown) {
-        std::cerr << "mango-studio: unknown or empty scenario selection: " << join(a->only, ",") << "\n";
+        std::cerr << "mango-host: unknown or empty scenario selection: " << join(a->only, ",") << "\n";
         std::exit(2);
     }
     std::vector<std::pair<const Value *, std::vector<std::pair<size_t, std::string>>>> sched;
@@ -817,7 +839,7 @@ static int battery(std::shared_ptr<const Args> a) {
         }
     }
     auto [shared, host] = start_live(a);
-    std::thread ui = start_ui(shared, a->http, a->open);
+    std::thread ui = start_ui(shared, a->http);
     ui.detach();
     std::vector<Value> results;
     for (auto &[scp, jobs] : sched) {
@@ -829,7 +851,7 @@ static int battery(std::shared_ptr<const Args> a) {
                 for (auto it = ws->rbegin(); it != ws->rend(); ++it) delays.push_back((*it)["start_s"].u64_or(0));
                 for (size_t i = 0; i < ws->size(); i++) (*ws)[i]["start_s"] = Value((unsigned long long)delays[i]);
             }
-            std::cout << "mango-studio: round " << round << "/" << a->repeats << ": scenario " << sc["name"].str_or("") << " (" << mode
+            std::cout << "mango-host: round " << round << "/" << a->repeats << ": scenario " << sc["name"].str_or("") << " (" << mode
                       << "): " << sc["title"].str_or("") << "\n"
                       << std::flush;
             auto r = scenario::run(shared, *a, host, shared->battery, sc, mode);
@@ -873,7 +895,7 @@ static int battery(std::shared_ptr<const Args> a) {
         Array pa(pairs.begin(), pairs.end());
         saved = !ec && sys::write_file(dir / "battery.md", md) && sys::write_file(dir / "battery.json", Value(slim).pretty()) &&
                 sys::write_file(dir / "paired.json", Value(pa).pretty());
-        if (saved) std::cout << "mango-studio: battery results in " << sys::path_str(dir) << "\n";
+        if (saved) std::cout << "mango-host: battery results in " << sys::path_str(dir) << "\n";
         else std::cerr << "failed to save battery results in " << sys::path_str(dir) << "\n";
     }
     auto names = scenario::all_names(shared->battery);
@@ -893,7 +915,7 @@ static std::vector<std::string> read_stream_or_exit(const std::string &dir) {
     std::vector<std::string> lines;
     std::string err;
     if (!read_stream(dir, lines, &err)) {
-        std::cerr << "mango-studio: cannot read " << dir << ": " << err << "\n";
+        std::cerr << "mango-host: cannot read " << dir << ": " << err << "\n";
         std::exit(1);
     }
     return lines;
@@ -922,7 +944,7 @@ static int replay(std::shared_ptr<const Args> a) {
         shared->store.status.replay_done = true;
     }).detach();
     if (a->optimizer) spawn_controller(shared);
-    std::thread ui = start_ui(shared, a->http, a->open);
+    std::thread ui = start_ui(shared, a->http);
     if (a->duration_s) {
         sleep_s(*a->duration_s);
         std::cout << std::flush;
@@ -1001,7 +1023,7 @@ static int plms(const Args &a) {
     if (!a.pos) usage();
     std::string text;
     if (!sys::read_file(sys::fs::u8path(*a.pos), text)) {
-        std::cerr << "mango-studio: cannot read " << *a.pos << "\n";
+        std::cerr << "mango-host: cannot read " << *a.pos << "\n";
         std::exit(1);
     }
     std::map<std::string, uint64_t> tiers{{"normal", 900}, {"background", 750}};
@@ -1041,11 +1063,11 @@ static int plms(const Args &a) {
                     if (auto t = (*last)["tiers"][c].as_u64()) tiers[c] = *t;
                 source = *a.pos + " with tiers tuned in " + *a.session;
             } else
-                std::cerr << "mango-studio: warning: session " << *a.session << " contains no sample records; using config tiers\n";
+                std::cerr << "mango-host: warning: session " << *a.session << " contains no sample records; using config tiers\n";
         } else
-            std::cerr << "mango-studio: warning: cannot read session " << *a.session << ": " << err << "; using config tiers\n";
+            std::cerr << "mango-host: warning: cannot read session " << *a.session << ": " << err << "; using config tiers\n";
     }
-    std::cout << "# PLMS launch limits generated by mango-studio from " << source << "\n";
+    std::cout << "# PLMS launch limits generated by mango-host from " << source << "\n";
     std::cout << "# Paste each rlimits line into the task block that starts the matching program.\n";
     std::cout << "# RLIMIT_FREEMEM is in tenths of a percent of total RAM; RLIMIT_DATA is in bytes.\n";
     for (auto &r : rules) {
@@ -1081,7 +1103,7 @@ int run_studio(const std::vector<std::string> &raw) {
     }
     for (size_t i = 2; i < raw.size(); ++i)
         if (raw[i] == "--advisor" || raw[i] == "--advisor-command" || raw[i] == "--advisor-deadline-ms") {
-            std::cerr << "Tactical advisor options retired; Studio uses MILP.\n";
+            std::cerr << "Tactical advisor options retired; MANGO Host uses MILP.\n";
             return 2;
         }
     auto a = std::make_shared<const Args>(parse_args_from(raw));

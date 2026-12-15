@@ -41,7 +41,7 @@ int main(int argc, char **argv) {
     try {
         return mg::run_studio(args);
     } catch (const std::exception &e) {
-        std::cerr << "mango-studio: " << e.what() << "\n";
+        std::cerr << "mango-host: " << e.what() << "\n";
         return 1;
     }
 }

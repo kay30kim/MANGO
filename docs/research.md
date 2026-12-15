@@ -169,7 +169,7 @@ reserve shortfall), and (options per process)^(processes) combinations.
 | CP-SAT (OR-Tools) | Excellent for scheduling, but a very large C++ dependency and no gain for a linear model | No |
 | Heuristics (simulated annealing, genetic) | No optimality bound, harder to explain to a safety reviewer | No |
 
-What we measured with `mango-studio bench` (8 preloaded cases, this host, [bench.md](sessions/bench.md)):
+What we measured with `mango-host bench` (8 preloaded cases, this host, [bench.md](sessions/bench.md)):
 on quiet cases the MILP solves in 0.5–2.8 ms; with growing processes in 2–400 ms to optimality; with 12
 processes it reaches the 0.5% gap in 0.67 s, and with 41 it stops at the 0.8 s time limit, each with a
 better plan than the grid. Because it is warm-started with the

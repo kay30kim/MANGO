@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "httpx.hpp"
 #include "json.hpp"
 #include "sys.hpp"
 #include "util.hpp"
@@ -49,7 +50,7 @@ std::vector<Value> paired(const std::vector<Value> &results);
 std::string markdown(const std::vector<Value> &groups);
 } // namespace experiment
 
-// `mango-studio bench`: the planners side by side on preloaded synthetic cases.
+// `mango-host bench`: the planners side by side on preloaded synthetic cases.
 namespace bench {
 std::vector<Value> run();
 void print(const std::vector<Value> &results);
@@ -63,7 +64,7 @@ std::string markdown(const Value &a);
 int command(const std::vector<std::string> &raw);
 } // namespace capacity
 
-// `mango-studio sdv-report`: the delivery-van cockpit experiment.
+// `mango-host sdv-report`: the delivery-van cockpit experiment.
 namespace sdv {
 int command(const std::vector<std::string> &raw);
 Result<Value> analyse(const sys::fs::path &dir);
@@ -72,7 +73,7 @@ bool inflate_raw(const std::string &deflated, std::string &out);
 uint32_t crc32_bytes(const std::string &bytes);
 } // namespace sdv
 
-// `mango-studio verify-evidence <campaign.zip|dir>`: replays an archived multi-application benchmark
+// `mango-host verify-evidence <campaign.zip|dir>`: replays an archived multi-application benchmark
 // campaign (docs/evidence/multi-benchmark) and reproduces its report.json exactly.
 namespace evidence {
 int command(const std::vector<std::string> &raw);
@@ -89,7 +90,6 @@ std::string sha256_hex(const std::string &bytes);
 namespace http {
 std::unique_ptr<sys::Listener> bind(const std::string &addr, std::string *error);
 void serve(std::shared_ptr<sys::Listener> listener, std::shared_ptr<Shared> shared);
-bool same_origin(const std::string &head);
 } // namespace http
 
 } // namespace mg

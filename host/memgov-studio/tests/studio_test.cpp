@@ -1,4 +1,4 @@
-// Unit tests of mango-studio (run: studio_test [name-filter]). The archived sessions under
+// Unit tests of mango-host (run: studio_test [name-filter]). The archived sessions under
 // docs/sessions are part of the test data: the tests re-judge them from their raw evidence.
 #include <algorithm>
 #include <chrono>
@@ -18,6 +18,7 @@
 #include "session.hpp"
 #include "solver.hpp"
 #include "studio.hpp"
+#include "ui.hpp"
 
 using namespace mg;
 using namespace std::chrono;
@@ -598,14 +599,14 @@ TEST(platform_comes_from_memgov_and_legacy_sessions_read_not_recorded) {
     std::string d = sys::path_str(dir);
     Value sample = J(R"({"type":"sample","t_ns":1000000000,"total":1000,"free":600,"level":"ok","dry_run":false,"procs":[]})");
     sys::write_file(dir / "stream.ndjson", ndjson({J(R"({"type":"hello","interval_ms":500})"), sample}));
-    sys::write_file(dir / "meta.json", R"({"tool":"mango-studio","target":"root@192.168.56.101:22"})");
+    sys::write_file(dir / "meta.json", R"({"tool":"mango-host","target":"root@192.168.56.101:22"})");
     auto s = summarize(d).value();
     CHECK(s["platform"]["detected"] == "not recorded" && s["target_profile"] == "not recorded");
     std::string probe_text;
     CHECK(sys::read_file(fs::u8path(repo("tests/fixtures/platform/live-qemu-tcg-epyc-2026-12-09.json")), probe_text));
     Value hello = obj({{"type", "hello"}, {"interval_ms", 500}, {"platform", J(probe_text)}});
     sys::write_file(dir / "stream.ndjson", ndjson({hello, sample}));
-    sys::write_file(dir / "meta.json", R"({"tool":"mango-studio","target_profile":"qemu"})");
+    sys::write_file(dir / "meta.json", R"({"tool":"mango-host","target_profile":"qemu"})");
     s = summarize(d).value();
     CHECK(s["platform"]["detected"] == "qemu" && s["platform"]["cpu"] == "AMD EPYC Processor" && s["target_profile"] == "qemu");
     CHECK(contains(s["platform"]["reasons"][0].str_or(""), "two independent sources"));
@@ -1021,6 +1022,138 @@ TEST(verify_evidence_replays_an_archived_campaign) {
     CHECK(r.value().find("Evidence agrees: 10 completed jobs replayed; 12 API summaries checked.") == 0);
     CHECK(r.value().find("Manifest: verified 129 files.") != std::string::npos);
     CHECK(!evidence::verify(fs::u8path(repo("docs/evidence/multi-benchmark/README.md"))));
+}
+
+// ---------------------------------------------------------------- host API, local transport, Studio relay
+
+static std::string http_exchange(const std::string &addr, const std::string &request) {
+    std::string err;
+    auto s = sys::Socket::connect(addr, &err);
+    if (!s) throw Failure{"cannot connect to " + addr + ": " + err};
+    s->set_timeouts(5, 5);
+    s->write_all(request);
+    std::string out;
+    char buf[8192];
+    for (long n; (n = s->read(buf, sizeof buf)) > 0;) out.append(buf, (size_t)n);
+    return out;
+}
+
+// A mango-host API on an ephemeral loopback port, serving an empty replay-mode store.
+static std::string start_api(std::optional<std::string> token) {
+    auto args = std::make_shared<Args>();
+    args->cmd = "replay";
+    args->token = token;
+    StoreStatus st;
+    st.mode = "replay";
+    st.target = "test";
+    auto shared = new_shared(st, args, Value::object());
+    std::string err;
+    auto l = http::bind("127.0.0.1:0", &err);
+    if (!l) throw Failure{"cannot bind: " + err};
+    std::string addr = l->local_addr();
+    std::thread(http::serve, std::shared_ptr<sys::Listener>(std::move(l)), shared).detach();
+    return addr;
+}
+
+static std::string status_line(const std::string &response) { return response.substr(0, response.find("\r\n")); }
+
+TEST(host_api_requires_its_bearer_token) {
+    std::string addr = start_api("s3cret");
+    auto get = [&](const std::string &path, const std::string &extra) {
+        return http_exchange(addr, "GET " + path + " HTTP/1.1\r\nHost: " + addr + "\r\n" + extra + "Connection: close\r\n\r\n");
+    };
+    CHECK(status_line(get("/api/info", "")) == "HTTP/1.1 401 Unauthorized");
+    CHECK(status_line(get("/api/info", "Authorization: Bearer wrong\r\n")) == "HTTP/1.1 401 Unauthorized");
+    CHECK(status_line(get("/api/info", "Authorization: Bearer s3cre\r\n")) == "HTTP/1.1 401 Unauthorized");
+    auto ok = get("/api/info", "Authorization: Bearer s3cret\r\n");
+    CHECK(status_line(ok) == "HTTP/1.1 200 OK");
+    CHECK(ok.find("\"service\":\"mango-host\"") != std::string::npos);
+    CHECK(ok.find("\"transport\":\"ssh\"") != std::string::npos);
+    CHECK(status_line(get("/", "")) == "HTTP/1.1 200 OK");  // the liveness probe needs no token
+    // With a token a cross-origin browser page cannot set the header, so the Origin check is not needed.
+    auto post = http_exchange(addr, "POST /api/optimizer HTTP/1.1\r\nHost: " + addr + "\r\nAuthorization: Bearer s3cret\r\nContent-Length: 2\r\nConnection: close\r\n\r\non");
+    CHECK(status_line(post) == "HTTP/1.1 200 OK");
+}
+
+TEST(host_api_without_a_token_keeps_the_origin_check_and_has_no_ui) {
+    std::string addr = start_api(std::nullopt);
+    auto bad = http_exchange(addr, "POST /api/optimizer HTTP/1.1\r\nHost: " + addr + "\r\nOrigin: https://attacker.example\r\nContent-Length: 2\r\nConnection: close\r\n\r\non");
+    CHECK(status_line(bad) == "HTTP/1.1 403 Forbidden");
+    auto root = http_exchange(addr, "GET / HTTP/1.1\r\nHost: " + addr + "\r\nConnection: close\r\n\r\n");
+    CHECK(root.find("<html") == std::string::npos);
+    CHECK(root.find("mango-host") != std::string::npos);
+}
+
+TEST(host_listens_on_loopback_or_requires_a_token) {
+    CHECK(http::is_loopback("127.0.0.1:7340"));
+    CHECK(http::is_loopback("localhost:7340"));
+    CHECK(http::is_loopback("[::1]:7340"));
+    CHECK(!http::is_loopback("0.0.0.0:7340"));
+    CHECK(!http::is_loopback("192.168.1.10:7340"));
+}
+
+TEST(local_transport_runs_commands_here_without_ssh) {
+    Args a;
+    a.local = true;
+    auto c = ssh_command(a, "root", "ignored", "mangoctl status");
+    CHECK((c == std::vector<std::string>{"sh", "-c", "mangoctl status"}));
+    Args r;
+    auto s = ssh_command(r, "root", "10.0.0.2", "mangoctl status");
+    CHECK(s.front() == "ssh" && s.back() == "mangoctl status");
+    auto parsed = parse_args_from({"mango-host", "live", "--local"});
+    CHECK(parsed.local && !parsed.host);
+}
+
+TEST(studio_relays_api_calls_to_the_host_with_the_token) {
+    std::string host = start_api("relay-token");
+    ui::Config c;
+    c.host_url = "http://" + host;
+    c.page = "<html>ui</html>";
+    std::string err;
+    c.token = std::nullopt;
+    auto denied = ui::forward(c, "GET", "/api/info", "", "", &err);
+    CHECK(denied && status_line(*denied) == "HTTP/1.1 401 Unauthorized");
+    c.token = "relay-token";
+    auto ok = ui::forward(c, "GET", "/api/info", "", "", &err);
+    CHECK_MSG(ok, err);
+    CHECK(status_line(*ok) == "HTTP/1.1 200 OK");
+    // Studio's own server: page, relayed /api, refused cross-origin POST, 404 elsewhere.
+    std::string e2;
+    auto l = sys::Listener::bind("127.0.0.1:0", &e2);
+    CHECK_MSG(l, e2);
+    std::string ui_addr = l->local_addr();
+    std::shared_ptr<sys::Listener> shared_l(std::move(l));
+    std::thread([shared_l, c] {
+        while (true) {
+            auto s = shared_l->accept();
+            if (!s) continue;
+            ui::handle(*s, c);
+        }
+    }).detach();
+    auto page = http_exchange(ui_addr, "GET / HTTP/1.1\r\nHost: " + ui_addr + "\r\nConnection: close\r\n\r\n");
+    CHECK(page.find("<html>ui</html>") != std::string::npos);
+    auto api = http_exchange(ui_addr, "GET /api/info HTTP/1.1\r\nHost: " + ui_addr + "\r\nConnection: close\r\n\r\n");
+    CHECK(status_line(api) == "HTTP/1.1 200 OK" && api.find("mango-host") != std::string::npos);
+    auto cross = http_exchange(ui_addr, "POST /api/optimizer HTTP/1.1\r\nHost: " + ui_addr + "\r\nOrigin: https://attacker.example\r\nContent-Length: 2\r\nConnection: close\r\n\r\non");
+    CHECK(status_line(cross) == "HTTP/1.1 403 Forbidden");
+    auto other = http_exchange(ui_addr, "GET /etc/passwd HTTP/1.1\r\nHost: " + ui_addr + "\r\nConnection: close\r\n\r\n");
+    CHECK(status_line(other) == "HTTP/1.1 404 Not Found");
+}
+
+TEST(studio_reports_an_unreachable_host_and_rejects_unsafe_options) {
+    ui::Config c;
+    c.host_url = "http://127.0.0.1:1";  // nothing listens there
+    std::string err;
+    CHECK(!ui::forward(c, "GET", "/api/info", "", "", &err));
+    CHECK(err.find("unreachable") != std::string::npos);
+    ui::Config d;
+    std::string e;
+    CHECK(!ui::parse_args({"mango-studio", "--http", "0.0.0.0:7341"}, d, &e));
+    CHECK(e.find("loopback") != std::string::npos);
+    CHECK(!ui::parse_args({"mango-studio", "--host-url", "https://host:7340"}, d, &e));
+    CHECK(ui::host_address("http://10.0.0.5:7340/", nullptr) == "10.0.0.5:7340");
+    ui::Config ok;
+    CHECK(ui::parse_args({"mango-studio", "--host-url", "http://10.0.0.5:7340", "--http", "127.0.0.1:9000"}, ok, &e));
 }
 
 // ---------------------------------------------------------------- main

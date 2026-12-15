@@ -1,7 +1,7 @@
 # Reactive MANGO must complete every upload, on every run.
 #   scripts\test-reactive.ps1 [-HostAddress qnx-amd.local] [-Seeds "7,99"] [-Repeats 2] [-FloorPct 15]
 # Runs the delivery-van drive (scripts\run-sdv.ps1, policy "memgov": no learned rules, no planner) once per
-# seed and repeat, then reads each run with `mango-studio sdv-report`. The test passes only if fleet-sync
+# seed and repeat, then reads each run with `mango-host sdv-report`. The test passes only if fleet-sync
 # finishes every upload leg (6/6 with the default 6 cycles) and none of its allocations was refused in
 # every run. Exit code 0 on PASS, 1 on FAIL. Results: measurements\sdv\<run>\ and .build\reactive\<stamp>.md.
 param(
@@ -13,7 +13,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
-$studio = Join-Path $Root '.build\studio\mango-studio.exe'
+$studio = Join-Path $Root '.build\studio\mango-host.exe'
 if (-not (Test-Path $studio)) { throw "build the host tools first: scripts\build-host.ps1 ($studio is missing)" }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $outDir = Join-Path $Root '.build\reactive'

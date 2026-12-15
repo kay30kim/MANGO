@@ -1,4 +1,4 @@
-// `mango-studio verify-evidence <campaign.zip|dir>`: replays an archived multi-application
+// `mango-host verify-evidence <campaign.zip|dir>`: replays an archived multi-application
 // benchmark campaign (docs/evidence/multi-benchmark) without a VM, an API call or extracting the ZIP.
 // It checks the SHA256SUMS manifest when there is one, rebuilds the planned jobs, recomputes every
 // completed job's application metrics (from the workload logs) and memory metrics (from the raw
@@ -9,7 +9,9 @@
 // mean the campaign passed or that the AI improved anything.
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <charconv>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -125,8 +127,16 @@ long long py_int(const std::string &s) {
 }
 double py_float(const std::string &s) {
     double v = 0;
+#ifdef __QNX__
+    // QNX's libc++ has no floating-point from_chars. strtod accepts a little more (blanks, '+', hex), so those are refused first.
+    bool plain = !s.empty() && !isspace((unsigned char)s[0]) && s[0] != '+' && s.find_first_of("xX") == std::string::npos;
+    char *end = nullptr;
+    if (plain) v = std::strtod(s.c_str(), &end);
+    require(plain && end == s.c_str() + s.size(), "could not convert string to float: '" + s + "'");
+#else
     auto r = std::from_chars(s.data(), s.data() + s.size(), v);
     require(r.ec == std::errc() && r.ptr == s.data() + s.size(), "could not convert string to float: '" + s + "'");
+#endif
     return v;
 }
 
@@ -985,7 +995,7 @@ Result<std::string> verify(const fs::path &path) {
 
 int command(const std::vector<std::string> &raw) {
     if (raw.size() != 3 || starts_with(raw[2], "--")) {
-        std::cerr << "usage: mango-studio verify-evidence <campaign.zip | campaign dir>\n";
+        std::cerr << "usage: mango-host verify-evidence <campaign.zip | campaign dir>\n";
         return 2;
     }
     auto r = verify(fs::u8path(raw[2]));

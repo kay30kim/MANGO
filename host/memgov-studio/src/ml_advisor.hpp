@@ -1,7 +1,7 @@
 // Adaptive ML advisor: strictly causal online Hedge ensemble + per-program signatures +
 // system-wide free-RAM drawdown tracker.
 //
-// Runs 100% locally with no cloud or external ML dependency (`mango-studio advisor-ml`) and plugs
+// Runs 100% locally with no cloud or external ML dependency (`mango-host advisor-ml`) and plugs
 // into the top rung of the fallback ladder (advisor.cpp).
 //
 // Why it exists:
@@ -100,7 +100,7 @@ private:
 
 // Causal 30 s min_free forecast benchmark of one recorded session directory.
 Result<Value> eval_session(const std::string &dir);
-// `mango-studio forecast-bench`; false if a session failed or nothing was evaluated.
+// `mango-host forecast-bench`; false if a session failed or nothing was evaluated.
 bool forecast_bench(const std::vector<std::string> &dirs, bool as_json);
 
 } // namespace mg

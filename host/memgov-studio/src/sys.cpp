@@ -567,7 +567,7 @@ std::string current_exe() {
     char buf[4096];
     ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
     if (n > 0) return std::string(buf, (size_t)n);
-    return "mango-studio";
+    return "mango-host";
 }
 
 void open_browser(const std::string &url) {
@@ -681,6 +681,36 @@ std::unique_ptr<Listener> Listener::bind(const std::string &addr, std::string *e
         MG_CLOSE_SOCKET(s);
         freeaddrinfo(res);
     }
+    if (error) *error = last;
+    return nullptr;
+}
+
+std::unique_ptr<Socket> Socket::connect(const std::string &addr, std::string *error) {
+    winsock();
+    size_t colon = addr.rfind(':');
+    if (colon == std::string::npos) {
+        if (error) *error = "expected host:port";
+        return nullptr;
+    }
+    std::string host = addr.substr(0, colon), port = addr.substr(colon + 1);
+    if (host.size() >= 2 && host.front() == '[' && host.back() == ']') host = host.substr(1, host.size() - 2);
+    addrinfo hints{}, *res = nullptr;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host.c_str(), port.c_str(), &hints, &res) != 0 || !res) {
+        if (error) *error = "cannot resolve " + host;
+        return nullptr;
+    }
+    std::string last = "cannot connect to " + addr;
+    for (addrinfo *r = res; r; r = r->ai_next) {
+        intptr_t s = (intptr_t)socket(r->ai_family, r->ai_socktype, r->ai_protocol);
+        if (s == MG_INVALID_SOCKET) continue;
+        if (::connect(s, r->ai_addr, (int)r->ai_addrlen) == 0) {
+            freeaddrinfo(res);
+            return std::unique_ptr<Socket>(new Socket(s));
+        }
+        MG_CLOSE_SOCKET(s);
+    }
+    freeaddrinfo(res);
     if (error) *error = last;
     return nullptr;
 }

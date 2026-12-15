@@ -4,7 +4,8 @@ The historical 60 s cockpit stress test is unchanged. cockpit-live is an opt-in,
 
 Run from the repository after building Studio and deploying the two updated SDV programs and config (scripts/deploy.ps1, on an idle target):
 
-    .\.build\studio\mango-studio.exe battery --host qnx-amd --only cockpit-live --modes managed --open
+    .\.build\studio\mango-host.exe battery --host qnx-amd --only cockpit-live --modes managed
+    .\.build\studio\mango-studio.exe --open      # second terminal: watch it in the browser
 
 For 20 minutes add --seconds 1200. For a two-cycle smoke run add --seconds 160. Durations must be multiples of 80, up to 3200 s (40 cycles); the workload arrays are finite. The long demo is excluded from the default regression battery.
 

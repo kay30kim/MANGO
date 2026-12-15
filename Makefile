@@ -5,8 +5,8 @@
 #   make qnx [ARCH=x86_64|aarch64le]   memgov, mango-guard, mangoctl, mango, agent, supervisor, workloads, target tests
 #                                      -> .build/qnx (x86_64) or .build/qnx-aarch64le
 #   make host                          portable host programs and unit tests (needs gcc)
-#   make studio                        mango-studio (C++17, cmake; HiGHS is fetched on the first build) -> .build/studio
-#   make test                          host C tests and the studio tests
+#   make studio                        mango-host and mango-studio (C++17, cmake; HiGHS is fetched on the first build) -> .build/studio
+#   make test                          host C tests and the host tests
 #   make clean
 #
 # The flags are the same as scripts/build-qnx.ps1 (warnings are errors).

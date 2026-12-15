@@ -21,17 +21,25 @@ A delivery van stops. Its log uploader starts compressing data and needs about 7
 
 ## How it works
 
-![MANGO architecture: applications, /dev/memgov, procnto, guard, supervisor and the optional Studio](docs/img/architecture.svg)
+MANGO has three components:
+
+| Component | Runs on | Programs |
+|---|---|---|
+| **MANGO Target** | QNX 8.0 | `mango-rm` (the `/dev/memgov` resource manager), `mango-guard`, `mango-supervisor` and `mango-agent`, the launcher `mango`, `mangoctl` |
+| **MANGO Host** (optional) | a PC, or the target itself | `mango-host`: headless solver, recorder and fallback ladder, with an HTTP API |
+| **MANGO Studio** (optional) | a PC browser | `mango-studio`: the web UI; it only talks to a MANGO Host |
+
+![MANGO architecture: applications, /dev/memgov, procnto, guard, supervisor, and the optional Host and Studio](docs/img/architecture.svg)
 
 - **Enforce.** The [resource manager](src/memgov/memgov.c) uses `resmgr_attach`, a fixed-priority channel and `procmgr_value_notify_add`. It sets `RLIMIT_FREEMEM` tiers and `RLIMIT_DATA` caps with `prlimit`, so QNX itself refuses allocations beyond them.
 - **Reclaim, verified.** A [client](src/libmemgov/libmemgov.h) can ask for memory before allocating. MANGO holds the reply, asks donors to release via `MsgDeliverEvent`, and credits the smaller of the reported release and the measured private-memory drop.
 - **Learn.** The [supervisor](src/supervisor/memgov_supervisor.c) mines recurring demand. A candidate rule must pass replay and shadow mode before it is active. The [recorded rule](docs/sessions/sdv/sdv-20261212-150411-rules/kb/ruleset.mgr) asks navigation to release 710 MiB when the uploader starts.
 - **Recover.** The [guard](src/memgov/memgov_guard.c) restarts a failed manager. A CRC-protected journal in `/dev/shmem` keeps the original limits until reboot.
-- **Optimize.** [Studio](host/memgov-studio/) forecasts demand every five seconds and solves a mixed-integer program with HiGHS (a tier per class, a budget per eligible process). One Studio session manages one target; memory is never moved between machines.
+- **Optimize.** [MANGO Host](host/memgov-studio/) forecasts demand every five seconds and solves a mixed-integer program with HiGHS (a tier per class, a budget per eligible process). One Host session manages one target; memory is never moved between machines. It runs headless, on a PC over SSH or with `--local` on the target, and serves an HTTP API that needs a bearer token off loopback. MANGO Studio is a separate program that shows that API in a browser.
 
-![Deployment: one host PC with one Studio session per QNX target over industrial Ethernet, and an optional strategic AI model reached by each supervisor](docs/img/deployment.svg)
+![Deployment: one host PC with one MANGO Host session per QNX target over industrial Ethernet, and an optional strategic AI model reached by each supervisor](docs/img/deployment.svg)
 
-Everything the target needs to protect critical applications runs locally. Studio, the Internet and a language model are optional. The model, if enabled, only diagnoses unresolved failures and proposes rules; it never sets limits ([details](docs/ai-strategic-only.md)). A live model call from the target is not yet verified; it is tested with mock and replay providers.
+Everything the target needs to protect critical applications runs locally. MANGO Host, Studio, the Internet and a language model are optional. The model, if enabled, only diagnoses unresolved failures and proposes rules; it never sets limits ([details](docs/ai-strategic-only.md)). A live model call from the target is not yet verified; it is tested with mock and replay providers.
 
 ## Results
 
@@ -74,10 +82,11 @@ On Windows, from the repository root, with MinGW-w64 GCC/G++ and CMake (the firs
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-host.ps1
-.build\studio\mango-studio.exe replay docs\sessions\battery\cockpit-managed --speed 2 --open
+Start-Process .build\studio\mango-host.exe 'replay docs\sessions\battery\cockpit-managed --speed 2'
+.build\studio\mango-studio.exe --open
 ```
 
-The build also runs the 72 Studio tests and 10 C/C++ suites. The replay opens in the browser: watch free RAM as a media indexer leaks, and the decisions applied once an OTA request arrives at 25 s.
+The build also runs the MANGO Host tests and 10 C/C++ suites. `mango-host` serves the replay on `127.0.0.1:7340`; `mango-studio` opens the UI in the browser on `127.0.0.1:7341` and relays to it. Watch free RAM as a media indexer leaks, and the decisions applied once an OTA request arrives at 25 s.
 
 ![MANGO Studio showing the managed cockpit run](docs/img/mango-studio.png)
 
@@ -85,7 +94,7 @@ To regenerate the drive table from the recorded traces:
 
 ```powershell
 $runs = 'docs\sessions\sdv'
-.build\studio\mango-studio.exe sdv-report --no-write "$runs\sdv-20261212-151246-static" "$runs\sdv-20261212-144605-memgov" "$runs\sdv-20261212-150411-rules"
+.build\studio\mango-host.exe sdv-report --no-write "$runs\sdv-20261212-151246-static" "$runs\sdv-20261212-144605-memgov" "$runs\sdv-20261212-150411-rules"
 ```
 
 ### Run on QNX
@@ -102,8 +111,11 @@ powershell -ExecutionPolicy Bypass -File scripts\demo.ps1
 For your own target, use `scripts\deploy.ps1 -HostAddress <target>` or the [MANGO standalone bundle](docs/standalone.md), and watch it live:
 
 ```powershell
-.build\studio\mango-studio.exe live --host <target> --no-optimizer --record manual --open
+.build\studio\mango-host.exe live --host <target> --no-optimizer --record manual
+.build\studio\mango-studio.exe --open     # in a second terminal
 ```
+
+To run the Host on the target itself, use `mango-host live --local`. To reach a Host on another PC, forward its port with `ssh -L 7340:127.0.0.1:7340`, or bind it to another address with `MANGO_TOKEN` set and start Studio with `--host-url` and the same token.
 
 On Linux or macOS, source the QNX SDP 8.0 environment and use the [Makefile](Makefile): `make qnx`, `make qnx ARCH=aarch64le`, `make test`. See also the [interactive demo](docs/manual-demo.md).
 

@@ -1,4 +1,5 @@
-// mango-studio: host viewer, recorder, policy solver and fallback controller for memgov on QNX 8.0.
+// mango-host: headless recorder, policy solver and fallback controller for MANGO on QNX 8.0.
+// It serves an HTTP API (http.cpp); mango-host is only a UI client of that API.
 //
 // Live mode keeps one SSH session open running `mangoctl stream --commands`: telemetry arrives as
 // NDJSON on its stdout, policy commands and the control-lease heartbeat go to its stdin. Planning
@@ -34,10 +35,13 @@ struct Args {
     std::optional<std::string> record;
     std::string sessions = "sessions";
     bool optimizer = true, dry_run = false;
+    // Transport to the target: ssh (default) or this machine (mango-host running on the target itself).
+    bool local = false;
+    // Bearer token the HTTP API requires; from --token-file or MANGO_TOKEN, never from argv.
+    std::optional<std::string> token;
     double interval_s = 5.0, reserve_mib = 128.0;
     std::string http = "127.0.0.1:7340";
     std::optional<double> duration_s;
-    bool open = false;
     double speed = 1.0, every_s = 5.0;
     std::optional<std::string> session;
     uint64_t solver_deadline_ms = 1500;

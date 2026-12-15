@@ -142,7 +142,7 @@ run, exactly what was acknowledged and observed (over-credit 0); a reclaim answe
 What this is not: real hardware (one VirtualBox VM); simultaneous peaks (MANGO exploits that the peaks
 do not overlap, and two busy services would not fit either way); non-cooperative processes (both
 services cooperate). Evidence: [capacity.md](sessions/ram-sweep/capacity.md), per size `vm.json`
-and the battery results, and all 26 raw sessions in `ram-sweep-sessions.zip`. `mango-studio verify`
+and the battery results, and all 26 raw sessions in `ram-sweep-sessions.zip`. `mango-host verify`
 re-judges the raw sessions to the same verdicts.
 
 ### Less RAM for the same work
@@ -163,7 +163,7 @@ byte. To add a RAM-reduction benchmark, give a scenario a `paired` block (metric
 
 ### Planner bench
 
-`mango-studio bench` scores every planner's plan with the same 30 s simulation (lower cost is better;
+`mango-host bench` scores every planner's plan with the same 30 s simulation (lower cost is better;
 full table in [docs/sessions/bench.md](sessions/bench.md)). The MILP is warm-started with the grid
 search, so it is never worse; it wins when a budget beats a freeze or when several processes grow at once.
 
@@ -180,13 +180,13 @@ except the 41-process case, which proved optimal once (212,120.7) and stopped at
 
 ### Adaptive ML advisor (`advisor-ml`) & optional external AI
 
-The top rung of the ladder runs completely offline with zero cloud dependencies via `mango-studio advisor-ml`
+The top rung of the ladder runs completely offline with zero cloud dependencies via `mango-host advisor-ml`
 ([`ml_advisor.cpp`](../host/memgov-studio/src/ml_advisor.cpp)). It combines four strictly causal online experts
 (`linear_ramp`, `damped_profile`, `fast_velocity`, `system_drawdown`) weighted by multiplicative Hedge
 updates over a causal 8 s realized-error queue, plus a per-program `ProfileBank`. Every proposed plan is
 still validated and checked by the HiGHS MILP solver and MANGO's guards.
 
-Evaluated strictly causally via `mango-studio forecast-bench` across **795** recorded 30 s QNX windows
+Evaluated strictly causally via `mango-host forecast-bench` across **795** recorded 30 s QNX windows
 (same realized `min_free` window as `report`):
 
 | Dataset | Windows | Linear MAE | Adaptive ML MAE | MAE Reduction | Linear Bias | ML Bias | Linear RMSE | ML RMSE |
@@ -194,14 +194,14 @@ Evaluated strictly causally via `mango-studio forecast-bench` across **795** rec
 | Archived 1 GiB VM battery (`docs/sessions/battery/*`) | 334 | 100.8 MiB | **95.1 MiB** | **-5.7%** (`shm-gap` **-33.5%**) | +63.3 MiB | **+47.9 MiB** | 179.2 MiB | **167.2 MiB** |
 | Bare-metal AMD Ryzen 5 3500U (`baremetal-amd`) | 461 | 673.3 MiB | **612.6 MiB** | **-9.0%** (`shm-gap` **-42.1%**) | +448.2 MiB | **+317.3 MiB** | 1,377.6 MiB | **1,251.1 MiB** |
 
-An optional external model advisor (`mango-studio advisor-api`, [`openai_advisor.cpp`](../host/memgov-studio/src/openai_advisor.cpp);
+An optional external model advisor (`mango-host advisor-api`, [`openai_advisor.cpp`](../host/memgov-studio/src/openai_advisor.cpp);
 contract in [advisor-contract.md](advisor/advisor-contract.md)) also plugs into the same rung behind
 the **Ask AI once** button (the key never leaves the host). It talks to any OpenAI-compatible endpoint:
 OpenAI, Gemini, Mistral, Groq, OpenRouter, or a local Ollama, vLLM or LM Studio. In the recorded 30-job OpenAI campaign
 (2026-12-08), 29/30 jobs and 9/10 matched groups passed with 480,600 requests served and zero allocation
 denials; all 10 OpenAI proposals were valid and none beat the MILP on its own linear model, so none was
 applied — proving the safety gate never accepts a worse plan ([multi-app-benchmark.md](advisor/multi-app-benchmark.md);
-the archive replays with `mango-studio verify-evidence`, [docs/evidence/multi-benchmark/](evidence/multi-benchmark/)).
+the archive replays with `mango-host verify-evidence`, [docs/evidence/multi-benchmark/](evidence/multi-benchmark/)).
 In `mango-supervisor`, an optional LLM gate can also propose bounded rules that enter the exact same
 grammar → static safety → replay → shadow verification pipeline ([docs/experiments.md](experiments.md)).
 
@@ -251,7 +251,7 @@ processes share one RAM pool.
 | [`src/runtime/memgov_run.c`](../src/runtime/memgov_run.c) | QNX 8.0 (root) | `mango` (standalone) or `mango` (development): one command starts MANGO under mango-guard, mango-agent and the local supervisor; keeps MANGO's own policy running if a helper fails, and restores every limit on stop ([standalone runtime](standalone.md)) |
 | [`src/supervisor/memgov_supervisor.c`](../src/supervisor/memgov_supervisor.c) | QNX or Windows (same C) | mango-supervisor: fenced lease client, forecaster, planner, C grid solver ([`memgov_solver.h`](../src/supervisor/memgov_solver.h)), rule miner, verification pipeline, AI gate |
 | [`src/demo/`](../src/demo/), [`src/workloads/`](../src/workloads/) | QNX 8.0 | Workloads: `cluster`, `tile-service`, `nav-cache`, `mem-hog`, `ota-verify`, `memload` (7 RAM patterns), and the C cache service `memory_workload` used by the AI-advisor experiments ([docs/advisor/](advisor/)) |
-| [`host/memgov-studio/`](../host/memgov-studio/) | Windows (portable C++17) | mango-studio: live UI, fallback ladder, HiGHS MILP solver, advisor slot (Adaptive ML, OpenAI), scenario battery, capacity analysis, bench, record/replay, `report`, `verify`, `sdv-report`, `verify-evidence`, PLMS export |
+| [`host/memgov-studio/`](../host/memgov-studio/) | Windows (portable C++17) | mango-host (headless; `--local` on the target or SSH from a PC) and mango-studio (the UI only): HTTP API, fallback ladder, HiGHS MILP solver, advisor slot (Adaptive ML, OpenAI), scenario battery, capacity analysis, bench, record/replay, `report`, `verify`, `sdv-report`, `verify-evidence`, PLMS export |
 | [`image/`](../image/) | Windows, for QNX 8.0 | Recipe for the x86-64 UEFI boot image used on the laptop and in QEMU: boot customization of QNX's stock BSP (PCI module, storage, SSH, mDNS, accounts), build checks and verified USB flashing. [`image/qemu-aarch64/`](../image/qemu-aarch64/) builds QNX 8.0 for Arm in QEMU with `mkqnximage` and runs MANGO's checks on it |
 | [`scenarios/battery.json`](../scenarios/battery.json) | — | 10 preloaded scenarios with workloads, timed faults and expectations |
 
@@ -295,7 +295,7 @@ Every item below is in the code; the file and function are given so reviewers ca
   `mkfatfsimg`, `mkqnx6fsimg` and `diskimage` build the medium ([`image/scripts/image.cmd`](../image/scripts/image.cmd)).
   For Arm, [`image/qemu-aarch64/`](../image/qemu-aarch64/) uses the SDP's `mkqnximage` with
   `startup-qemu-virt`, `devb-virtio` and `devs-vtnet_mmio`.
-- **Launch-time policies.** `mango-studio plms` exports the tuned classes as PLMS `rlimits` lines
+- **Launch-time policies.** `mango-host plms` exports the tuned classes as PLMS `rlimits` lines
   ([example](sessions/plms-rlimits.txt)).
 
 ### Policy model: classes with bounded parameters
@@ -322,7 +322,7 @@ Classes come from executable-name rules ([`config/memgov-battery.conf`](../confi
 
 | Level | Who decides | Steps down when | What happens then |
 |---|---|---|---|
-| 1. Adaptive ML / AI | built-in offline `mango-studio advisor-ml` (online Hedge ensemble + signatures + system drawdown), optional external OpenAI advisor, or `advisor-mock` | no answer in time, invalid plan, or a plan the solver beats | the solver plans alone |
+| 1. Adaptive ML / AI | built-in offline `mango-host advisor-ml` (online Hedge ensemble + signatures + system drawdown), optional external OpenAI advisor, or `advisor-mock` | no answer in time, invalid plan, or a plan the solver beats | the solver plans alone |
 | 2. Solver | MILP (HiGHS), 1.5 s deadline | hang, error, panic | the studio releases its lease; MANGO undoes the host's tiers and caps |
 | 3. MANGO rules | MANGO on the target | MANGO hangs or dies | mango-guard clears every limit and restarts MANGO |
 | 4. plain QNX | procnto only | — | — |
@@ -381,7 +381,7 @@ source ~/qnx800/qnxsdp-env.sh
 make qnx                  # QNX 8.0 x86_64 binaries -> .build/qnx/
 make qnx ARCH=aarch64le   # QNX 8.0 Arm64 binaries  -> .build/qnx-aarch64le/
 make host                 # host C/C++ tools & unit tests -> .build/host/
-make studio               # mango-studio and its tests (C++17, HiGHS) -> .build/studio/
+make studio               # mango-host and its tests (C++17, HiGHS) -> .build/studio/
 make test                 # every host test: C, C++ workloads, studio
 ```
 
@@ -403,7 +403,7 @@ scripts\deploy.ps1 -HostAddress <target> -Standalone     # MANGO standalone runt
 scripts\test-memgov.ps1 -HostAddress <target>            # integration, lifecycle, advisor and session/HTTP tests on QNX
 scripts\run-battery.ps1 -HostAddress <target> -Open      # all 10 scenarios, checked; summary in sessions\<UTC>-battery\
 tools\experiments\ram-sweep.ps1 -Capacities 1024,768,640,512   # minimum guest RAM per strategy (reboots the VirtualBox VM per size)
-scripts\build-host.ps1                                   # host programs, mango-studio and every host test (MinGW-w64 + CMake)
+scripts\build-host.ps1                                   # host programs, mango-host and every host test (MinGW-w64 + CMake)
 scripts\build-qnx.ps1 -Arch aarch64le                    # the target programs for 64-bit Arm -> .build\qnx-aarch64le
 image\build-image.ps1 -Build -Validate -Virtual          # the QNX boot image from the BSP, checked, then booted in QEMU (image/README.md)
 image\qemu-aarch64\build.ps1; image\qemu-aarch64\run.ps1 start; image\qemu-aarch64\test.ps1   # QNX 8.0 for Arm in QEMU, and the checks on it
@@ -450,10 +450,11 @@ For local C control without Studio, see the [standalone QNX guide](standalone.md
 
 ```powershell
 scripts\build-qnx.ps1                                     # memgov, mango-guard, mangoctl, workloads, target tests -> .build\qnx
-scripts\build-host.ps1 -NoTest                            # mango-supervisor, tools and mango-studio -> .build\host, .build\studio
+scripts\build-host.ps1 -NoTest                            # mango-supervisor, tools and mango-host -> .build\host, .build\studio
 scripts\deploy.ps1 -HostAddress <target> -NoBuild
 ssh root@<target> "cd /data/home/root/memgov; (nohup ./mango-guard -- ./mango-rm -c memgov-battery.conf > /tmp/mango-guard.log 2>&1 < /dev/null &)"
-.build\studio\mango-studio.exe live --host <target> --advisor ml --record my-run --open
+.build\studio\mango-host.exe live --host <target> --advisor ml --record my-run
+.build\studio\mango-host.exe --open          # second terminal: the UI
 ```
 
 In the UI: inject faults from the fallback-ladder panel, run any scenario from the battery panel, and
@@ -466,13 +467,13 @@ by hand, and `mango-rm -n` runs in dry-run.
 exact bytes and ns; `summary.json`; for scenarios also `scenario.json` and the workload logs.
 
 ```powershell
-mango-studio replay docs\sessions\battery\cockpit-managed --speed 2 --open
-mango-studio report docs\sessions\battery\cockpit-baseline docs\sessions\battery\cockpit-managed
-mango-studio verify (Get-ChildItem docs\sessions\battery -Directory).FullName   # re-judge the archived runs from raw evidence
-mango-studio optimize docs\sessions\battery\cockpit-managed           # what the planners would do, offline
-mango-studio bench                                                    # planners on the preloaded synthetic cases
-mango-studio forecast-bench (Get-ChildItem docs\sessions\battery -Directory).FullName  # causal linear vs Adaptive ML replay
-mango-studio plms config\memgov-battery.conf --session docs\sessions\battery\cockpit-managed
+mango-host replay docs\sessions\battery\cockpit-managed --speed 2     # then: mango-host --open
+mango-host report docs\sessions\battery\cockpit-baseline docs\sessions\battery\cockpit-managed
+mango-host verify (Get-ChildItem docs\sessions\battery -Directory).FullName   # re-judge the archived runs from raw evidence
+mango-host optimize docs\sessions\battery\cockpit-managed           # what the planners would do, offline
+mango-host bench                                                    # planners on the preloaded synthetic cases
+mango-host forecast-bench (Get-ChildItem docs\sessions\battery -Directory).FullName  # causal linear vs Adaptive ML replay
+mango-host plms config\memgov-battery.conf --session docs\sessions\battery\cockpit-managed
 ```
 
 `verify` reads each saved scenario definition, raw stream and final cluster log, checks the recorded
@@ -486,17 +487,17 @@ difference. The primary cockpit metric is the share of attempted frames delivere
 `100 × (attempts − allocation failures − late frames) / attempts`.
 
 **Model advisor** (optional; any OpenAI-compatible API, the key in the host environment, never sent to
-the target). `mango-studio advisor-api` speaks the advisor protocol on stdin/stdout, so the live studio
+the target). `mango-host advisor-api` speaks the advisor protocol on stdin/stdout, so the live studio
 runs it behind **Ask AI once**:
 
 ```powershell
-$studio = (Resolve-Path .build\studio\mango-studio.exe).Path
+$studio = (Resolve-Path .build\studio\mango-host.exe).Path
 # OpenAI (Responses API, OPENAI_API_KEY, default model gpt-6.1-terra)
 $ai = ConvertTo-Json -Compress @($studio, 'advisor-api', '--out', 'sessions\ai')
 # or any Chat Completions endpoint, e.g. Gemini (GEMINI_API_KEY) or a local Ollama (no key):
 #   @($studio, 'advisor-api', '--api', 'chat', '--base-url', 'https://generativelanguage.googleapis.com/v1beta/openai', '--model', '<model>', '--key-env', 'GEMINI_API_KEY')
 #   @($studio, 'advisor-api', '--api', 'chat', '--base-url', 'http://127.0.0.1:11434/v1', '--model', '<model>', '--key-env', '')
-.build\studio\mango-studio.exe live --host <target> --advisor-command $ai --advisor-deadline-ms 30000 --open
+.build\studio\mango-host.exe live --host <target> --advisor-command $ai --advisor-deadline-ms 30000
 ```
 
 `--base-url` is https, or plain http only to this machine; any endpoint other than OpenAI's needs
@@ -506,7 +507,7 @@ checked against the strict contract ([advisor-contract.md](advisor/advisor-contr
 60 s, sent once with a strict JSON schema, and the answer is checked again (whatever the provider) before
 the studio compares it with the solver; `--out` records the request, the candidate and the
 validation of every attempt (the key is redacted). The earlier OpenAI campaigns, run with a Python harness that has since been retired, are in
-[docs/advisor/](advisor/); their archives replay with `mango-studio verify-evidence <zip>`.
+[docs/advisor/](advisor/); their archives replay with `mango-host verify-evidence <zip>`.
 
 ## Tests
 
@@ -519,9 +520,9 @@ validation of every attempt (the key is redacted). The earlier OpenAI campaigns,
 | `.build\studio\studio_test.exe` (run by `build-host.ps1`) | Simulation and grid, MILP (never worse than the grid, dominance-checked against warm start, keeps a budget on a pinned leak, never caps critical or memgov-capped processes, objective vs simulation, 40 processes in time), Adaptive ML Hedge forecaster + system drawdown, ladder, deadlines and the hung-thread limit, advisor validation and the manual advisor, scenario expectations, paired scheduling, footprint parsing, elastic services and the reclaim ledger, capacity analysis, reaction latency, forecast error, archived-session verification, bench, recorder exactness; the OpenAI request contract and SHA-256; `sdv-report` against an archived run; `verify-evidence` on an archived OpenAI campaign and its Python-exact arithmetic | 72 passed, 0 failed |
 | `scripts\test-memgov.ps1 -HostAddress <target>` | Builds and copies the C tests, then runs them on QNX as root. `memgov_integration_test`: start, leak freeze of another user's process, each guard, host disconnect, limits restored, lease expiry, release and expired-lease takeover, crash recovery, mango-guard on hang and kill, `io_unblock`, `resume-memgov`, budgets and `DCMD_MEMGOV_POLICY`, original limits kept and restored (clean stop, crash, guard), PID reuse, torn journal, admission with verified reclaim, learned-rule & agent target tests, `/dev/shmem` orphan detection (`DCMD_PROC_MAPINFO`), `mango-identify`, `_NTO_CHF_FIXED_PRIORITY` and `procmgr_ability()` lockdown, MANGO as uid 1000 governing a root process, static tiers kept when mango-guard gives up. `memgov-run-test`: the standalone runtime (start, duplicate and foreign owners, crashes of each helper, limits restored, advisor providers, the C solver and fenced `SET_CAP`). `memgov-advisor-test`: answer contract, provider timeouts and cleanup, endpoint and key checks, mocked Responses and Chat Completions exchanges | 65 passed, 0 failed; `memgov-run-test` 99 checks; `memgov-advisor-test` 53 checks (private QEMU x86-64 guest, 2026-12-13) |
 | `scripts\run-battery.ps1` | 10 scenarios end to end | table above |
-| `tools\experiments\ram-sweep.ps1` | `ram-contract` at several guest RAM sizes, then `mango-studio capacity` | capacity table above |
+| `tools\experiments\ram-sweep.ps1` | `ram-contract` at several guest RAM sizes, then `mango-host capacity` | capacity table above |
 | `tools\experiments\run-learning.ps1 -Mode <m>` | A learning experiment on the target (plain, rules, A–F); report from `mango-learn-report` | [docs/experiments.md](experiments.md) |
-| `scripts\run-sdv.ps1 -Policy <p>` | The delivery-van drive on the target (static, uncoordinated, MANGO, learn, rules); report from `mango-studio sdv-report` | [docs/sdv-experiment.md](sdv-experiment.md) |
+| `scripts\run-sdv.ps1 -Policy <p>` | The delivery-van drive on the target (static, uncoordinated, MANGO, learn, rules); report from `mango-host sdv-report` | [docs/sdv-experiment.md](sdv-experiment.md) |
 
 What each one measures, how it could pass wrongly, and the guard against it:
 [docs/test-audit.md](test-audit.md).
@@ -604,7 +605,7 @@ src/demo/          scenario workloads: cluster, tile-service, nav-cache, mem-hog
 src/workloads/     C cache service (memory_workload) for the AI-advisor experiments
 tools/research/    QNX primitive and memory-facts probes behind docs/research.md (not installed with memgov)
 tools/experiments/ RAM sweeps and learning experiments (opt-in developer tools)
-host/memgov-studio mango-studio, C++17 (src/, tests/studio_test.cpp, web UI in web/index.html; CMake)
+host/memgov-studio mango-host + mango-studio, C++17 (src/, tests/studio_test.cpp, web UI in web/index.html; CMake)
 config/            memgov policies (cockpit, battery, minimum-RAM static/elastic, learning, advisor labs, standalone, test fixtures)
 scenarios/         battery.json: the preloaded scenarios
 scripts/           build, deploy, demo, QEMU target, battery, integration tests, delivery-van runs

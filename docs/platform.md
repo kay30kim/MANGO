@@ -40,7 +40,7 @@ flowchart LR
   subgraph pc["engineering PC (configurations B, C)"]
     supP["mango-supervisor<br/>lease, forecast, planner,<br/>miner, verification, AI gate"]
     ai["AI provider<br/>(openai via curl, command, replay)"]
-    studio["mango-studio<br/>(MILP, battery, UI)"]
+    studio["mango-host (MILP, battery, API)<br/>mango-studio (UI)"]
   end
   apps <-- "devctl, pulses" --> memgov
   memgov -- "telemetry ring<br/>(DCMD_MEMGOV_STREAM)" --> agent
@@ -60,7 +60,8 @@ flowchart LR
 | mango-agent | target | C (QNX) | evidence probes, incident detection and investigation, rule-outcome measurement, knowledge base, protocol endpoint, `--link` bridge | new |
 | mango-supervisor | target or PC | portable C11 (qcc / MinGW) | lease client (primary, standby, observer), forecaster, planner, miner, verification pipeline, AI gate and providers, supervisor knowledge | new |
 | mango-learn-report | PC | portable C11 | exact metrics of an experiment run | new |
-| mango-studio | PC | C++17 | HiGHS MILP planning, offline Adaptive ML evaluation (`forecast-bench`), `sdv-report`, `verify-evidence`, battery, live UI | integrated |
+| mango-host | PC or target | C++17 | headless: HiGHS MILP planning, recorder, fallback ladder, offline Adaptive ML evaluation (`forecast-bench`), `sdv-report`, `verify-evidence`, battery, HTTP API | integrated |
+| mango-studio | PC | C++17 | the web UI: serves the page and relays the host API (no solver) | integrated |
 
 No new language, framework or service was introduced. The C parts share three headers:
 

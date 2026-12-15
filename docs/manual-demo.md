@@ -3,7 +3,7 @@
 Start and stop applications yourself from a QNX shell and watch the `memgov studio` graphs in the
 browser. `report.html` is not the live view. Everything below uses this repository only: a QNX 8.0
 target (the QEMU guest from `scripts\target.ps1`, or the laptop booted from the USB image), the
-programs installed by `scripts\deploy.ps1`, and `mango-studio`.
+programs installed by `scripts\deploy.ps1`, `mango-host` and `mango-studio`.
 
 | Window | Role | What you control |
 | --- | --- | --- |
@@ -43,10 +43,11 @@ Only `mango-guard` and `memgov` are running; no application has started yet.
 In the second PowerShell window, observation only (host Planning off):
 
 ```powershell
-.build\studio\mango-studio.exe live --host <target> --no-optimizer --record manual --open
+.build\studio\mango-host.exe live --host <target> --no-optimizer --record manual
+.build\studio\mango-studio.exe --open     # second terminal: the UI
 ```
 
-Tactical AI planning was retired. Studio uses MILP when Planning is enabled; strategic incident diagnosis is configured in the QNX supervisor. See [Strategic AI only](ai-strategic-only.md).
+Tactical AI planning was retired. MANGO Host uses MILP when Planning is enabled; strategic incident diagnosis is configured in the QNX supervisor. See [Strategic AI only](ai-strategic-only.md).
 
 The browser opens at `http://127.0.0.1:8765/`; if the port is taken, use the address Studio prints.
 For the QEMU guest, use `--host memgov-<name>` in a window where `$env:MEMGOV_SSH_CONFIG` is set as

@@ -33,7 +33,7 @@ been applied in a measured comparison. Still open:
 
 The historical Python harness and C++ tactical advisor are retired. The earlier pages preserve their original commands for reproducibility from Git history. The current Studio verifies archived raw evidence and evaluates forecasts without actuating from ML:
 
-- mango-studio verify-evidence docs/evidence/multi-benchmark/20261207-233235-4d05d6.zip
-- mango-studio forecast-bench <session directories>
+- mango-host verify-evidence docs/evidence/multi-benchmark/20261207-233235-4d05d6.zip
+- mango-host forecast-bench <session directories>
 
 See [standalone runtime](../standalone.md) for the current strategic provider configuration. The latest advisor tests use mocked providers, not real LLM outputs.

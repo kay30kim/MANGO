@@ -3,7 +3,7 @@
 # .build\host:   mango-supervisor.exe (the supervisory controller, same source as the QNX build),
 #                mango-learn-report.exe (learned-rules experiment metrics), mango-identify.exe
 #                (--classify <file>), and the portable C unit tests
-# .build\studio: mango-studio.exe (C++17; CMake fetches HiGHS on the first build) and studio_test.exe
+# .build\studio: mango-host.exe and mango-host.exe (C++17; CMake fetches HiGHS on the first build) and studio_test.exe
 # Needs gcc, g++ and cmake on PATH (a Chocolatey MinGW-w64 in C:\ProgramData\mingw64 is found by itself).
 param([switch]$NoTest)
 
@@ -55,10 +55,10 @@ foreach ($name in @('index.html')) {
 Write-Host '+ cmake host\memgov-studio -> .build\studio'
 if (-not (Test-Path (Join-Path $StudioOut 'CMakeCache.txt'))) {
     $code = Invoke-Native 'cmake' @('-S', (Join-Path $Root 'host\memgov-studio'), '-B', $StudioOut, '-G', 'MinGW Makefiles')
-    if ($code -ne 0) { throw 'cmake configure failed for mango-studio' }
+    if ($code -ne 0) { throw 'cmake configure failed for MANGO host and Studio' }
 }
 $code = Invoke-Native 'cmake' @('--build', $StudioOut, '-j', [string][Environment]::ProcessorCount)
-if ($code -ne 0) { throw 'mango-studio build failed' }
+if ($code -ne 0) { throw 'MANGO host and Studio build failed' }
 
 if (-not $NoTest) {
     $fixtures = Join-Path $Root 'tests\fixtures\platform'

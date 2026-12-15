@@ -9,7 +9,7 @@
 # Steps, each a separate check (a failed check stops the run with a nonzero exit code and the path
 # of its log):
 #    1 preflight      tools and the image are present
-#    2 build          QNX programs (qcc), host programs and mango-studio (MinGW-w64 + CMake, scripts\build-host.ps1)
+#    2 build          QNX programs (qcc), host programs and mango-host (MinGW-w64 + CMake, scripts\build-host.ps1)
 #    3 qemu           a fresh QEMU guest on a private copy of the image (scripts\target.ps1)
 #    4 ssh            the console prints the guest's SSH host key; ssh accepts only that key and logs in as root
 #    5 qnx            the guest runs QNX 8.0.0
@@ -61,7 +61,7 @@ $Root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'target.ps1') -MemoryMiB $MemoryMiB -Cpus $Cpus -IdentityFile $IdentityFile -ImageRepo $ImageRepo
 if (-not $HostAddress) { Remove-Item Env:MEMGOV_SSH_CONFIG -ErrorAction SilentlyContinue }
 . (Join-Path $PSScriptRoot 'vm-common.ps1')
-$Studio = Join-Path $Root '.build\studio\mango-studio.exe'
+$Studio = Join-Path $Root '.build\studio\mango-host.exe'
 $Dir = '/data/home/root/memgov'
 $UseQemu = -not $HostAddress
 if (-not $TargetProfile) { $TargetProfile = if ($UseQemu) { 'qemu' } else { 'bare-metal' } }
@@ -181,8 +181,8 @@ try {
         param($log)
         $missing = @()
         foreach ($tool in @('ssh', 'scp', 'ssh-keygen')) { if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { $missing += "$tool (Windows optional feature OpenSSH Client)" } }
-        if (-not $NoBuild -and -not (Get-Command cmake -ErrorAction SilentlyContinue)) { $missing += 'cmake (https://cmake.org; mango-studio also needs MinGW-w64 gcc/g++)' }
-        if ($NoBuild -and -not (Test-Path $Studio)) { $missing += "mango-studio ($Studio; run without -NoBuild)" }
+        if (-not $NoBuild -and -not (Get-Command cmake -ErrorAction SilentlyContinue)) { $missing += 'cmake (https://cmake.org; mango-host also needs MinGW-w64 gcc/g++)' }
+        if ($NoBuild -and -not (Test-Path $Studio)) { $missing += "mango-host ($Studio; run without -NoBuild)" }
         if ($UseQemu) {
             $repo = Find-ImageRepo $ImageRepo
             $qdir = if ($env:QEMU_DIR) { $env:QEMU_DIR } else { 'C:\Program Files\qemu' }
@@ -201,7 +201,7 @@ try {
             $qa = @(); if ($SdkEnv) { $qa = @('-SdkEnv', $SdkEnv) }
             if ((Run-Script $log 'build-qnx.ps1' $qa) -ne 0) { Fail 'QNX build failed' }
             if ((Run-Script $log 'build-host.ps1' @('-NoTest')) -ne 0) { Fail 'host build failed (build-host.ps1)' }
-            'QNX programs in .build\qnx, host programs in .build\host, mango-studio in .build\studio'
+            'QNX programs in .build\qnx, host programs in .build\host, mango-host in .build\studio'
         }
     } else { Skip 'build' '-NoBuild: using the existing binaries' }
 
@@ -319,7 +319,7 @@ try {
         if ($Open) { $sa += '--open' }
         $code = Invoke-Logged $log { & $Studio @sa }
         $bdir = (Get-Content $log | Select-String 'battery results in (.+)$' | Select-Object -Last 1)
-        if (-not $bdir) { Fail 'mango-studio did not save battery results' }
+        if (-not $bdir) { Fail 'mango-host did not save battery results' }
         $bdir = $bdir.Matches[0].Groups[1].Value.Trim()
         $res = @(Read-Json (Join-Path $bdir 'battery.json') | ForEach-Object { $_ })
         $base = $res | Where-Object { $_.mode -eq 'baseline' } | Select-Object -First 1
@@ -365,7 +365,7 @@ try {
             if ($Open) { $sa += '--open' }
             $code = Invoke-Logged $log { & $Studio @sa }
             $bdir = (Get-Content $log | Select-String 'battery results in (.+)$' | Select-Object -Last 1)
-            if (-not $bdir) { Fail 'mango-studio did not save the drill results' }
+            if (-not $bdir) { Fail 'mango-host did not save the drill results' }
             $res = @(Read-Json (Join-Path $bdir.Matches[0].Groups[1].Value.Trim() 'battery.json') | ForEach-Object { $_ })[0]
             if ($res.error) { Fail "the drill did not complete: $($res.error)" }
             $stream = Join-Path $res.session 'stream.ndjson'; $t0ns = First-SampleNs $stream
@@ -442,7 +442,7 @@ try {
     $md += @('', '## Facts', '', '```json', ($script:Facts | ConvertTo-Json -Depth 12), '```', '',
         'Timing figures (late frames, latencies) from a QEMU TCG guest are emulator timing, not hardware timing.')
     $cock = Join-Path $RunDir 'cockpit-report.md'
-    if (Test-Path $cock) { $md += @('', '## Cockpit A/B (mango-studio report)', '', (Get-Content -Raw -Encoding UTF8 $cock)) }
+    if (Test-Path $cock) { $md += @('', '## Cockpit A/B (mango-host report)', '', (Get-Content -Raw -Encoding UTF8 $cock)) }
     $md -join "`n" | Set-Content -Encoding UTF8 (Join-Path $RunDir 'demo-report.md')
     Write-Host "`nReport: $(Join-Path $RunDir 'demo-report.md')" -ForegroundColor Cyan
 }
