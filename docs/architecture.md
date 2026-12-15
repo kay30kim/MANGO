@@ -12,11 +12,10 @@ In standalone mode `mango` owns the guard, agent and supervisor. The guard owns 
 The agent streams from the governor and forwards fenced devctls. The supervisor connects directly
 over a private Unix socket. A fenced holder excludes Studio writes. Use Studio as an observer in this mode.
 
-The original Studio mock-advisor ladder below remains available. The subsequent
-[live advisor](advisor/live-advisor.md) is a separate dedicated runner that uses
-the same solver/simulator, the strict OpenAI contract, new guarded QNX batch
-commands and the existing lease fallback. Its real API and synthetic actuator
-validation must not be conflated with the archived Studio performance results.
+The Host's planner is the MILP solver. The tactical advisor rung (a built-in forecaster or an external model
+choosing plans) was removed; the only model left is the supervisor's strategic gate, described in
+[ai-strategic-only.md](ai-strategic-only.md). The documents under [advisor/](advisor/) record the earlier
+advisor experiments and are kept as history.
 
 ```mermaid
 flowchart LR
@@ -45,9 +44,8 @@ flowchart LR
         L["SSH link"] --> ST["Store + recorder"]
         ST --> API["HTTP API (bearer token off loopback)"] --> UI["mango-studio: web UI"]
         ST --> LAD["Fallback ladder"]
-        LAD --> ADV["Adaptive ML advisor (advisor-ml)<br/>+ optional external AI / mock"]
         LAD --> SOL["MILP solver (HiGHS)<br/>warm-started by the grid search"]
-        ADV & SOL --> SIM["30 s simulation: one judge for every plan"]
+        SOL --> SIM["30 s simulation: one judge for every plan"]
         SIM --> G["Host guards"] --> L
         LAD -- "lease heartbeat 1 s" --> L
         BAT["Scenario battery runner"] --> L
@@ -62,7 +60,7 @@ The following timings are observations from earlier experiments. They provide no
 | Kernel tiers (`RLIMIT_FREEMEM` per class) | at the allocation itself | they stay in procnto |
 | MANGO rules (freeze, warn, terminate, learned rules) | kernel pulse ~4 µs after the allocation; reaction latency p50 44 µs, p99 267 µs (VM) / 77 / 524 µs (bare metal) | MANGO runs without any host; on a lost lease it undoes the host's changes and keeps validated learned rules |
 | mango-guard | detects a hung or dead MANGO in about 1.5–2 s, clears its limits in 0.1–5.3 ms (measured), restarts it ~0.25 s later | — |
-| Host planning (advisor, then MILP solver) | every 5 s | the ladder steps down; MANGO's lease expires after 3 s |
+| Host planning (MILP solver) | every 5 s | the ladder steps down; MANGO's lease expires after 3 s |
 
 ## The fallback ladder
 
@@ -70,10 +68,9 @@ Who decides MANGO's policies at any moment, from the top:
 
 | Level | Runs | Steps down when | Effect of stepping down |
 |---|---|---|---|
-| 1. Adaptive ML / AI advisor | built-in `advisor-ml` (online Hedge ensemble + per-program signatures + system drawdown, zero API key) or an external NDJSON advisor (`advisor-mock` also kept for deterministic fault drills) | no answer within 2 s, an invalid plan, the process exits | the solver plans alone |
-| 2. MILP solver | a thread in mango-host with a 1.5 s deadline (HiGHS time limit 0.8 s) | deadline missed, error, exception | the studio releases the lease: MANGO undoes the controller's tiers and caps at once |
-| 3. MANGO rules | MANGO on the target | MANGO hangs or dies | mango-guard attempts recovery of owned limits and a bounded number of restarts |
-| 4. plain QNX | procnto only, between a MANGO failure and its restart (or for good after too many restarts) | — | — |
+| 1. MILP solver | a thread in mango-host with a 1.5 s deadline (HiGHS time limit 0.8 s) | deadline missed, error, exception | the studio releases the lease: MANGO undoes the controller's tiers and caps at once |
+| 2. MANGO rules | MANGO on the target | MANGO hangs or dies | mango-guard attempts recovery of owned limits and a bounded number of restarts |
+| 3. plain QNX | procnto only, between a MANGO failure and its restart (or for good after too many restarts) | — | — |
 
 The ladder is in [`control.hpp`](../host/memgov-studio/src/control.hpp) (`Ladder`, `run_with_deadline`).
 After a step down, the level above is probed after 10 s, then 20, 40, up to 80 s; a probe that
@@ -84,7 +81,7 @@ has the same effect.
 ### The control lease
 
 `DCMD_MEMGOV_LEASE {ms, holder, mode}` ([`memgov_api.h`](../src/memgov/memgov_api.h)). The studio sends
-`lease 3000 holder=studio mode=<advisor|solver>` every second through the existing link; `mangoctl`
+`lease 3000 holder=studio mode=solver` every second through the existing link; `mangoctl`
 reports only grants, releases and errors, so renewals do not flood the telemetry.
 
 - The lease state and the fallback are portable code in [`memgov_policy.h`](../src/memgov/memgov_policy.h)
@@ -302,7 +299,7 @@ single HTML page embedded in `mango-studio` at build time.
   who-was-in-control timeline and fault buttons, the planner comparison, the scenario battery, the
   planner bench, the decision log, the process table, light and dark themes.
 - **Tools.** `report` (exact comparison of sessions), `optimize` (the planners offline over a recording),
-  `bench`, `forecast-bench` (causal 30 s `min_free` replay comparing linear vs Adaptive ML), `battery`, `plms` (PLMS `rlimits` export with `FREEMEM` + `DATA` budgets), `advisor-ml`, `advisor-mock`.
+  `bench`, `forecast-bench` (causal 30 s `min_free` replay comparing linear vs Adaptive ML), `battery`, `plms` (PLMS `rlimits` export with `FREEMEM` + `DATA` budgets).
 
 ### Model, simulation and cost ([`optimizer.cpp`](../host/memgov-studio/src/optimizer.cpp))
 
@@ -353,23 +350,6 @@ SciPy and JuMP).
   a better plan than the grid (and every result is strictly dominance-checked against the warm start under
   exact 1 s simulation).
 
-### Advisor slot ([`advisor.cpp`](../host/memgov-studio/src/advisor.cpp))
-
-- **Protocol.** One `{"type":"observation"}` line per cycle (models, tiers, bounds, reserve, horizon, cost
-  weights, the rules a plan must follow); one `{"type":"plan","plan":{tier_normal, tier_background,
-  caps:[{pid,cap}]},"explanation":"..."}` line back within 2 s.
-- **Checks.** The plan is validated (bounds, only cappable processes, caps ≥ 4 MiB), scored by the
-  simulation, and compared with the solver's plan: when the solver's is cheaper by more than 5% (and 10
-  cost units) the solver overrules the advisor. Then the same host and MANGO guards apply.
-- **Advisors.** `mango-host advisor-ml` runs a strictly causal online Hedge ensemble + per-program
-  profile bank + system-wide free-RAM drawdown tracker completely offline (reducing 30 s `min_free`
-  forecast MAE by 5.7% on archived VM runs and 9.0% on bare metal, verified via `forecast-bench`).
-  `mango-host advisor-mock` answers with the grid search and is kept for deterministic drills. Any
-  external program speaking this protocol plugs in via `--advisor "<command>"` or `--advisor-command <JSON argv>`
-  (user-triggered via **Ask AI once**); the model advisor, `mango-host advisor-api`
-  ([`openai_advisor.cpp`](../host/memgov-studio/src/openai_advisor.cpp), contract in
-  [advisor-contract.md](advisor/advisor-contract.md)), is one such program, for any OpenAI-compatible API.
-
 ### Scenario battery ([`scenario.cpp`](../host/memgov-studio/src/scenario.cpp), [`scenarios/battery.json`](../scenarios/battery.json))
 
 Each scenario lists its workloads (with arguments and start delays), its config, timed faults and
@@ -393,7 +373,7 @@ keeping infrastructure errors apart from policy failures
 | Proposal | Implemented | Why |
 |---|---|---|
 | Python host viewer | C++17 (`mango-host`) | Requested: something more efficient than Python. First written in Rust, then ported to C++ (2026-12-12) so the repository keeps to C and C++; the port was checked output for output against the Rust version on the archived sessions |
-| Claude, Codex and local-model backends | MILP solver + grid heuristic; the AI is an advisor slot with a mock | Requested: AI theoretical for now, a solver instead |
+| Claude, Codex and local-model backends | MILP solver + grid heuristic. A model is consulted only by the target supervisor, behind a failure gate ([ai-strategic-only.md](ai-strategic-only.md)) | Requested: a solver instead of a model in the control loop; the former advisor slot was later removed |
 | Device nodes `/dev/memgov/{policy,stream,ctl}` | One node `/dev/memgov` with `devctl` modes | Simpler; `cat /dev/memgov` still works |
 | Leak rule: "still growing in the last third" | Every third of the window must grow | On the target, a cache filled late in the window was frozen as a leak; a regression test covers it |
 | — | Refresh usage on triggers; backoff on repeated freezes | Found on the target: freezes used 500 ms old usage, and a burst caused freeze/unfreeze cycles |
@@ -409,7 +389,7 @@ keeping infrastructure errors apart from policy failures
 | Level | File | Covers |
 |---|---|---|
 | Engine, host and target | [`tests/memgov_policy_test.c`](../tests/memgov_policy_test.c) | Config, glob rules, classification, hysteresis, tiers, leak vs spike vs jump vs slow growth, pressure freeze and release, backoff, sticky leak caps, termination, every remote guard, lease grant/renew/expiry/release and fallback, budgets, grants, verified credit and headroom, the journal (format, torn slots, old format, restore rule) |
-| Studio | [`tests/studio_test.cpp`](../host/memgov-studio/tests/studio_test.cpp) (72 tests) | Simulation and grid search, MILP (quiet, leak, never worse than the grid, never caps critical or memgov-capped processes, objective vs simulation, 40 processes within the time limit), Adaptive ML Hedge forecaster + system drawdown, ladder (fail, probe, backoff), deadlines (hang, exception, error) and the hung-thread limit, advisor validation, scenario file and expectations, paired statistics, elastic services and the reclaim ledger, capacity analysis, bench, recorder exactness, the OpenAI request contract, `sdv-report` and `verify-evidence` on archived runs |
+| Host and Studio | [`tests/studio_test.cpp`](../host/memgov-studio/tests/studio_test.cpp) (67 tests) | Simulation and grid search, MILP (quiet, leak, never worse than the grid, never caps critical or rule-capped processes, objective vs simulation, 40 processes within the time limit), the offline forecaster (Hedge ensemble, system drawdown), ladder (fail, probe, backoff), deadlines (hang, exception, error) and the hung-thread limit, plan validation, retired advisor commands, scenario file and expectations, paired statistics, elastic services and the reclaim ledger, capacity analysis, bench, recorder exactness, the Host API token and the Studio relay, `--local` transport, `sdv-report` and `verify-evidence` on archived runs |
 | Integration on QNX | [`scripts/test-memgov.ps1`](../scripts/test-memgov.ps1) | 83 integration checks over SSH, including lease expiry, release and expired-lease takeover, crash recovery, mango-guard, `io_unblock`, `resume-memgov`, budgets and `DCMD_MEMGOV_POLICY`, original limits, PID reuse, torn journal, admission with verified reclaim, learned-rule & agent target tests, `/dev/shmem` orphan detection (`DCMD_PROC_MAPINFO`), `mango-identify`, `_NTO_CHF_FIXED_PRIORITY` and `procmgr_ability()` lockdown, MANGO as uid 1000 governing a root process, and the static tiers kept when mango-guard gives up |
 | Scenarios on the VM | [`scripts/run-battery.ps1`](../scripts/run-battery.ps1) | 10 scenarios, recorded, checked, re-judged offline with `verify`; `--repeat N` for paired rounds |
 | Minimum RAM | [`tools/experiments/ram-sweep.ps1`](../tools/experiments/ram-sweep.ps1) | `ram-contract` at several guest RAM sizes; `mango-host capacity` |

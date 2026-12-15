@@ -30,7 +30,7 @@ with no source change.
     recorded, so it shows 1 control fallback and 1 lease fallback. memgov-guard still restarted memgov,
     and the cluster still lost no frame to memory.
 - **Sessions:** [qemu-aarch64-sessions.zip](qemu-aarch64-sessions.zip) has the four sessions, re-judged
-  with the same verdicts by `memgov-studio verify`. Absolute host paths were reduced to session names.
+  with the same verdicts by `mango-host verify`. Absolute host paths were reduced to session names.
 
 **Why drill run 1 failed.** This is a margin in the drill, not an Arm difference.
 - In each control cycle (every 5 s) the studio first runs a pending probe of the level above, then

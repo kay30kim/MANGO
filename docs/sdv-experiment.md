@@ -134,7 +134,7 @@ The MANGO policy is [`config/memgov-sdv.conf`](../config/memgov-sdv.conf): LOW b
 (exit 8 %), CRITICAL below 3 % (exit 4 %). Background allocations fail above 97.0 % of RAM in use
 and normal ones above 98.0 %; critical processes have no limit. A grant may not take free RAM
 below 7 %. In the MANGO policies the map cache does not grow into the last `-FloorPct` % of RAM
-(8 % unless stated).
+(8 % unless stated; [section 7](#7-reactive-mango-with-a-larger-reserve-completes-every-upload) uses 15 %).
 
 ## Metrics
 
@@ -404,6 +404,37 @@ Key takeaways from the held-out ablation:
 - **Route transfer (same uploader & stop cadence):** The frozen rule trained on Seed 7 eliminated **100%** of LOW pressure episodes (4 → 0), background freezes (8 → 0), panic cache trims (7,054 → 0 MiB), and `fleet-sync` refused allocations (31 → 0) on the unseen Seed 99 route, lifting uploads from **4/6 to 6/6** and route cache hits from **78.9% to 83.7%** (−22% decode CPU).
 - **Why precursor rules beat pure time-series forecasting:** The live forecast planner (`plan=1`) proactively reclaimed 2,022 MiB and lifted uploads to 6/6 (with 0 ms surround-view grant wait), but still suffered 26 refused allocations and 6 LOW episodes because pure free-RAM trend forecasting cannot anticipate an uncooperative third-party binary before its first allocation.
 - **Autonomous controller-kill survival:** Killing the target-side `mango-supervisor` and `mango-agent` daemons with `SIGKILL` at `t = 200 s` (between stops 2 and 3) caused zero degradation: the persisted CRC32 ruleset inside `memgov` kept firing on stops 3–6 (`6/6` rule firings, `6/6` uploads, `0` refused allocations, `0` pressure episodes, `6/6` FMVSS 111 deadlines). (Separate PC-supervisor network disconnect survival is archived in [docs/experiments.md](experiments.md).)
+
+### 7. Reactive MANGO with a larger reserve completes every upload
+
+With the default 8 % reserve, reactive MANGO (policy `memgov`: no learned rules, no planner) missed uploads: 5/6 on seed 7 and 4/6 on seed 99. The uploader's allocations fail for a measurable reason. Background allocations are refused above 97.0 % of RAM in use, and the uploader needs about 710 MiB, so free RAM at the start of a leg must exceed 710 MiB plus 3 % of RAM (about 213 MiB), roughly 920 MiB. The map cache grows into everything above its reserve, so the reserve decides how much is free when a leg starts.
+
+Free RAM in the second before each leg, from `timeline.csv`:
+
+| Reserve | Run | Before legs 1-5 | Before leg 0 | Uploads |
+|---:|---|---:|---:|---:|
+| 12 % | seed 99 | 795-859 MiB | 488 MiB | 3/6 |
+| 15 % | seed 99, both runs | 1,048-1,116 MiB | 490-491 MiB | 6/6 |
+| 15 % | seed 7, both runs | 1,050-1,069 MiB | 1,416-1,419 MiB | 6/6 |
+
+`scripts\test-reactive.ps1` runs the drive with this policy and passes only when every upload completes. At a 15 % reserve it passed in all four runs that finished, two per route:
+
+| Run | Seed | Reserve | Uploads | Refused allocations | Rear view within 2 s | Mean domain RAM, MiB | Route cache hits |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [static partitions](sessions/sdv/sdv-20261212-151246-static/summary.json) | 7 | - | 6/6 | 0 | 6/6 | 3,236.35 | 29.9% |
+| [reactive, earlier](sessions/sdv/sdv-20261212-144605-memgov/summary.json) | 7 | 8 % | 5/6 | 22 | 6/6 | 2,876.68 | 86.4% |
+| [reactive, run 1](sessions/sdv/sdv-20261215-131118-memgov-reactive-test-s7-r1/summary.json) | 7 | 15 % | 6/6 | 0 | 6/6 | 2,666.81 | 54.0% |
+| [reactive, run 2](sessions/sdv/sdv-20261215-134602-memgov-reactive-test-s7-r1/summary.json) | 7 | 15 % | 6/6 | 0 | 6/6 | 2,667.62 | 54.0% |
+| [reactive, earlier](sessions/sdv/sdv-20261212-175131-memgov-heldout-hardened/summary.json) | 99 | 8 % | 4/6 | 31 | 6/6 | 2,994.84 | 78.9% |
+| [reactive, diagnostic](sessions/sdv/sdv-20261215-031002-memgov-reactive-floor12-s99/summary.json) | 99 | 12 % | 3/6 | 42 | 6/6 | 3,043.27 | 73.3% |
+| [reactive, run 1](sessions/sdv/sdv-20261215-130041-memgov-reactive-test-s99-r1/summary.json) | 99 | 15 % | 6/6 | 3 | 6/6 | 2,697.55 | 53.9% |
+| [reactive, run 2](sessions/sdv/sdv-20261215-135602-memgov-reactive-test-s99-r1/summary.json) | 99 | 15 % | 6/6 | 2 | 6/6 | 2,698.77 | 52.8% |
+
+The larger reserve has a cost. The map cache is smaller, so route cache hits fall from 86.4% to about 54% and the re-planner spends 62-73 s of decode CPU instead of 18.6 s. It is still above static partitions (29.9%, 95.6 s). The mean domain RAM is lower because the cache holds less: 569.54 MiB (17.60%) below static partitions on seed 7. The learned rule keeps 89.3% of the hits at 264 MiB (8.15%) saved, so the two settings trade cache hits against RAM differently.
+
+On seed 99 the uploader had 2 and 3 refused allocations while still completing all six uploads. The first leg of that route starts with about 490 MiB free, below the 920 MiB estimate.
+
+A fifth run, on seed 7, is not counted. The target's drive script did not finish: the files of the last cycle were never written, and the run was stopped after 23 minutes and deleted. The cause is unknown. The target's `/persist` partition was 95% full at the time, which may be related but was not tested. An integration check also failed once, with a 7 s gap in the leak workload's output, and passed when repeated. Free space on the partition before long runs.
 
 ## Limitations
 

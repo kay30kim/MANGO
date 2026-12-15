@@ -19,7 +19,7 @@ committed after the runs.
 - Scaling: the 7 scenarios marked `scale_with_ram` ran with sizes x6.95, and memgov ran with
   `leak.growth_mib=222` (`ram-memgov-battery.conf`). The factor and the RAM size are in each session's
   `meta.json` (`ram`).
-- Offline check: `memgov-studio verify` re-judges the raw sessions in `baremetal-sessions.zip` to the same verdicts.
+- Offline check: `mango-host verify` re-judges the raw sessions in `baremetal-sessions.zip` to the same verdicts.
 
 Digital cockpit A/B at x6.95 ([cockpit-report.md](cockpit-report.md)):
 

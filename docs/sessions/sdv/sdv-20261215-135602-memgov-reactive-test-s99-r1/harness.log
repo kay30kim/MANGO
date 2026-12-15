@@ -1,0 +1,15 @@
+[13:56:02] run sdv-20261215-135602-memgov-reactive-test-s99-r1 on qnx-amd.local (policy memgov, knowledge base kb-sdv-20261215-135602-memgov-reactive-test-s99-r1)
+[13:56:08] RAM 7122 MiB, free 6666 MiB before the run; carve-out 3026 MiB
+[13:56:11]   {"type":"hello","version":5,"t_ns":157911026194255,"total":7468675072,"free":6985695232,"level":"ok","seq":56,"tracked":38,"subscribers":0,"tiers":{"normal":980,"background":970},"dry_run":false,"interval_ms":500,"memgov_pid":179499037,"lease":{"active":false,"holder":"","mode":"","ms_left":0},"fallbacks":0,"platform":{"probe":"mango-identify 1","detected":"bare-metal","reasons":["CPUID reports no hypervisor and the PCI server lists a physical host bridge with no virtual device: two independent sources agree"],"indicators":[{"source":"cpuid","kind":"no-virtualization","text":"no hypervisor-present bit (absence of evidence, not proof)"},{"source":"pci","kind":"physical","text":"host bridge at 00:00.0 from AMD (1022), not a chipset QEMU emulates; 26 devices, none virtual"}],"evidence":{"cpuid":{"available":true,"vendor":"AuthenticAMD","brand":"AMD Ryzen 5 3500U with Radeon Vega Mobile Gfx","family":23,"model":24,"stepping":1,"hypervisor_bit":false,"hypervisor_leaf_read":false,"hypervisor_signature":""},"pci":{"available":true,"error":"","devices":26,"host_bridge_vendor":"1022","queries":[{"id":"1b36:*","count":0,"first":""},{"id":"1234:1111","count":0,"first":""},{"id":"1af4:*","count":0,"first":""},{"id":"8086:29c0","count":0,"first":""},{"id":"8086:1237","count":0,"first":""},{"id":"80ee:*","count":0,"first":""},{"id":"15ad:*","count":0,"first":""},{"id":"1414:*","count":0,"first":""},{"id":"5853:*","count":0,"first":""},{"id":"1ab8:*","count":0,"first":""}]},"syspage":{"cpu":"AMD G86 F23M24S1","cpus":8},"context":{"hostname":"qnx-amd","ram_bytes":7468675072,"note":"context only: never used to classify"}}}}
+[13:56:11]   ruleset: none
+[13:56:11] drive: 6 cycles of 80 s, workloads in mode memgov, nav floor 15 %, seed 99
+[14:04:17]   @@E carveout_ready 5
+[14:04:17]   @@E drive_start policy=memgov cycles=6 carveout_mib=3026 floor_pct=15 static_nav_mib=1216 seed=99
+[14:04:17]   @@E cycle=0 arrive
+[14:04:17]   @@E cycle=1 arrive
+[14:04:17]   @@E cycle=2 arrive
+[14:04:17]   @@E cycle=3 arrive
+[14:04:17]   @@E cycle=4 arrive
+[14:04:17]   @@E cycle=5 arrive
+[14:04:17]   @@E done
+[14:06:02] results in measurements\sdv\sdv-20261215-135602-memgov-reactive-test-s99-r1

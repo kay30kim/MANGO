@@ -58,6 +58,6 @@ locations can be passed with `-SdkEnv`, `-SoftwareCenter` and `-PublicKey`.
 
 [docs/sessions/qemu-aarch64/](../../docs/sessions/qemu-aarch64/).
 
-On Arm, `memgov-identify` reports the platform as `unknown`. Its hypervisor evidence is the x86 CPUID
+On Arm, `mango-identify` reports the platform as `unknown`. Its hypervisor evidence is the x86 CPUID
 instruction, and QEMU's `virt` machine has no PCI device it recognizes. Sessions record the requested
 profile (`qemu`) next to it.

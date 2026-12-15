@@ -1,0 +1,3 @@
+174182428   1 ./mango-rm                    21r RECEIVE                    356K 3156K    512K/512K
+     pid tid name                         prio STATE                      code  data        stack
+     pid tid name                         prio STATE                      code  data        stack

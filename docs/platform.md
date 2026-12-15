@@ -286,7 +286,7 @@ measured experiments.
 
 | Item | Status |
 |---|---|
-| fenced lease, fenced commands, legacy-request refusal | implemented; unit-tested; integration suite 65/65 on bare metal |
+| fenced lease, fenced commands, legacy-request refusal | implemented; unit-tested; integration suite 83/83 on bare metal |
 | rule language, target evaluation, activation guard, runtime demotion, CRC ruleset | implemented; unit-tested (host and target) |
 | agent: accounting identity, shm listing, mapping owners, orphan candidates | implemented; verified on bare metal |
 | agent: incidents, investigator, knowledge base, rule outcomes | implemented; unit-tested; exercised in the experiments |

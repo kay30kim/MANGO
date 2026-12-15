@@ -1,6 +1,6 @@
 # MANGO technical reference
 
-[Quick start](../README.md#quick-start) ? [Build and run](#build-and-run) ? [Tests](#tests) ? [Limitations](#limitations)
+[Try it](../README.md#try-it) · [Build and run](#build-and-run) · [Tests](#tests) · [Limitations](#limitations)
 
 Run commands from the repository root.
 
@@ -178,32 +178,28 @@ search, so it is never worse; it wins when a budget beats a freeze or when sever
 Times are wall clock on the development PC and vary between runs; in 5 runs the plans were the same
 except the 41-process case, which proved optimal once (212,120.7) and stopped at the 0.8 s limit 4 times.
 
-### Adaptive ML advisor (`advisor-ml`) & optional external AI
+### Offline forecaster and the strategic model
 
-The top rung of the ladder runs completely offline with zero cloud dependencies via `mango-host advisor-ml`
-([`ml_advisor.cpp`](../host/memgov-studio/src/ml_advisor.cpp)). It combines four strictly causal online experts
-(`linear_ramp`, `damped_profile`, `fast_velocity`, `system_drawdown`) weighted by multiplicative Hedge
-updates over a causal 8 s realized-error queue, plus a per-program `ProfileBank`. Every proposed plan is
-still validated and checked by the HiGHS MILP solver and MANGO's guards.
+`mango-host forecast-bench` replays recorded 30 s windows causally and compares the solver's linear forecast with an
+online ensemble ([`ml_advisor.cpp`](../host/memgov-studio/src/ml_advisor.cpp)): four experts (`linear_ramp`,
+`damped_profile`, `fast_velocity`, `system_drawdown`) weighted by multiplicative Hedge updates over a causal 8 s
+realized-error queue, plus a per-program `ProfileBank`. The ensemble is not in the control loop.
 
-Evaluated strictly causally via `mango-host forecast-bench` across **795** recorded 30 s QNX windows
-(same realized `min_free` window as `report`):
-
-| Dataset | Windows | Linear MAE | Adaptive ML MAE | MAE Reduction | Linear Bias | ML Bias | Linear RMSE | ML RMSE |
+| Dataset | Windows | Linear MAE | Ensemble MAE | MAE change | Linear bias | Ensemble bias | Linear RMSE | Ensemble RMSE |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Archived 1 GiB VM battery (`docs/sessions/battery/*`) | 334 | 100.8 MiB | **95.1 MiB** | **-5.7%** (`shm-gap` **-33.5%**) | +63.3 MiB | **+47.9 MiB** | 179.2 MiB | **167.2 MiB** |
-| Bare-metal AMD Ryzen 5 3500U (`baremetal-amd`) | 461 | 673.3 MiB | **612.6 MiB** | **-9.0%** (`shm-gap` **-42.1%**) | +448.2 MiB | **+317.3 MiB** | 1,377.6 MiB | **1,251.1 MiB** |
+| Archived 1 GiB VM battery (`docs/sessions/battery/*`) | 334 | 100.8 MiB | 95.1 MiB | -5.7% (`shm-gap` -33.5%) | +63.3 MiB | +47.9 MiB | 179.2 MiB | 167.2 MiB |
+| Bare-metal AMD Ryzen 5 3500U (`baremetal-amd`) | 461 | 673.3 MiB | 612.6 MiB | -9.0% (`shm-gap` -42.1%) | +448.2 MiB | +317.3 MiB | 1,377.6 MiB | 1,251.1 MiB |
 
-An optional external model advisor (`mango-host advisor-api`, [`openai_advisor.cpp`](../host/memgov-studio/src/openai_advisor.cpp);
-contract in [advisor-contract.md](advisor/advisor-contract.md)) also plugs into the same rung behind
-the **Ask AI once** button (the key never leaves the host). It talks to any OpenAI-compatible endpoint:
-OpenAI, Gemini, Mistral, Groq, OpenRouter, or a local Ollama, vLLM or LM Studio. In the recorded 30-job OpenAI campaign
-(2026-12-08), 29/30 jobs and 9/10 matched groups passed with 480,600 requests served and zero allocation
-denials; all 10 OpenAI proposals were valid and none beat the MILP on its own linear model, so none was
-applied — proving the safety gate never accepts a worse plan ([multi-app-benchmark.md](advisor/multi-app-benchmark.md);
-the archive replays with `mango-host verify-evidence`, [docs/evidence/multi-benchmark/](evidence/multi-benchmark/)).
-In `mango-supervisor`, an optional LLM gate can also propose bounded rules that enter the exact same
-grammar → static safety → replay → shadow verification pipeline ([docs/experiments.md](experiments.md)).
+A later comparison over the 432 windows of the [strategic follow-up](sessions/strategic-followup/README.md) found the
+ensemble worse in aggregate (326.1 MiB against 317.4 MiB MAE), which is one reason it stays out of the controller
+([ai-strategic-only.md](ai-strategic-only.md)).
+
+A language model is consulted only by `mango-supervisor` on the target, and only after a failure the local rules could not
+resolve. It can propose bounded rules, which pass the same grammar, static safety, replay and shadow checks as mined
+rules ([experiments.md](experiments.md)). It never sets a limit. The earlier host-side model advisor was removed; its
+OpenAI campaign (2026-12-08: 30 jobs, 480,600 requests served, none of the 10 proposals beat the MILP on its own
+linear model, so none was applied) is archived in [advisor/](advisor/) and replays with `mango-host verify-evidence`
+([evidence](evidence/multi-benchmark/)).
 
 ## The problem
 
@@ -322,12 +318,11 @@ Classes come from executable-name rules ([`config/memgov-battery.conf`](../confi
 
 | Level | Who decides | Steps down when | What happens then |
 |---|---|---|---|
-| 1. Adaptive ML / AI | built-in offline `mango-host advisor-ml` (online Hedge ensemble + signatures + system drawdown), optional external OpenAI advisor, or `advisor-mock` | no answer in time, invalid plan, or a plan the solver beats | the solver plans alone |
-| 2. Solver | MILP (HiGHS), 1.5 s deadline | hang, error, panic | the studio releases its lease; MANGO undoes the host's tiers and caps |
-| 3. MANGO rules | MANGO on the target | MANGO hangs or dies | mango-guard clears every limit and restarts MANGO |
-| 4. plain QNX | procnto only | — | — |
+| 1. Solver | MILP (HiGHS), 1.5 s deadline | hang, error, panic | the host releases its lease; MANGO undoes the host's tiers and caps |
+| 2. MANGO rules | MANGO on the target | MANGO hangs or dies | mango-guard clears every limit and restarts MANGO |
+| 3. plain QNX | procnto only | — | — |
 
-- **The lease.** The studio renews a 3 s lease every second. If the studio hangs, crashes or loses the
+- **The lease.** The host renews a 3 s lease every second. If the host hangs, crashes or loses the
   link, MANGO falls back by itself 3 s later. Probes climb back up after 10 s (doubling up to 80 s).
 - **The solver.** Every 5 s it chooses a RAM budget for every normal and background process and both
   class tiers in one MILP over the next 30 s: memory held per class, memory refused at a tier, reserve
@@ -336,9 +331,9 @@ Classes come from executable-name rules ([`config/memgov-battery.conf`](../confi
   deficit (×10), background deficit (×1), memory a budget holds back (a quarter of its class weight), 2
   per change. Warm-started with the grid search; 0.8 s time limit. Why HiGHS:
   [research (e)](research.md#e-planner-which-solver-and-why).
-- **One judge.** Every plan, from the advisor, the solver or the grid, is scored by the same simulation;
-  the solver overrules the advisor when its own plan is clearly cheaper; host guards, then MANGO's guards.
-- **Fault injection** (UI buttons and scenario `faults`): `advisor-hang`, `solver-hang`, `solver-error`,
+- **One judge.** Every plan, from the solver or the grid, is scored by the same simulation; host guards
+  check it, then MANGO's guards.
+- **Fault injection** (UI buttons and scenario `faults`): `solver-hang`, `solver-error`,
   `studio-hang <s>`, `memgov-hang` (SIGSTOP), `memgov-kill` (SIGKILL), `clear`.
 
 ![The fallback drill: who was in control, second by second](img/mango-studio-ladder.png)
@@ -453,8 +448,8 @@ scripts\build-qnx.ps1                                     # memgov, mango-guard,
 scripts\build-host.ps1 -NoTest                            # mango-supervisor, tools and mango-host -> .build\host, .build\studio
 scripts\deploy.ps1 -HostAddress <target> -NoBuild
 ssh root@<target> "cd /data/home/root/memgov; (nohup ./mango-guard -- ./mango-rm -c memgov-battery.conf > /tmp/mango-guard.log 2>&1 < /dev/null &)"
-.build\studio\mango-host.exe live --host <target> --advisor ml --record my-run
-.build\studio\mango-host.exe --open          # second terminal: the UI
+.build\studio\mango-host.exe live --host <target> --record my-run
+.build\studio\mango-studio.exe --open        # second terminal: the UI
 ```
 
 In the UI: inject faults from the fallback-ladder panel, run any scenario from the battery panel, and
@@ -486,28 +481,12 @@ and writes `paired.json` with per-round percentages and the median, minimum and 
 difference. The primary cockpit metric is the share of attempted frames delivered on time,
 `100 × (attempts − allocation failures − late frames) / attempts`.
 
-**Model advisor** (optional; any OpenAI-compatible API, the key in the host environment, never sent to
-the target). `mango-host advisor-api` speaks the advisor protocol on stdin/stdout, so the live studio
-runs it behind **Ask AI once**:
-
-```powershell
-$studio = (Resolve-Path .build\studio\mango-host.exe).Path
-# OpenAI (Responses API, OPENAI_API_KEY, default model gpt-6.1-terra)
-$ai = ConvertTo-Json -Compress @($studio, 'advisor-api', '--out', 'sessions\ai')
-# or any Chat Completions endpoint, e.g. Gemini (GEMINI_API_KEY) or a local Ollama (no key):
-#   @($studio, 'advisor-api', '--api', 'chat', '--base-url', 'https://generativelanguage.googleapis.com/v1beta/openai', '--model', '<model>', '--key-env', 'GEMINI_API_KEY')
-#   @($studio, 'advisor-api', '--api', 'chat', '--base-url', 'http://127.0.0.1:11434/v1', '--model', '<model>', '--key-env', '')
-.build\studio\mango-host.exe live --host <target> --advisor-command $ai --advisor-deadline-ms 30000
-```
-
-`--base-url` is https, or plain http only to this machine; any endpoint other than OpenAI's needs
-`--model`. The target-side supervisor has the same choice (`ai.provider=api`, `ai.api`, `ai.base_url`,
-`ai.key_env`, `ai.model` in [memgov-supervisor.conf](../config/memgov-supervisor.conf)). Each request is
-checked against the strict contract ([advisor-contract.md](advisor/advisor-contract.md)), valid for
-60 s, sent once with a strict JSON schema, and the answer is checked again (whatever the provider) before
-the studio compares it with the solver; `--out` records the request, the candidate and the
-validation of every attempt (the key is redacted). The earlier OpenAI campaigns, run with a Python harness that has since been retired, are in
-[docs/advisor/](advisor/); their archives replay with `mango-host verify-evidence <zip>`.
+**Strategic model** (optional; any OpenAI-compatible API, the key in the supervisor's environment). The target
+supervisor takes the provider from [memgov-supervisor.conf](../config/memgov-supervisor.conf) (`ai.provider=api`,
+`ai.api`, `ai.base_url`, `ai.key_env`, `ai.model`). `--base-url` is https, or plain http only to the same machine.
+Each request is checked against the strict contract ([advisor-contract.md](advisor/advisor-contract.md)), sent once with
+a strict JSON schema, and the answer is checked again before any rule is proposed. Provider and HTTP behaviour are
+tested with mock and replay providers; a live call from the target has not been verified.
 
 ## Tests
 
@@ -529,10 +508,9 @@ What each one measures, how it could pass wrongly, and the guard against it:
 
 ## Limitations
 
-- **Cloud OpenAI vs offline ML.** While the built-in offline Adaptive ML forecaster (`advisor-ml`) and
-  target-side shadow-verified rule learning (`mango-supervisor`) both deliver verified gains on real QNX
-  sessions, none of the 10 recorded OpenAI proposals beat HiGHS MILP on its own linear model, so no cloud
-  AI policy was applied. These comparisons cover the recorded proposals only.
+- **No cloud model in the control loop.** None of the 10 recorded OpenAI proposals beat HiGHS MILP on its own
+  linear model, so no cloud policy was applied. Target-side shadow-verified rule learning (`mango-supervisor`)
+  delivered verified gains on real QNX sessions. These comparisons cover the recorded proposals only.
 - **Shared memory is invisible to per-process accounting.** A process that leaks through `shm_open` +
   `MAP_SHARED` shows almost no private memory and `RLIMIT_DATA` does not cap it (verified with an 8 MiB
   cap: the leak kept growing). The class tier (`RLIMIT_FREEMEM`) does stop it, so background
@@ -598,11 +576,11 @@ src/memgov/        memgov (resource manager), mango-guard, mangoctl, mango-ident
 src/libmemgov/     client library (header-only C)
 src/agent/         mango-agent (evidence, incidents, knowledge base, protocol endpoint) and its investigator
 src/supervisor/    mango-supervisor (portable C11: QNX and Windows)
-src/runtime/       mango and mango (QNX C launchers for standalone and development builds)
+src/runtime/       mango (the QNX C launcher for standalone and development builds)
 src/common/        bounded JSON, atomic CRC files, platform classification
 src/tools/         mango-learn-report
 src/demo/          scenario workloads: cluster, tile-service, nav-cache, mem-hog, memload, ota-verify
-src/workloads/     C cache service (memory_workload) for the AI-advisor experiments
+src/workloads/     C cache service (memory_workload) for the advisor experiments
 tools/research/    QNX primitive and memory-facts probes behind docs/research.md (not installed with memgov)
 tools/experiments/ RAM sweeps and learning experiments (opt-in developer tools)
 host/memgov-studio mango-host + mango-studio, C++17 (src/, tests/studio_test.cpp, web UI in web/index.html; CMake)
@@ -620,7 +598,7 @@ docs/              design, research, results, test audit, demo and submission no
 ## Documentation
 
 **Design and research**
-- [architecture.md](architecture.md): design, fallback ladder, lease, mango-guard, MILP formulation, advisor protocol, API.
+- [architecture.md](architecture.md): design, fallback ladder, lease, mango-guard, MILP formulation, Host API.
 - [research.md](research.md): QNX 8.0 memory primitives verified on the target, the policy model, the solver choice.
 - [platform.md](platform.md): the agent and the supervisor, deployment configurations, evidence, knowledge base, rule learning and verification, safety analysis.
 - [protocol.md](protocol.md): the target–supervisor protocol (mgp/1): framing, sequence numbers, idempotency, fenced leases, timeouts, backpressure, reconciliation.
@@ -631,10 +609,10 @@ docs/              design, research, results, test audit, demo and submission no
 - [sdv-experiment.md](sdv-experiment.md): the delivery-van cockpit, six realistic subsystems under five policies on bare metal (method, sources, results, limitations).
 - [sessions/](sessions/): recordings of the battery, the capacity sweep, bare metal, QEMU and Arm in QEMU, reports, bench, PLMS export.
 
-**AI advisor (OpenAI)**
+**AI advisor experiments (historical)**
 - [docs/advisor/](advisor/): the contract, shadow comparison, live advisor, multi-application control and the
-  matched benchmarks, with each result and what is still open.
-- [manual-demo.md](manual-demo.md): interactive QNX session with the live Studio view and Ask AI once.
+  matched benchmarks, with each result and what is still open. The host-side advisor was removed ([ai-strategic-only.md](ai-strategic-only.md)).
+- [manual-demo.md](manual-demo.md): interactive QNX session with the live Studio view.
 
 **Target image**
 - [image/](../image/): what the boot image changes in QNX's BSP, how to build, check and flash it, and the

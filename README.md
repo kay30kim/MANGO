@@ -2,44 +2,59 @@
 
 # MANGO
 
-**Memory governance for QNX 8.0.**
+Adaptive memory management for QNX 8.0.
 
-MANGO lends idle RAM to the applications that can use it and takes it back, verified, before a critical application needs it. It is a native QNX resource manager (`/dev/memgov`) with no kernel changes. MANGO was developed under the name *memgov*, which survives in the device node, the C API (`memgov_*`) and the recorded data. The standalone build is called MANGO: `./mango` starts the whole stack on the target.
+MANGO is a QNX resource manager. It lets applications use RAM that other applications are not using, and takes it back, verified, before a critical application needs it. It uses stock QNX 8.0 interfaces and needs no kernel changes.
 
-On a QNX 8.0 laptop (AMD Ryzen 5 3500U), with synthetic workloads:
+Measured on an AMD laptop running QNX 8.0, with synthetic workloads:
 
-| Test | Without MANGO | With MANGO |
+| | Baseline | With MANGO |
 |---|---:|---:|
-| Cluster frames lost to memory (stress test) | 1,733 | **0** |
-| Mean RAM of a six-program cockpit over an eight-minute drive | static partitions | **264 MiB (8.15 %) less**, all six uploads completed |
+| Cluster frames lost to failed allocations (stress test) | 1,733 (MANGO observing only) | **0** |
+| Mean RAM of a six-program cockpit over an eight-minute simulated drive | 3,236 MiB (static partitions) | **2,973 MiB** (8.15% less, with a learned rule) |
 
-Limits and admission decisions do not reserve RAM or guarantee deadlines. See [limitations](docs/reference.md#limitations).
+In the second test all six uploads finished and the rear-view image appeared within 2 s on every reversing manoeuvre. MANGO does not reserve RAM or guarantee deadlines; see [Limitations](#limitations).
 
 ## The problem
 
-A delivery van stops. Its log uploader starts compressing data and needs about 710 MiB just as the driver shifts into reverse. Static partitions reserve memory for the worst case, so RAM sits idle while the van moves. Sharing that memory keeps more of it useful, but an allocation can then fail exactly when the camera needs a frame buffer. MANGO shares the memory and still protects the camera.
+A delivery van stops and its log uploader starts compressing, which needs about 710 MiB. Just as the driver shifts into reverse, the rear-view camera needs a frame buffer. Static partitions reserve the worst case for every program, so most of that RAM sits idle while the van drives. Sharing it removes the waste, but an allocation can then fail at the worst moment. MANGO shares the RAM and protects the camera's allocations.
 
 ## How it works
 
-MANGO has three components:
-
 | Component | Runs on | Programs |
 |---|---|---|
-| **MANGO Target** | QNX 8.0 | `mango-rm` (the `/dev/memgov` resource manager), `mango-guard`, `mango-supervisor` and `mango-agent`, the launcher `mango`, `mangoctl` |
+| **MANGO Target** | QNX 8.0 | `mango-rm` (the `/dev/memgov` resource manager), `mango-guard`, `mango-supervisor`, `mango-agent`, the launcher `mango`, `mangoctl` |
 | **MANGO Host** (optional) | a PC, or the target itself | `mango-host`: headless solver, recorder and fallback ladder, with an HTTP API |
-| **MANGO Studio** (optional) | a PC browser | `mango-studio`: the web UI; it only talks to a MANGO Host |
+| **MANGO Studio** (optional) | a PC browser | `mango-studio`: the web UI, which only talks to a MANGO Host |
 
 ![MANGO architecture: applications, /dev/memgov, procnto, guard, supervisor, and the optional Host and Studio](docs/img/architecture.svg)
 
-- **Enforce.** The [resource manager](src/memgov/memgov.c) uses `resmgr_attach`, a fixed-priority channel and `procmgr_value_notify_add`. It sets `RLIMIT_FREEMEM` tiers and `RLIMIT_DATA` caps with `prlimit`, so QNX itself refuses allocations beyond them.
-- **Reclaim, verified.** A [client](src/libmemgov/libmemgov.h) can ask for memory before allocating. MANGO holds the reply, asks donors to release via `MsgDeliverEvent`, and credits the smaller of the reported release and the measured private-memory drop.
-- **Learn.** The [supervisor](src/supervisor/memgov_supervisor.c) mines recurring demand. A candidate rule must pass replay and shadow mode before it is active. The [recorded rule](docs/sessions/sdv/sdv-20261212-150411-rules/kb/ruleset.mgr) asks navigation to release 710 MiB when the uploader starts.
-- **Recover.** The [guard](src/memgov/memgov_guard.c) restarts a failed manager. A CRC-protected journal in `/dev/shmem` keeps the original limits until reboot.
-- **Optimize.** [MANGO Host](host/memgov-studio/) forecasts demand every five seconds and solves a mixed-integer program with HiGHS (a tier per class, a budget per eligible process). One Host session manages one target; memory is never moved between machines. It runs headless, on a PC over SSH or with `--local` on the target, and serves an HTTP API that needs a bearer token off loopback. MANGO Studio is a separate program that shows that API in a browser.
+On the target:
+
+| Part | What it does |
+|---|---|
+| Enforce ([`memgov.c`](src/memgov/memgov.c)) | Registers `/dev/memgov` with `resmgr_attach` and watches memory with `procmgr_value_notify_add`. Sets `RLIMIT_FREEMEM` tiers and `RLIMIT_DATA` caps with `prlimit`, so the kernel itself refuses allocations beyond them. |
+| Reclaim ([`libmemgov`](src/libmemgov/libmemgov.h)) | A client can ask for memory before it allocates. MANGO holds the reply, asks donors to release memory with `MsgDeliverEvent`, and credits the smaller of the reported release and the measured drop in the donor's private memory. |
+| Learn ([`mango-supervisor`](src/supervisor/memgov_supervisor.c)) | Mines recurring demand into rules. A candidate rule must pass replay and a shadow period before it goes live. The [recorded rule](docs/sessions/sdv/sdv-20261212-150411-rules/kb/ruleset.mgr) tells navigation to release 710 MiB when the uploader starts. |
+| Recover ([`mango-guard`](src/memgov/memgov_guard.c)) | Restarts a failed manager. A CRC-protected journal in `/dev/shmem` keeps the original limits until reboot. |
+
+Programs that never link the client library are still governed by the tiers and caps. Programs that do link it use a header-only C API:
+
+```c
+memgov_client_t c;
+if (memgov_connect(&c, "nav-cache") == 0) {          // harmless if MANGO is not running
+    if (memgov_wait(&c, 100) >= MEMGOV_LEVEL_LOW) {  // sleeps up to 100 ms, wakes on a warning
+        drop_caches();
+        memgov_report(&c, released, 0, NULL, NULL);
+    }
+}
+```
+
+MANGO Host forecasts demand every five seconds and solves a mixed-integer program with HiGHS that picks a tier for each class and a budget for each eligible process. A Host session manages one target, and memory is never moved between machines. The Host runs headless, on a PC over SSH or on the target with `--local`. Its HTTP API needs a bearer token off loopback. MANGO Studio is a separate browser UI for that API.
 
 ![Deployment: one host PC with one MANGO Host session per QNX target over industrial Ethernet, and an optional strategic AI model reached by each supervisor](docs/img/deployment.svg)
 
-Everything the target needs to protect critical applications runs locally. MANGO Host, Studio, the Internet and a language model are optional. The model, if enabled, only diagnoses unresolved failures and proposes rules; it never sets limits ([details](docs/ai-strategic-only.md)). A live model call from the target is not yet verified; it is tested with mock and replay providers.
+Everything the target needs to protect critical applications runs on the target. The Host, Studio, the network and a language model are optional. The model only diagnoses unresolved failures and proposes rules, and never sets a limit ([details](docs/ai-strategic-only.md)).
 
 ## Results
 
@@ -50,14 +65,18 @@ Six cockpit programs ran on the laptop over an eight-minute route with six stops
 | Policy on the same route | Mean domain RAM¹ | Saved vs. static | Route cache hits | Uploads | Rear view within 2 s |
 |---|---:|---:|---:|---:|---:|
 | [Static partitions](docs/sessions/sdv/sdv-20261212-151246-static/summary.json) | 3,236.35 MiB | reference | 29.9% | 6/6 | 6/6 |
-| [Reactive MANGO](docs/sessions/sdv/sdv-20261212-144605-memgov/summary.json) | 2,876.68 MiB | 360 MiB (11.11%) | 86.4% | 5/6 | 6/6 |
+| [Reactive MANGO, 8% reserve](docs/sessions/sdv/sdv-20261212-144605-memgov/summary.json) | 2,876.68 MiB | 360 MiB (11.11%) | 86.4% | 5/6 | 6/6 |
+| [Reactive MANGO, 15% reserve](docs/sessions/sdv/sdv-20261215-131118-memgov-reactive-test-s7-r1/summary.json) | 2,666.81 MiB | 570 MiB (17.60%) | 54.0% | 6/6 | 6/6 |
 | [MANGO with a learned rule](docs/sessions/sdv/sdv-20261212-150411-rules/summary.json) | 2,972.63 MiB | **264 MiB (8.15%)** | **89.3%** | **6/6** | **6/6** |
 
-¹ Whole-machine usage minus the simulated reservation. Each row links to the first of two runs on route seed 7. Including the reservation, the saving is 4.22% of whole-machine usage. [Method, repeats and limitations](docs/sdv-experiment.md).
+¹ Whole-machine usage minus the simulated reservation. Each row links to the first of two runs on route seed 7. Including the reservation, the saving is 4.22% of whole-machine usage for the learned rule. [Method, repeats and limitations](docs/sdv-experiment.md).
 
-Reactive control saved the most RAM but missed one upload. The learned rule completed all six.
+Reactive control with the default 8% map-cache reserve missed one upload. With a 15% reserve it completed all six uploads in all four runs that finished (two routes, two runs each), at the price of a smaller route cache. The learned rule completed all six and kept the cache hits at 89.3%. [Why the reserve matters, and the discarded run](docs/sdv-experiment.md#7-reactive-mango-with-a-larger-reserve-completes-every-upload).
 
-On a second route (seed 99), reactive control completed 4/6 uploads with 31 uploader allocation failures; the [rule learned on seed 7](docs/sessions/sdv/sdv-20261212-180004-rules-heldout-hardened/summary.json) completed 6/6 with none. In a [separate run](docs/sessions/sdv/sdv-20261212-180839-learn-disconnect-t200/) we stopped the supervisor and agent at 200 s: the resource manager kept applying the rule locally, with 6/6 uploads and 6/6 rear views. Each seed 99 test ran once.
+Two more tests, each run once:
+
+- On a second route (seed 99), reactive control completed 4/6 uploads with 31 uploader allocation failures. The [rule learned on seed 7](docs/sessions/sdv/sdv-20261212-180004-rules-heldout-hardened/summary.json) completed 6/6 with none.
+- In a [run where we stopped](docs/sessions/sdv/sdv-20261212-180839-learn-disconnect-t200/) the supervisor and agent at 200 s, the resource manager kept applying the rule locally: 6/6 uploads and 6/6 rear views.
 
 ### Cluster stress test
 
@@ -68,11 +87,11 @@ A cluster allocates a frame buffer while other processes leak or spike. The tabl
 | [QNX x86_64, AMD laptop](docs/sessions/baremetal-amd/cockpit-report.md) | 1,733 | **0** |
 | [QNX Arm64, QEMU](docs/sessions/qemu-aarch64/cockpit-report.md) | 1,711 | **0** |
 
-In a [capacity sweep](docs/sessions/ram-sweep/capacity.md), a different workload in QEMU, the smallest guest that still met the contract went from 768 MiB (static) to 512 MiB (adaptive).
+In a [capacity sweep](docs/sessions/ram-sweep/capacity.md) with a different workload in QEMU, the smallest guest that still met the contract went from 768 MiB (static) to 512 MiB (adaptive).
 
 ### Latency cost
 
-The [latency benchmark](docs/latency-benchmark.md) ran a 60 fps renderer and three cache services with MANGO off and on: three alternating 30 s trials on the laptop. Mean request p99 was 570.8 µs off and 542.7 µs on. The ranges overlap, so the difference is noise, and no renderer frame was missed. MANGO shrinks the caches on purpose, which cost up to 4.5% of cache hits.
+The [latency benchmark](docs/latency-benchmark.md) ran a 60 fps renderer and three cache services with MANGO off and on, in three alternating 30 s trials on the laptop, twice. Mean request p99 was 570.8 µs off and 542.7 µs on in the first run, 565.4 µs and 555.0 µs in the second. In both the ranges overlap, so we read the difference as noise, and with MANGO on no renderer frame was missed. MANGO shrinks the caches on purpose, which cost up to 4.5% of cache hits.
 
 ## Try it
 
@@ -86,7 +105,7 @@ Start-Process .build\studio\mango-host.exe 'replay docs\sessions\battery\cockpit
 .build\studio\mango-studio.exe --open
 ```
 
-The build also runs the MANGO Host tests and 10 C/C++ suites. `mango-host` serves the replay on `127.0.0.1:7340`; `mango-studio` opens the UI in the browser on `127.0.0.1:7341` and relays to it. Watch free RAM as a media indexer leaks, and the decisions applied once an OTA request arrives at 25 s.
+The build also runs the Host tests and 10 C suites. `mango-host` serves the replay on `127.0.0.1:7340`. `mango-studio` opens the UI on `127.0.0.1:7341` and relays to it. You can watch free RAM fall as a media indexer leaks, then the decisions applied when an OTA request arrives at 25 s.
 
 ![MANGO Studio showing the managed cockpit run](docs/img/mango-studio.png)
 
@@ -108,7 +127,7 @@ powershell -ExecutionPolicy Bypass -File scripts\demo.ps1
 
 `demo.ps1` boots a private x86_64 guest, deploys MANGO, runs the integration checks, compares the stress test with enforcement off and on, simulates controller hangs and checks a restart. The report is `sessions\demo-<stamp>\demo-report.md`.
 
-For your own target, use `scripts\deploy.ps1 -HostAddress <target>` or the [MANGO standalone bundle](docs/standalone.md), and watch it live:
+For your own target, use `scripts\deploy.ps1 -HostAddress <target>` or the [standalone bundle](docs/standalone.md), and watch it live:
 
 ```powershell
 .build\studio\mango-host.exe live --host <target> --no-optimizer --record manual
@@ -130,26 +149,39 @@ From the repository root, on an idle QNX target with root SSH:
   -TestScripts scripts/target/test-cluster.sh
 ```
 
-The [test runner](docs/test-runner.md) cross-compiles, copies the binaries to the target, runs the script with MANGO off and on, and brings the results back. `-MangoMode` takes `off`, `on` or `both` (alternating order); add `-Trials 3` to repeat, `-TestArgs 10` to pass arguments, or several scripts to `-TestScripts`.
+The [test runner](docs/test-runner.md) cross-compiles, copies the binaries to the target, runs the script with MANGO off and on, and brings the results back. `-MangoMode` takes `off`, `on` or `both` (alternating order). Add `-Trials 3` to repeat, `-TestArgs 10` to pass arguments, or several scripts to `-TestScripts`.
 
 ## Tests
 
-| Run | Result | Duration |
+| Run | Result | Time |
 |---|---|---:|
-| Windows host | 10 C suites and 72 Studio cases passed | 19.21 s, excluding compilation |
-| QNX 8.0 on the AMD laptop | 65 integration, 99 standalone and 53 advisor checks passed | 3 min 34 s, prebuilt binaries |
-| Latency A/B | passed, p99 within noise | about 5 min |
-| Scenario battery | 10 scenarios, 15 runs | 13 min 35 s of workload plus setup |
+| Windows host: MANGO Host, Studio and 10 C suites | 67 Host and Studio tests and 10 C suites pass | 16.7 s, excluding compilation |
+| QNX 8.0 on the AMD laptop | 83 integration, 126 standalone, 74 advisor and 465 session checks pass | 4 min 33 s, excluding the build |
+| Latency A/B | passes in two runs, p99 within noise | 3 min 42 s |
+| Reactive MANGO uploads | 6/6 uploads in 4 of 4 finished drives | about 10 min per drive |
+| Scenario battery | 10 scenarios, 15 runs, every expectation passes | 18 min 53 s |
 
-Runners: `scripts\test-memgov.ps1` (functional), `scripts\run-battery.ps1` (scenarios), `scripts\test-latency.ps1` (latency). The [test inventory](docs/test-inventory.md) lists what each suite checks.
+Runners: `scripts\test-memgov.ps1` (functional), `scripts\run-battery.ps1` (scenarios), `scripts\test-latency.ps1` (latency), `scripts\test-reactive.ps1` (reactive uploads). The [test inventory](docs/test-inventory.md) lists what each suite checks.
+
+## Limitations
+
+- The workloads are synthetic. Results come from one bare-metal AMD laptop and from QEMU guests, not from production applications or an automotive-qualified target.
+- Limits and admission decisions do not reserve RAM or guarantee deadlines. Memory a process maps with `shm_open` does not appear in its private memory, so a per-process cap does not stop it; only the class tier does.
+- The seed 99 route and the supervisor-disconnect run were each tested once.
+- A live language-model call from the target is not verified. The supervisor is tested with mock and replay providers.
+- MANGO Host on the target (`--local`) has run on x86_64 for short sessions only. Arm64 runs in QEMU, which gives no Arm timing.
+
+The [full list](docs/reference.md#limitations) has more.
 
 ## Repository
 
 - [`src/memgov`](src/memgov/), [`src/libmemgov`](src/libmemgov/): resource manager, guard and client library.
 - [`src/supervisor`](src/supervisor/), [`src/agent`](src/agent/), [`src/runtime`](src/runtime/): rule learning, local solver and the `mango` launcher.
-- [`host/memgov-studio`](host/memgov-studio/): Studio (C++17, HiGHS): optimization, recording, replay, reports.
+- [`host/memgov-studio`](host/memgov-studio/): MANGO Host and Studio (C++17, HiGHS): optimization, recording, replay, reports.
 - [`src/sdv`](src/sdv/), [`image`](image/), [`docs/sessions`](docs/sessions/): cockpit workloads, QNX image recipes and recorded runs.
 
 Further reading: [architecture](docs/architecture.md), [control protocol](docs/protocol.md), [QNX API walkthrough](docs/reference.md#how-it-uses-qnx), [bare-metal review](docs/qnx-review.md).
+
+MANGO was developed under the name *memgov*. The old name remains in the device node `/dev/memgov`, the C API (`memgov_*`), environment variables, configuration and script names, the `host/memgov-studio` directory and the recorded sessions, which are kept as recorded.
 
 Released under the [MIT License](LICENSE).

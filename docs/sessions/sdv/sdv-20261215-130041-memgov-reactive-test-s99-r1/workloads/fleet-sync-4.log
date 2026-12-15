@@ -1,0 +1,2 @@
+fleet-sync: leg 994, log 24 MiB, preset 9 (encoder needs 705794571 bytes)
+{"service":"fleet-sync","leg":994,"uploaded":true,"attempts":1,"mem_errors":0,"other_errors":0,"encoder_bytes":705794571,"log_bytes":25165797,"compressed_bytes":2554028,"crc32":2052706991,"wait_ms":718,"compress_ms":22077,"total_ms":24994}

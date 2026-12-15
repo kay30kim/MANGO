@@ -42,7 +42,7 @@ This is the path every target test in the repository follows:
 To do the same by hand:
 
 ```powershell
-powershell -File scripts\build-qnx.ps1 -Target mango,memgov,mangoctl,mango-identify,mango-guard,mango-agent,mango-supervisor,memory_workload,cluster
+powershell -File scripts\build-qnx.ps1 -Target mango,mango-rm,mangoctl,mango-identify,mango-guard,mango-agent,mango-supervisor,memory_workload,cluster
 scp .build\qnx\* config\memgov-standalone.conf config\memgov-supervisor.conf scripts\target\latency-ab.sh root@<target>:/data/home/root/memgov/latency-test/
 ssh root@<target> "cd /data/home/root/memgov/latency-test && chmod 755 * && ./latency-ab.sh 3 30 16777216 64 262144"
 ```
@@ -77,6 +77,25 @@ The p99 of one service varies by about ±20 µs between runs on the AMD laptop, 
 a double-digit percentage change in either direction. Judge the table together with the spread line under
 it: if the OFF and ON ranges overlap, the difference is noise. Use at least 3 trials of 30 s before drawing
 conclusions. The default threshold of 25 % is a regression guard, not a performance claim.
+
+## Recorded results
+
+Two runs on the AMD laptop, each 3 alternating trials of 30 s with the default settings. Both passed. The
+table gives the mean request p99 in µs.
+
+| Service | Run 1 OFF | Run 1 ON | Run 2 OFF | Run 2 ON |
+|---|---:|---:|---:|---:|
+| `memory_workload` | 552.6 | 545.8 | 569.9 | 558.2 |
+| `map-tiles` | 587.6 | 558.2 | 564.1 | 561.5 |
+| `media-thumbs` | 572.3 | 524.1 | 562.2 | 545.2 |
+| **All three** | **570.8** | **542.7** | **565.4** | **555.0** |
+| Change | -4.9% | | -1.9% | |
+
+Run 1 was recorded on December 15 at revision `10d2542`. Run 2 was recorded the same day, after the MANGO rename
+and the Host and Studio split (`565daf4`). In run 2 the p99 ranges were OFF 547-587 µs and ON 534-586 µs over
+9 values each, so they overlap and the difference is noise. Neither condition missed a renderer frame (OFF
+averaged 0.3 late frames per trial, ON 0.0). MANGO ON trimmed the caches to 9.8-13.5 MiB, which cost 1.0-4.5% of
+the hits and 5.5 MiB less free RAM consumed.
 
 ## Why latency can rise under MANGO
 

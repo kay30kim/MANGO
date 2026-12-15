@@ -1,14 +1,15 @@
 # Test inventory and timings
 
-Measured December 13, 2026. The host, target and scenario battery count different things. A suite can contain dozens of assertions, and some target checks exercise code also tested on Windows.
+Measured December 15, 2026. The host, target and scenario battery count different things. A suite can contain dozens of assertions, and some target checks exercise code also tested on Windows.
 
 | Runner | Coverage | Time | Basis |
 |---|---|---:|---|
-| [Windows host](#windows-host) | 10 C executables and 72 cases in one Studio executable | 19.21 s | Measured, binaries already built |
-| [QNX target](#qnx-target) | 65 integration + 99 standalone + 53 advisor checks | 3 min 34 s | Recorded on AMD hardware, including SSH and test setup |
-| [Scenario battery](#scenario-battery) | 10 scenarios, 15 runs | 13 min 35 s | Configured workload time before setup and teardown |
-| [Latency A/B](#latency-ab) | 3 OFF/ON trial pairs of one renderer and three caches | about 5 min | Recorded on AMD hardware, December 15, including SSH and setup |
-| [Delivery van](sdv-experiment.md) | 6 stops per drive, 17 archived drives | 8 min per drive | Configured workload time before setup and teardown |
+| [Windows host](#windows-host) | 10 C executables and 67 cases in one Studio executable | 16.71 s | Measured, binaries already built |
+| [QNX target](#qnx-target) | 83 integration + 126 standalone + 74 advisor + 465 session checks | 4 min 33 s | Recorded on AMD hardware, December 15, including SSH, build-free copy and test setup |
+| [Scenario battery](#scenario-battery) | 10 scenarios, 15 runs | 18 min 53 s | Elapsed on AMD hardware, December 15, prebuilt binaries, including deploy, restarts and recording (815 s is workload time) |
+| [Latency A/B](#latency-ab) | 3 OFF/ON trial pairs of one renderer and three caches | 3 min 42 s | Recorded on AMD hardware, December 15, prebuilt binaries, including SSH and setup |
+| [Reactive uploads](#reactive-uploads) | Reactive MANGO must complete 6/6 uploads on seeds 7 and 99 | about 10 min per drive | Recorded on AMD hardware, December 15, including setup |
+| [Delivery van](sdv-experiment.md) | 6 stops per drive, 22 archived drives | 8 min per drive | Configured workload time before setup and teardown |
 
 ## Windows host
 
@@ -20,17 +21,17 @@ powershell -ExecutionPolicy Bypass -File scripts\build-host.ps1
 
 | Executable | What it checks | Elapsed |
 |---|---|---:|
-| [`memgov_policy_test`](../tests/memgov_policy_test.c) | Policy parsing, pressure levels, leak detection, caps, grants, verified reclaim and journal recovery | 0.032 s |
-| [`memgov_rules_test`](../tests/memgov_rules_test.c) | Rule parsing, shadow evaluation, activation, demotion and ruleset integrity | 0.017 s |
-| [`memgov_agent_test`](../tests/memgov_agent_test.c) | Message parsing, knowledge base integrity and incident investigation | 0.036 s |
-| [`memgov_platform_test`](../tests/memgov_platform_test.c) | Target identification against recorded hardware and emulator probes | 0.030 s |
-| [`memgov_ai_modes_test`](../tests/memgov_ai_modes_test.c) | Runs the supervisor in four AI modes with replayed answers and a mock agent | 9.837 s |
-| [`memgov_solver_test`](../tests/memgov_solver_test.c) | Grid solver decisions against reference cases (92 checks) | 0.072 s |
-| [`memgov_advisor_test`](../tests/memgov_advisor_test.c) | Provider configuration, requests and reply validation (41 checks on Windows) | 0.034 s |
-| [`bounded_cache_test`](../tests/bounded_cache.c) | Cache hits, eviction, capacity changes and allocation failures | 0.117 s |
-| [`buffer_pool_test`](../tests/buffer_pool.c) | Pool bounds, overflow, allocation and reuse | 0.037 s |
-| [`workload_telemetry_test`](../tests/workload_telemetry.c) | Service percentiles, recent samples and failed requests | 0.149 s |
-| [`studio_test`](../host/memgov-studio/tests/studio_test.cpp) | Planning, controller failures, live control, recording and evidence replay (72 cases) | 8.846 s |
+| [`memgov_policy_test`](../tests/memgov_policy_test.c) | Policy parsing, pressure levels, leak detection, caps, grants, verified reclaim and journal recovery | 0.013 s |
+| [`memgov_rules_test`](../tests/memgov_rules_test.c) | Rule parsing, shadow evaluation, activation, demotion and ruleset integrity | 0.010 s |
+| [`memgov_agent_test`](../tests/memgov_agent_test.c) | Message parsing, knowledge base integrity and incident investigation | 0.031 s |
+| [`memgov_platform_test`](../tests/memgov_platform_test.c) | Target identification against recorded hardware and emulator probes | 0.020 s |
+| [`memgov_ai_modes_test`](../tests/memgov_ai_modes_test.c) | Runs the supervisor in four AI modes with replayed answers and a mock agent | 8.631 s |
+| [`memgov_solver_test`](../tests/memgov_solver_test.c) | Grid solver decisions against reference cases (96 checks) | 0.014 s |
+| [`memgov_advisor_test`](../tests/memgov_advisor_test.c) | Provider configuration, requests and reply validation (62 checks on Windows) | 0.064 s |
+| [`bounded_cache_test`](../tests/bounded_cache.c) | Cache hits, eviction, capacity changes and allocation failures | 0.010 s |
+| [`buffer_pool_test`](../tests/buffer_pool.c) | Pool bounds, overflow, allocation and reuse | 0.009 s |
+| [`workload_telemetry_test`](../tests/workload_telemetry.c) | Service percentiles, recent samples and failed requests | 0.010 s |
+| [`studio_test`](../host/memgov-studio/tests/studio_test.cpp) | Planning, controller failures, live control, recording and evidence replay (67 cases) | 7.894 s |
 
 ### Studio case timings
 
@@ -43,98 +44,93 @@ Each row below comes from a **separate invocation** using the case name as a fil
 
 | # | Case filter | Elapsed |
 |---:|---|---:|
-| 1 | `quiet_system_relaxes_tiers_to_their_maximum` | 36 ms |
-| 2 | `growing_background_process_is_contained_to_keep_the_reserve` | 27 ms |
-| 3 | `recurring_normal_peak_lowers_the_normal_tier_when_background_holds_a_lot` | 63 ms |
-| 4 | `freezes_come_first_then_tightening_then_relaxing_then_removals` | 19 ms |
-| 5 | `critical_demand_is_never_traded_away` | 17 ms |
-| 6 | `guards_reject_protected_critical_out_of_bounds_rule_caps_and_repeats` | 19 ms |
-| 7 | `a_cache_fill_is_not_a_trend_but_a_leak_is` | 15 ms |
-| 8 | `a_process_held_at_its_cap_keeps_its_trend` | 13 ms |
-| 9 | `plans_and_models_round_trip_through_json` | 10 ms |
-| 10 | `observe_parses_memgov_samples` | 24 ms |
-| 11 | `cap_below_current_never_fabricates_instant_reclaim` | 62 ms |
-| 12 | `failures_walk_down_one_level_at_a_time` | 24 ms |
-| 13 | `probes_climb_back_one_level_and_back_off_when_they_fail` | 25 ms |
-| 14 | `without_an_advisor_the_solver_is_the_top` | 22 ms |
-| 15 | `deadline_turns_hangs_exceptions_and_errors_into_reasons` | 448 ms |
-| 16 | `hung_planners_cannot_pile_up_threads` | 341 ms |
-| 17 | `adapter_errors_are_safe_and_malformed_plans_cannot_be_truncated` | 13 ms |
-| 18 | `validation_refuses_what_planners_may_not_touch` | 11 ms |
-| 19 | `observation_message_carries_models_and_weights` | 23 ms |
-| 20 | `hedge_shifts_weight_away_from_overshooting_linear_expert` | 14 ms |
-| 21 | `system_drawdown_detects_unmodeled_shm_drain` | 13 ms |
-| 22 | `profile_bank_records_oscillation_drops_and_peaks` | 12 ms |
-| 23 | `ml_propose_returns_valid_plan_and_explanation` | 12 ms |
-| 24 | `openai_contract_accepts_the_studio_observation_and_rejects_unsafe_plans` | 13 ms |
-| 25 | `api_advisor_speaks_chat_completions_and_responses_to_any_endpoint` | 133 ms |
-| 26 | `quiet_system_changes_nothing_but_loosens_tiers` | 17 ms |
-| 27 | `a_leak_gets_a_budget_and_the_reserve_holds` | 21 ms |
-| 28 | `milp_is_never_worse_than_the_grid_it_starts_from` | 59 ms |
-| 29 | `a_leak_held_at_its_budget_keeps_the_budget` | 23 ms |
-| 30 | `never_caps_critical_or_rule_capped_processes` | 11 ms |
-| 31 | `milp_objective_tracks_the_simulation` | 42 ms |
-| 32 | `forty_processes_solve_within_the_time_limit_and_never_lose_to_the_warm_start` | 796 ms |
-| 33 | `milp_never_loses_to_the_grid_on_the_preloaded_cases` | 1474 ms |
-| 34 | `preloaded_cases_score_as_archived` | 1441 ms |
-| 35 | `explicit_request_is_gated_and_never_automatically_queued` | 21 ms |
-| 36 | `legacy_scenarios_cannot_trigger_a_paid_request` | 40 ms |
-| 37 | `pid_reuse_and_stale_health_block_a_new_request` | 83 ms |
-| 38 | `confirmation_requires_new_matching_sample_and_reply_in_either_order` | 104 ms |
-| 39 | `unhealthy_trial_releases_lease_and_stops_planning` | 21 ms |
-| 40 | `replacing_a_trial_requires_explicit_policy_withdrawal` | 18 ms |
-| 41 | `cheaper_forecast_cannot_trade_away_class_service` | 19 ms |
-| 42 | `ties_and_tiny_forecast_changes_are_rejected` | 9 ms |
-| 43 | `identity_includes_start_time_and_ownership` | 32 ms |
-| 44 | `atomic_plan_keeps_identity_and_rejects_rule_caps_or_underflow` | 26 ms |
-| 45 | `ssh_keeps_port_identity_and_pinned_host_file_as_arguments` | 38 ms |
-| 46 | `external_command_preserves_spaces_and_stays_off_the_probe_ladder` | 32 ms |
-| 47 | `paid_actions_require_same_origin_and_json` | 16 ms |
-| 48 | `utc_stamp_matches_known_dates` | 13 ms |
-| 49 | `records_stream_and_exact_csv` | 20 ms |
-| 50 | `keeps_exact_lines_and_pages_by_index` | 30 ms |
-| 51 | `nearest_rank_percentiles` | 11 ms |
-| 52 | `platform_comes_from_memgov_and_legacy_sessions_read_not_recorded` | 23 ms |
-| 53 | `reaction_latency_counts_only_kernel_triggers_and_cpu_adds_up_each_lifetime` | 19 ms |
-| 54 | `forecast_error_compares_the_prediction_with_the_window_that_followed` | 57 ms |
-| 55 | `incomplete_or_contradictory_counters_cannot_be_scored` | 36 ms |
-| 56 | `recorded_cockpit_and_controller_restart_match_the_workload` | 84 ms |
-| 57 | `services_and_the_reclaim_ledger_are_read_and_checked` | 23 ms |
-| 58 | `private_ratio_needs_equal_work_and_independent_pid_samples_inside_each_hold` | 25 ms |
-| 59 | `adaptive_arm_reports_its_limit_and_rejects_impossible_buffers` | 16 ms |
-| 60 | `embedded_battery_parses_and_every_scenario_is_complete` | 16 ms |
-| 61 | `ram_scaling_keeps_the_reference_vm_unchanged_and_scales_marked_sizes` | 21 ms |
-| 62 | `lookup_and_evaluate_follow_dotted_paths` | 18 ms |
-| 63 | `workload_commands_detach_and_substitute_seconds` | 31 ms |
-| 64 | `a_green_counter_requires_the_right_mode_workload_and_duration` | 27 ms |
-| 65 | `rejudges_every_archived_scenario_from_raw_evidence` | 314 ms |
-| 66 | `runs_every_mode_once_per_round_and_balances_start_position` | 39 ms |
-| 67 | `pairs_within_scenario_and_round_even_after_failed_expectations` | 15 ms |
-| 68 | `lower_is_better_metrics_give_a_reduction_factor_and_a_criterion` | 30 ms |
-| 69 | `lowest_proven_capacity_and_saving_with_errors_kept_apart` | 81 ms |
-| 70 | `sdv_report_reproduces_the_archived_summary` | 190 ms |
-| 71 | `evidence_arithmetic_matches_python` | 30 ms |
-| 72 | `verify_evidence_replays_an_archived_campaign` | 815 ms |
+| 1 | `quiet_system_relaxes_tiers_to_their_maximum` | 10 ms |
+| 2 | `growing_background_process_is_contained_to_keep_the_reserve` | 22 ms |
+| 3 | `recurring_normal_peak_lowers_the_normal_tier_when_background_holds_a_lot` | 24 ms |
+| 4 | `freezes_come_first_then_tightening_then_relaxing_then_removals` | 10 ms |
+| 5 | `critical_demand_is_never_traded_away` | 10 ms |
+| 6 | `guards_reject_protected_critical_out_of_bounds_rule_caps_and_repeats` | 13 ms |
+| 7 | `a_cache_fill_is_not_a_trend_but_a_leak_is` | 12 ms |
+| 8 | `a_process_held_at_its_cap_keeps_its_trend` | 10 ms |
+| 9 | `plans_and_models_round_trip_through_json` | 9 ms |
+| 10 | `observe_parses_memgov_samples` | 11 ms |
+| 11 | `cap_below_current_never_fabricates_instant_reclaim` | 12 ms |
+| 12 | `solver_failure_and_recovery_preserve_fallback_and_backoff` | 12 ms |
+| 13 | `without_an_advisor_the_solver_is_the_top` | 14 ms |
+| 14 | `deadline_turns_hangs_exceptions_and_errors_into_reasons` | 434 ms |
+| 15 | `hung_planners_cannot_pile_up_threads` | 348 ms |
+| 16 | `validation_refuses_what_planners_may_not_touch` | 19 ms |
+| 17 | `hedge_shifts_weight_away_from_overshooting_linear_expert` | 12 ms |
+| 18 | `system_drawdown_detects_unmodeled_shm_drain` | 11 ms |
+| 19 | `profile_bank_records_oscillation_drops_and_peaks` | 11 ms |
+| 20 | `sha256_evidence_digest_matches_known_vectors` | 14 ms |
+| 21 | `quiet_system_changes_nothing_but_loosens_tiers` | 13 ms |
+| 22 | `a_leak_gets_a_budget_and_the_reserve_holds` | 28 ms |
+| 23 | `milp_is_never_worse_than_the_grid_it_starts_from` | 52 ms |
+| 24 | `a_leak_held_at_its_budget_keeps_the_budget` | 21 ms |
+| 25 | `never_caps_critical_or_rule_capped_processes` | 11 ms |
+| 26 | `milp_objective_tracks_the_simulation` | 45 ms |
+| 27 | `forty_processes_solve_within_the_time_limit_and_never_lose_to_the_warm_start` | 819 ms |
+| 28 | `milp_never_loses_to_the_grid_on_the_preloaded_cases` | 1688 ms |
+| 29 | `preloaded_cases_score_as_archived` | 1612 ms |
+| 30 | `ssh_keeps_port_identity_and_pinned_host_file_as_arguments` | 15 ms |
+| 31 | `tactical_advisor_commands_are_retired_before_any_connection` | 13 ms |
+| 32 | `solver_rejects_stale_pid_identity_and_local_ownership` | 12 ms |
+| 33 | `control_actions_require_same_origin` | 12 ms |
+| 34 | `utc_stamp_matches_known_dates` | 15 ms |
+| 35 | `records_stream_and_exact_csv` | 20 ms |
+| 36 | `keeps_exact_lines_and_pages_by_index` | 11 ms |
+| 37 | `nearest_rank_percentiles` | 11 ms |
+| 38 | `platform_comes_from_memgov_and_legacy_sessions_read_not_recorded` | 30 ms |
+| 39 | `reaction_latency_counts_only_kernel_triggers_and_cpu_adds_up_each_lifetime` | 25 ms |
+| 40 | `forecast_error_compares_the_prediction_with_the_window_that_followed` | 28 ms |
+| 41 | `incomplete_or_contradictory_counters_cannot_be_scored` | 16 ms |
+| 42 | `recorded_cockpit_and_controller_restart_match_the_workload` | 90 ms |
+| 43 | `services_and_the_reclaim_ledger_are_read_and_checked` | 21 ms |
+| 44 | `private_ratio_needs_equal_work_and_independent_pid_samples_inside_each_hold` | 13 ms |
+| 45 | `adaptive_arm_reports_its_limit_and_rejects_impossible_buffers` | 13 ms |
+| 46 | `embedded_battery_parses_and_every_scenario_is_complete` | 12 ms |
+| 47 | `long_cockpit_is_opt_in_and_has_bounded_whole_cycles` | 12 ms |
+| 48 | `ram_scaling_keeps_the_reference_vm_unchanged_and_scales_marked_sizes` | 11 ms |
+| 49 | `lookup_and_evaluate_follow_dotted_paths` | 11 ms |
+| 50 | `workload_commands_detach_and_substitute_seconds` | 11 ms |
+| 51 | `a_green_counter_requires_the_right_mode_workload_and_duration` | 11 ms |
+| 52 | `long_cockpit_rejects_missing_service_events_and_failed_services` | 14 ms |
+| 53 | `rejudges_every_archived_scenario_from_raw_evidence` | 229 ms |
+| 54 | `runs_every_mode_once_per_round_and_balances_start_position` | 13 ms |
+| 55 | `rejects_unresolved_workload_variables_before_starting_battery` | 16 ms |
+| 56 | `pairs_within_scenario_and_round_even_after_failed_expectations` | 10 ms |
+| 57 | `lower_is_better_metrics_give_a_reduction_factor_and_a_criterion` | 13 ms |
+| 58 | `lowest_proven_capacity_and_saving_with_errors_kept_apart` | 26 ms |
+| 59 | `sdv_report_reproduces_the_archived_summary` | 105 ms |
+| 60 | `evidence_arithmetic_matches_python` | 13 ms |
+| 61 | `verify_evidence_replays_an_archived_campaign` | 559 ms |
+| 62 | `host_api_requires_its_bearer_token` | 22 ms |
+| 63 | `host_api_without_a_token_keeps_the_origin_check_and_has_no_ui` | 14 ms |
+| 64 | `host_listens_on_loopback_or_requires_a_token` | 12 ms |
+| 65 | `local_transport_runs_commands_here_without_ssh` | 11 ms |
+| 66 | `studio_relays_api_calls_to_the_host_with_the_token` | 17 ms |
+| 67 | `studio_reports_an_unreachable_host_and_rejects_unsafe_options` | 2053 ms |
 
 ## QNX target
 
-The December 13 run on the AMD laptop (revision `272e060`) started at 03:09:45 and finished at 03:13:19 with exit code 0. It used prebuilt binaries. The log has timestamps for the entire command only, so individual target durations are unavailable.
+The December 15 run on the AMD laptop started from the current tree: it rebuilt every test program, copied them to the target and ran all suites with exit code 0. The log has no per-suite timestamps.
 
 | Suite | Passed | Scope |
 |---|---:|---|
-| [Integration](../tests/memgov_integration_test.c) | 65/65 | Kernel limits, recovery, leases, admission, reclaim, privileges and platform probes |
-| [Standalone](../tests/memgov_run_test.c) | 99/99 | Startup, managed workloads, supervisor recovery, solver and provider modes, shutdown and cleanup |
-| [Advisor](../tests/memgov_advisor_test.c) | 53/53 | Provider contract plus QNX worker timeouts, cancellation and mocked API exchanges |
+| [Integration](../tests/memgov_integration_test.c) | 83/83 | Kernel limits, recovery, leases, admission, reclaim, privileges, ruleset replacement and platform probes |
+| [Standalone](../tests/memgov_run_test.c) | 126/126 | Startup, managed workloads, supervisor recovery, solver and provider modes, shutdown and cleanup |
+| [Advisor](../tests/memgov_advisor_test.c) | 74/74 | Provider contract plus QNX worker timeouts, cancellation and mocked API exchanges |
+| [Session](../tests/memgov_session_test.c) | 465/465 | C recording, replay, reports, and the HTTP server that shares the Studio screen from the target |
 
-Use a dedicated test target with SSH access and stop any existing MANGO runtime first. The script deploys test programs and exercises process failures. Omit `-NoBuild` to rebuild. The earlier [Arm64 run](sessions/qemu-aarch64/) used the 48-check integration suite.
+Use a dedicated test target with SSH access and stop any existing MANGO runtime first. The script deploys test programs and exercises process failures. Omit `-NoBuild` to rebuild. The earlier [Arm64 run](sessions/qemu-aarch64/) used the 48-check integration suite. Keep some free space on the target's `/persist` partition: a full disk makes the copy step fail.
 
 ```powershell
 scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 ```
 
 <details>
-<summary>All 217 passing checks in execution order, transcribed from the target log</summary>
-
+<summary>The 283 named checks of the first three suites in execution order, transcribed from the target log (the session suite prints one total)</summary>
 
 **engine unit tests on the target**
 
@@ -142,9 +138,9 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 
 **start**
 
-2. /dev/memgov is registered
+2. /dev/MANGO is registered
 3. status is valid JSON with exact totals
-4. cat /dev/memgov shows a status table
+4. cat /dev/MANGO shows a status table
 5. qnxuser cannot run root-only mangoctl from root home (expected: permission denied)
 
 **leak containment (media-indexer leaks 20 MiB/s as qnxuser)**
@@ -169,7 +165,7 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 **stop restores limits**
 
 16. MANGO exits cleanly and restores limits
-17. /dev/memgov is gone
+17. /dev/MANGO is gone
 18. released leaker can allocate again
 
 **control lease (fallback when the host controller stops)**
@@ -199,210 +195,279 @@ scripts\test-memgov.ps1 -HostAddress <target> -NoBuild
 **limit ownership: original limits, process identity, torn journal**
 
 31. test processes start with their own soft data limits (400 MiB, 32 MiB) and a readable start time
-32. the 64 MiB budget caps the process that had 400 MiB (minus the .bss/stack gap)
-33. a stricter limit the process already had (32 MiB) is kept, not loosened to the budget
-34. a clean stop puts back the original 400 MiB (not unlimited) and the original tier
-35. and leaves the stricter 32 MiB limit as it was
-36. a killed MANGO leaves its 64 MiB cap behind
-37. the next MANGO restores the original 400 MiB from the journal
-38. mango-guard restores the journaled originals of a killed MANGO
-39. stopping the guard leaves the original 400 MiB
-40. a journal entry with another start time is not touched (PID reuse)
-41. the same entry with the right start time is restored (to the journaled 100 MiB original)
-42. a torn journal is reported unreadable and nothing is touched
+32. cannot start enforcement with an unwritable configured journal
+33. failed journal leaves original data and freemem limits in force
+34. loss of a live journal rejects the in-flight cap and restores prior limits
+35. the 64 MiB budget caps the process that had 400 MiB (minus the .bss/stack gap)
+36. a competing guard cannot recover a live owner's journal or remove its limits
+37. a stricter limit the process already had (32 MiB) is kept, not loosened to the budget
+38. a clean stop puts back the original 400 MiB (not unlimited) and the original tier
+39. and leaves the stricter 32 MiB limit as it was
+40. a killed MANGO leaves its 64 MiB cap behind
+41. the next MANGO restores the original 400 MiB from the journal
+42. mango-guard restores the journaled originals of a killed MANGO
+43. stopping the guard leaves the original 400 MiB
+44. a journal entry with another start time is not touched (PID reuse)
+45. the same entry with the right start time is restored (to the journaled 100 MiB original)
+46. a torn journal is reported unreadable and nothing is touched
+47. unreadable journal survives shutdown for inspection
 
 **admission and verified reclaim (DCMD_MEMGOV_REQUEST, MEMGOV_EVENT_RECLAIM)**
 
-43. a request beyond the headroom makes MANGO ask the idle service for memory
-44. the release is verified: credited = min(acknowledged, private-memory drop) > 0
-45. the request is granted after the verified release, above the reserve
-46. the grant raises the 16 MiB budget for the busy phase
-47. the service gives the grant back after its busy phase and is back under its budget
-48. the requester did all its work with the full working set
+48. a request beyond the headroom makes MANGO ask the idle service for memory
+49. the release is verified: credited = min(acknowledged, private-memory drop) > 0
+50. the request is granted after the verified release, above the reserve
+51. the grant raises the 16 MiB budget for the busy phase
+52. the service gives the grant back after its busy phase and is back under its budget
+53. the requester did all its work with the full working set
 
 **target unit tests, platform, hardening and shm orphan detection**
 
-49. learned-rule engine tests pass on QNX
-50. agent investigator & KB tests pass on QNX
-51. mango-identify classifies the live QNX target platform
-52. io_unblock replies EINTR immediately when a blocked stream reader is signaled
-53. mangoctl fault resume-memgov unfreezes a SIGSTOPd MANGO without opening /dev/memgov
-54. expired-lease takeover reverts old remote tier before granting the new lease
-55. mango-agent detects an unmapped /dev/shmem orphan via DCMD_PROC_MAPINFO
-56. MANGO dispatch channel uses _NTO_CHF_FIXED_PRIORITY (no priority inversion)
-57. MANGO locks unused root abilities via QNX procmgr_ability()
+54. learned-rule engine tests pass on QNX
+55. agent investigator & KB tests pass on QNX
+56. mango-identify classifies the live QNX target platform
+
+**authenticated ruleset replacement on the live resource manager**
+
+57. fenced controller receives a complete token
+58. local deployment blocked by a live controller
+59. holder can install a shadow rule
+60. same live ruleset is idempotent
+61. same version cannot change content
+62. empty ruleset retains its version against rollback
+63. released token cannot retry or deploy as a local administrator
+64. partial token cannot become a local deployment
+65. truncated rulesets rejected
+66. failed updates leave live state intact and local administration available
+67. live plan rejects a replay against changed tiers
+68. a two-tier batch consumes one decision and the third batch is rate limited
+69. live-plan release restores both configured tiers
+70. io_unblock replies EINTR immediately when a blocked stream reader is signaled
+71. mangoctl fault resume-MANGO unfreezes a SIGSTOPd MANGO without opening /dev/MANGO
+72. expired-lease takeover reverts old remote tier before granting the new lease
+73. mango-agent detects an unmapped /dev/shmem orphan via DCMD_PROC_MAPINFO
+74. MANGO reports a fixed-priority dispatch channel
+75. MANGO locks unused root abilities via QNX procmgr_ability()
 
 **least privilege: MANGO as qnxuser governs a root process (procmgr_ability allowlist)**
 
-58. MANGO -u runs as uid 1000 with the locked non-root ability allowlist
-59. as uid 1000 it still freezes a leaking root process (RLIMIT_PEER) and journals it
-60. the leak freeze also caps RLIMIT_AS (thread stacks, shared memory) and journals it
-61. the RLIMIT_DATA value leaves out what PRIVATE_MEM counts but RLIMIT_DATA does not (data_gap)
-62. the frozen root leaker stops growing
-63. a clean stop as uid 1000 restores DATA, FREEMEM and AS on the root process
+76. MANGO -u runs as uid 1000 with the locked non-root ability allowlist
+77. as uid 1000 it still freezes a leaking root process (RLIMIT_PEER) and journals it
+78. the leak freeze also caps RLIMIT_AS (thread stacks, shared memory) and journals it
+79. the RLIMIT_DATA value leaves out what PRIVATE_MEM counts but RLIMIT_DATA does not (data_gap)
+80. the frozen root leaker stops growing
+81. a clean stop as uid 1000 restores DATA, FREEMEM and AS on the root process
 
 **mango-guard gives up: the static RLIMIT_FREEMEM tiers stay (layer 1 keeps protecting)**
 
-64. after giving up the guard keeps the tiers and lifts only the per-process caps
-65. a MANGO started later still restores the kept tiers from the journal
+82. after giving up the guard keeps the tiers and lifts only the per-process caps
+83. a MANGO started later still restores the kept tiers from the journal
 
-**memgov-run-test**
+**launcher and standalone runtime (`memgov-run-test`)**
 
-66. help without starting services
-67. invalid CLI rejected
-68. missing configuration leaves no controller
-69. offline local startup, including quoted data path
-70. MANGO is responding
-71. launcher registration is visible while running
-72. duplicate launcher rejected across data directories
-73. duplicate start leaves running controller intact
-74. real managed workload completes
-75. workload follows MANGO and preserves results
-76. local policy reduces the requested cache capacity
-77. guard restarts killed MANGO and local supervisor reconnects
-78. launcher exits with expected status
-79. MANGO resource removed after stop
-80. no owned services left running
-81. owned agent socket removed
-82. knowledge survives shutdown
-83. capture original data limit
-84. restart with existing knowledge directory
-85. local policy enforces a real process memory limit
-86. inject supervisor crash
-87. supervisor failure keeps MANGO's basic policy running
-88. launcher exits with expected status
-89. MANGO resource removed after stop
-90. no owned services left running
-91. owned agent socket removed
-92. shutdown restores the exact original memory limit
-93. partial startup failure cleans up MANGO
-94. partial startup failure cleans up agent socket
-95. start after failed startup
-96. inject guard crash
-97. dead guard does not leave an orphan MANGO
-98. guard crash cleanup restores process limits
-99. start after guard crash
-100. inject agent crash
-101. agent failure keeps MANGO's basic policy running
-102. launcher exits with expected status
-103. MANGO resource removed after stop
-104. no owned services left running
-105. owned agent socket removed
-106. start a separately owned MANGO
-107. launcher refuses to take over a separately owned MANGO
-108. separate owner can still stop its MANGO
-109. existing socket path is preserved
-110. standalone starts with the configured advisor provider
-111. real grant denial triggers advisor incident analysis
-112. configured advisor produces the expected result or fallback
-113. local control and lease renewal continue while the advisor waits
-114. validated AI proposal reaches QNX in shadow mode
-115. launcher exits with expected status
-116. MANGO resource removed after stop
-117. no owned services left running
-118. owned agent socket removed
-119. standalone starts with the configured advisor provider
-120. real grant denial triggers advisor incident analysis
-121. configured advisor produces the expected result or fallback
-122. local control and lease renewal continue while the advisor waits
-123. launcher exits with expected status
-124. MANGO resource removed after stop
-125. no owned services left running
-126. owned agent socket removed
-127. standalone starts with the configured advisor provider
-128. real grant denial triggers advisor incident analysis
-129. configured advisor produces the expected result or fallback
-130. local control and lease renewal continue while the advisor waits
-131. launcher exits with expected status
-132. MANGO resource removed after stop
-133. no owned services left running
-134. owned agent socket removed
-135. standalone starts with the configured advisor provider
-136. real grant denial triggers advisor incident analysis
-137. configured advisor produces the expected result or fallback
-138. local control and lease renewal continue while the advisor waits
+84. help without starting services
+85. invalid CLI rejected
+86. missing configuration leaves no controller
+87. offline local startup, including quoted data path
+88. MANGO is responding
+89. launcher registration is visible while running
+90. duplicate launcher rejected across data directories
+91. duplicate start leaves running controller intact
+92. real managed workload completes
+93. workload follows MANGO and preserves results
+94. local policy reduces the requested cache capacity
+95. guard restarts killed MANGO and local supervisor reconnects
+96. launcher exits with expected status
+97. MANGO resource removed after stop
+98. no owned services left running
+99. owned agent socket removed
+100. knowledge survives shutdown
+101. capture original data limit
+102. restart with existing knowledge directory
+103. local policy enforces a real process memory limit
+104. local supervisor uses a direct socket and holds the lease
+105. suspend agent with the connection open
+106. resume the same agent
+107. governor keeps sampling and expires the lease during agent silence
+108. the local process limit survives lease expiry
+109. supervisor detects silence, reconnects and reacquires control without a governor restart
+110. inject supervisor crash
+111. supervisor failure keeps MANGO's basic policy running
+112. launcher exits with expected status
+113. MANGO resource removed after stop
+114. no owned services left running
+115. owned agent socket removed
+116. shutdown restores the exact original memory limit
+117. partial startup failure cleans up MANGO
+118. partial startup failure cleans up agent socket
+119. start after failed startup
+120. inject guard crash
+121. dead guard does not leave an orphan MANGO
+122. guard crash cleanup restores process limits
+123. start after guard crash
+124. inject agent crash
+125. agent failure keeps MANGO's basic policy running
+126. launcher exits with expected status
+127. MANGO resource removed after stop
+128. no owned services left running
+129. owned agent socket removed
+130. start a separately owned MANGO
+131. launcher refuses to take over a separately owned MANGO
+132. separate owner can still stop its MANGO
+133. existing socket path is preserved
+134. standalone starts with the configured advisor provider
+135. real grant denial triggers advisor incident analysis
+136. configured advisor produces the expected result or fallback
+137. local control and lease renewal continue while the advisor waits
+138. validated AI proposal reaches QNX in shadow mode
 139. launcher exits with expected status
 140. MANGO resource removed after stop
 141. no owned services left running
 142. owned agent socket removed
-143. advisor runs restore the original process memory limit
-144. capture limit before C solver test
-145. standalone C solver starts without the studio or an advisor
-146. C solver contains real growth through the agent and QNX RLIMIT_DATA
-147. solver computation keeps lease renewal running
-148. fenced test controller preempts the solver
-149. preemption removes solver caps
-150. read fresh command timestamp
-151. cap command rejects an old fencing token
-152. cap command rejects stale telemetry
-153. cap command rejects reused process identity
-154. cap command rejects a changed executable
-155. cap command rejects a changed policy
-156. cap command rejects a limit below current usage
-157. cap command leaves protected or unmanaged services alone
-158. fresh fenced command enforces the requested cap
-159. test controller releases its lease
-160. lease release restores the exact original limit
-161. launcher exits with expected status
-162. MANGO resource removed after stop
-163. no owned services left running
-164. owned agent socket removed
+143. standalone starts with the configured advisor provider
+144. real grant denial triggers advisor incident analysis
+145. configured advisor produces the expected result or fallback
+146. local control and lease renewal continue while the advisor waits
+147. launcher exits with expected status
+148. MANGO resource removed after stop
+149. no owned services left running
+150. owned agent socket removed
+151. standalone starts with the configured advisor provider
+152. real grant denial triggers advisor incident analysis
+153. configured advisor produces the expected result or fallback
+154. local control and lease renewal continue while the advisor waits
+155. launcher exits with expected status
+156. MANGO resource removed after stop
+157. no owned services left running
+158. owned agent socket removed
+159. standalone starts with the configured advisor provider
+160. real grant denial triggers advisor incident analysis
+161. configured advisor produces the expected result or fallback
+162. local control and lease renewal continue while the advisor waits
+163. launcher exits with expected status
+164. MANGO resource removed after stop
+165. no owned services left running
+166. owned agent socket removed
+167. advisor runs restore the original process memory limit
+168. status reports a stopped launcher
+169. stop is idempotent and restart requires a running launcher
+170. capture limit before detached startup
+171. default startup returns only after the detached services are ready
+172. status finds the daemon without its config paths
+173. daemon has its own session and process group after the caller exits
+174. deliver terminal hangup to detached launcher
+175. terminal hangup leaves detached control running
+176. detached runtime enforces its chosen policy
+177. read controller before command restart
+178. restart acknowledges a fresh controller with an active local lease
+179. restart retains config paths and persistent knowledge
+180. inject detached agent failure
+181. status exposes degraded service health
+182. restart restores a degraded stack
+183. stop works even if the startup config was removed
+184. stop acknowledges after services and registration are removed
+185. command stop restores the exact original process limit
+186. detached startup failure is returned to its caller after cleanup
+187. start detached stack after startup failure
+188. failed restart reports failure and leaves no partial controller
+189. capture limit before C solver test
+190. standalone C solver starts without the studio or an advisor
+191. C solver contains real growth through the agent and QNX RLIMIT_DATA
+192. solver computation keeps lease renewal running
+193. fenced test controller preempts the solver
+194. preemption removes solver caps
+195. read fresh command timestamp
+196. cap command rejects an old fencing token
+197. cap command rejects stale telemetry
+198. cap command rejects reused process identity
+199. cap command rejects a changed executable
+200. cap command rejects a changed policy
+201. cap command rejects a limit below current usage
+202. cap command leaves protected or unmanaged services alone
+203. fresh fenced command enforces the requested cap
+204. test controller releases its lease
+205. lease release restores the exact original limit
+206. launcher exits with expected status
+207. MANGO resource removed after stop
+208. no owned services left running
+209. owned agent socket removed
 
-**memgov-advisor-test**
+**advisor (`memgov-advisor-test`)**
 
-165. advisor accepts the bounded response contract
-166. invalid advisor document rejected before actions
-167. invalid advisor document rejected before actions
-168. invalid advisor document rejected before actions
-169. invalid advisor document rejected before actions
-170. invalid advisor document rejected before actions
-171. invalid advisor document rejected before actions
-172. invalid advisor document rejected before actions
-173. invalid advisor document rejected before actions
-174. invalid advisor document rejected before actions
-175. invalid advisor document rejected before actions
-176. invalid advisor document rejected before actions
-177. invalid advisor document rejected before actions
-178. invalid advisor document rejected before actions
-179. invalid advisor document rejected before actions
-180. invalid advisor document rejected before actions
-181. invalid advisor document rejected before actions
-182. invalid advisor document rejected before actions
-183. invalid advisor document rejected before actions
-184. incomplete Responses reply rejected
-185. Responses refusal rejected
-186. Chat Completions answer extracted
-187. truncated Chat Completions answer rejected
-188. Chat Completions refusal rejected
-189. two Chat Completions answers rejected
-190. non-text Chat Completions content rejected
-191. AI cannot bypass rule grammar or protected targets
-192. AI cannot bypass rule grammar or protected targets
-193. AI cannot bypass rule grammar or protected targets
-194. AI cannot bypass rule grammar or protected targets
-195. valid AI rule starts in shadow mode
-196. AI rule cannot activate without measured shadow evidence
-197. false alarm blocks AI rule promotion
-198. AI rule promotes only after its configured evidence checks
-199. https endpoints of any provider accepted
-200. plain http accepted only to this machine (local model servers)
-201. remote http, user info, quotes, newlines and other schemes refused
-202. OpenAI's endpoint defaults to the archived campaigns' model
-203. another endpoint needs an explicit model
-204. missing key named by ai.key_env produces a bounded error
-205. API header injection rejected
-206. test runs from its directory with a stand-in curl
-207. local provider completes a native C exchange
-208. unread stdin cannot hang the QNX advisor worker
-209. timed-out provider is reaped
-210. oversized output rejected
-211. provider can recover after timeout
-212. asynchronous provider starts independently
-213. shutdown cancels and reaps a running provider
-214. Responses API exchange with OpenAI's defaults (mocked curl, no network)
-215. temporary API request removed
-216. Chat Completions exchange with a keyless local server (mocked curl, no network)
-217. temporary API request removed after the chat exchange
+210. advisor accepts the bounded response contract
+211. invalid advisor document rejected before actions
+212. invalid advisor document rejected before actions
+213. invalid advisor document rejected before actions
+214. invalid advisor document rejected before actions
+215. invalid advisor document rejected before actions
+216. invalid advisor document rejected before actions
+217. invalid advisor document rejected before actions
+218. invalid advisor document rejected before actions
+219. invalid advisor document rejected before actions
+220. invalid advisor document rejected before actions
+221. invalid advisor document rejected before actions
+222. invalid advisor document rejected before actions
+223. invalid advisor document rejected before actions
+224. invalid advisor document rejected before actions
+225. invalid advisor document rejected before actions
+226. invalid advisor document rejected before actions
+227. invalid advisor document rejected before actions
+228. invalid advisor document rejected before actions
+229. incomplete Responses reply rejected
+230. Responses refusal rejected
+231. Chat Completions answer extracted
+232. truncated Chat Completions answer rejected
+233. Chat Completions refusal rejected
+234. two Chat Completions answers rejected
+235. non-text Chat Completions content rejected
+236. AI cannot bypass rule grammar or protected targets
+237. AI cannot bypass rule grammar or protected targets
+238. AI cannot bypass rule grammar or protected targets
+239. AI cannot bypass rule grammar or protected targets
+240. valid AI rule starts in shadow mode
+241. AI rule cannot activate without measured shadow evidence
+242. one measured hit is insufficient for an AI rule
+243. false alarm blocks AI rule promotion
+244. AI rule promotes only after its stricter evidence floor
+245. mined rule begins in shadow
+246. deterministic mining retains configured promotion threshold
+247. strategic improvements are accepted as bounded advice
+248. invalid strategic improvement is rejected
+249. strategic improvements cannot exceed the bounded count
+250. strategic diagnosis persists and reloads after restart
+251. open scratch memory file for corruption test
+252. corrupt strategic memory is ignored
+253. same AI rule reuses its persistent candidate identity
+254. rule measurements survive reload of the checked candidate knowledge file
+255. parse historical diagnosis
+256. historical diagnosis retrieves measured rule outcomes
+257. changed version cannot inherit old outcome attribution
+258. changed body cannot inherit old outcome attribution
+259. parse legacy diagnosis without rule version
+260. legacy diagnosis cannot claim measured outcomes without version evidence
+261. confirmed solver change preserves holdoff
+262. uncertain delivery preserves solver holdoff
+263. reclaim refusal cannot cancel solver holdoff
+264. explicit solver refusal permits fresh recomputation
+265. https endpoints of any provider accepted
+266. plain http accepted only to this machine (local model servers)
+267. remote http, user info, quotes, newlines and other schemes refused
+268. OpenAI's endpoint defaults to the archived campaigns' model
+269. another endpoint needs an explicit model
+270. missing key named by ai.key_env produces a bounded error
+271. API header injection rejected
+272. test runs from its directory with a stand-in curl
+273. local provider completes a native C exchange
+274. unread stdin cannot hang the QNX advisor worker
+275. timed-out provider is reaped
+276. oversized output rejected
+277. provider can recover after timeout
+278. asynchronous provider starts independently
+279. shutdown cancels and reaps a running provider
+280. Responses API exchange with OpenAI's defaults (mocked curl, no network)
+281. temporary API request removed
+282. Chat Completions exchange with a keyless local server (mocked curl, no network)
+283. temporary API request removed after the chat exchange
 
 </details>
 
@@ -423,7 +488,26 @@ Recorded on the AMD laptop (revision `10d2542`, 3 trials of 30 s, mean per trial
 | `media-thumbs` | 572.3 us | 524.1 us | -8.4 % |
 | All three | 570.8 us | 542.7 us | -4.9 % |
 
-The p99 ranges overlap (OFF 540-637 us, ON 497-568 us), so the differences are noise. Neither condition missed a renderer frame. MANGO ON trimmed the caches to 9.8-13.5 MiB, which cost 0.1-4.5 % of the hits and 5.2 MiB less free RAM consumed.
+The p99 ranges overlap (OFF 540-637 us, ON 497-568 us), so the differences are noise. A second run the same day, after the rename and the Host/Studio split, gave 565.4 us OFF and 555.0 us ON (-1.9 %), again with overlapping ranges; see [the latency benchmark](latency-benchmark.md#recorded-results). Neither condition missed a renderer frame. MANGO ON trimmed the caches to 9.8-13.5 MiB, which cost 0.1-4.5 % of the hits and 5.2 MiB less free RAM consumed.
+
+## Reactive uploads
+
+[`scripts\test-reactive.ps1`](../scripts/test-reactive.ps1) runs the [delivery-van drive](sdv-experiment.md) with reactive MANGO (no learned rules, no planner, a 15% map-cache reserve) once per seed and repeat, reads each run with `mango-host sdv-report` and fails if any run completes fewer uploads than it has legs. The uploader's refused allocations are printed for each run and judge the result only with `-MaxRefused`. The default is seeds 7 and 99, two repeats each, about 40 minutes.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\test-reactive.ps1 -HostAddress <target>
+```
+
+Recorded December 15 on the AMD laptop. Every run that finished completed 6/6 uploads:
+
+| Seed | Run | Uploads | Refused allocations |
+|---:|---|---:|---:|
+| 7 | [`131118`](sessions/sdv/sdv-20261215-131118-memgov-reactive-test-s7-r1/summary.json) | 6/6 | 0 |
+| 7 | [`134602`](sessions/sdv/sdv-20261215-134602-memgov-reactive-test-s7-r1/summary.json) | 6/6 | 0 |
+| 99 | [`130041`](sessions/sdv/sdv-20261215-130041-memgov-reactive-test-s99-r1/summary.json) | 6/6 | 3 |
+| 99 | [`135602`](sessions/sdv/sdv-20261215-135602-memgov-reactive-test-s99-r1/summary.json) | 6/6 | 2 |
+
+A fifth drive (seed 7) stalled on the target and is not counted. [Why a 15% reserve, what it costs and the discarded run](sdv-experiment.md#7-reactive-mango-with-a-larger-reserve-completes-every-upload).
 
 ## Scenario battery
 
@@ -446,4 +530,4 @@ The p99 ranges overlap (OFF 540-637 us, ON 497-568 us), so the differences are n
 scripts\run-battery.ps1 -HostAddress <target> -Open
 ```
 
-The runner writes the comparison under `sessions\<stamp>-battery\`. Read the [test audit](test-audit.md) for measurement caveats and the [delivery-van archive](sessions/sdv/) for the separate eight-minute experiment.
+The runner writes the comparison under `sessions\<stamp>-battery\`. The December 15 run on the AMD laptop took 1,133 s from start to finish, exited with code 0, and all 11 judged runs passed their expectations (the 4 baseline runs are recorded, not judged). Read the [test audit](test-audit.md) for measurement caveats and the [delivery-van archive](sessions/sdv/) for the separate eight-minute experiment.
