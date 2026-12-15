@@ -1,52 +1,59 @@
-# Demo video script (2:41)
+# Demo video script (2:55, mockup)
 
-1920×1080, 30 fps, 2:41 (161.4 s), under the 3-minute limit. Two presenters: Nicolas (Valparaíso) explains, Kay (Vancouver) calls, demonstrates and closes. The video is built in Remotion in a local workspace that is not part of this repository.
+1920×1080, 30 fps. The current cut runs 2:54.8 with 59 s reserved for Kay's demo, inside Devpost's 3-minute limit. Two presenters: Kay (Vancouver) calls, demonstrates on his own computer and reports the results; Nicolas (Valparaíso) explains. The video is built in Remotion in a local workspace that is not part of this repository.
 
-**Style.** One light ground taken from the MANGO logo ([mark](img/mango-mark.svg)). Orange is MANGO and what it does; red is failure only; everything else is ink or grey. The voice explains and the picture shows: no slide titles, corner tags or footnotes; one caption style for the whole video. The demo scene replays the recorded bare-metal runs from their data files.
+**Style.** One light ground taken from the MANGO logo ([mark](img/mango-mark.svg)). Orange is MANGO and what it does; red is a refusal only; everything else is ink or grey. Diagrams explain one idea each and move with the narration. One caption style. The problem is drawn from a recorded run, not a schematic. The logo and the tagline appear only on the end card.
+
+**Kay's demo** is a full-screen recording of his computer with its own sound, inserted as is (no overlay). Everything else takes 115.8 s, so with the temporary voices it can run up to 59.2 s and keep the video at 2:55 or less.
 
 ## Script
 
-Times are from the current cut with temporary synthetic voices; they shift slightly when the real voices are recorded.
+Times are from the current cut with temporary synthetic voices; they shift when the real voices and Kay's recording are in. Captions use figures; the presenters read the numbers in words.
 
 | Time | Who | Line | On screen |
 |---|---|---|---|
-| 0:00–0:14.6 | news | *Elon Musk:* "And I'd say my biggest concern actually is memory." *Sundar Pichai:* "We are constrained in those things in the short term." *Sam Altman:* "…the world's limited supply of DRAM…" *Michael Dell:* "But the demand is growing faster than the supply." *Jensen Huang:* "We are supply constrained." *Elon Musk:* "That's why you see your DDR prices going ballistic." | Six short news clips, name and caption on each. |
-| 0:17.2 | Kay | Hey Nicolas, have you seen the news? There's a RAM shortage! | A map of the Americas. Kay calls from Vancouver; the line reaches Valparaíso. |
-| 0:21.1 | Nicolas | Yeah, I know. But what if we're not short on RAM... just wasting it? | A ring pulses on whoever speaks. |
-| 0:24.9 | Kay | What do you mean? | |
-| 0:26.8 | Nicolas | Look inside a car's computer. The cluster, navigation, media and software updates each get a fixed slice of RAM, sized for the worst case. | One RAM bar split into four fixed slices. |
-| 0:36.3 | Nicolas | So memory sits idle in one slice, while the update next door runs out. | Most slices sit idle (hatched); the update grows into its wall and overflows in red: out of memory. |
-| 0:42.1 | Nicolas | That's why we built MANGO. It lends idle RAM to the apps that can use it, and takes it back before a critical app needs it. | The logo builds. The walls go: one shared pool. Memory is lent to the update in orange, then taken back when the cluster grows. |
-| 0:50.4 | Nicolas | MANGO is a native QNX resource manager, with no kernel changes. It sets limits with prlimit, so QNX itself refuses allocations beyond them. | Three layers: applications, MANGO (`/dev/memgov`), QNX microkernel (`procnto`). `prlimit()` sets caps on the apps; an allocation goes straight to `procnto`, not through MANGO, and is refused. |
-| 1:01.1 | Nicolas | When the driver shifts into reverse, the camera asks for memory first. MANGO holds the reply, tells navigation to release map tiles, measures what was freed, and only then says yes. | Message sequence between rear camera, MANGO and navigation: `devctl(DCMD_MEMGOV_REQUEST)` for 240 MiB, reply held, `MsgDeliverEvent`, map tiles released with `munmap()`, `devctl(DCMD_MEMGOV_RECLAIM_ACK)`, freed memory measured, `MsgReply`. |
-| 1:14.6 | Nicolas | On a host PC, MANGO Studio forecasts demand every five seconds and solves a mixed-integer program with HiGHS. | Host PC and QNX target: telemetry up, a forecast band, the policy sent down. |
-| 1:22.5 | Nicolas | In one recorded cycle: 24,640 possible policies. HiGHS proved its plan within half a percent of optimal, in 364 milliseconds. | Exactly 24,640 dots, narrowed down to one plan (a schematic of branch and cut); ≤ 0.5 % and 364 ms. |
-| 1:35.2 | Nicolas | Learned rules must pass replay and shadow tests. Then they run on the target alone: no host, no network, no cloud. | The recorded rule `when started(fleet-sync) then reclaim(nav-maps, 710 MiB)` passes replay and shadow and moves onto the target; host, network and cloud links are cut. |
-| 1:43.2 | Nicolas | And if a MANGO process crashes, a guard restores the original limits from a journal. | The governor crashes; the guard reads the journal in `/dev/shmem`; original limits restored. |
-| 1:48.5 | Nicolas | Kay, show them. | |
-| 1:50.1 | Kay | This is a recording from a real QNX 8 machine. Same cockpit test, run twice. | Two runs replayed from their files: RAM per process under the machine total. Top: watching only. Bottom: MANGO enforcing. |
-| 1:55.9 | Kay | A media indexer leaks while an update downloads. Watching only, free RAM runs out and the cluster drops frames. | Top: the leak fills memory, out of memory, frames lost count up. |
-| 2:05.1 | Kay | With MANGO enforcing, the leak is frozen in seconds, the update waits its turn, and every frame renders. | Bottom: the decisions MANGO applied at their recorded times (leak frozen 5.2 s, update held 26.2 s, map cache capped 34.5 s); frames lost stays 0. |
-| 2:12.8 | Kay | Frames lost to memory: 1,733 without MANGO. Zero with it. | 1,733 → 0 (3,600 frames per run, same test on bare-metal QNX 8.0). |
-| 2:18.7 | Kay | On an eight-minute delivery-van drive, a learned rule used 264 MiB less RAM than static partitions, and still finished all six uploads. | −264 MiB; mean RAM bars 3,236 vs 2,973 MiB; 6/6 uploads. |
-| 2:26.9 | Kay | We even killed MANGO's supervisor mid-drive. The rule kept running. | Drive timeline: the supervisor is killed at 200 s, the rule's line continues; 6/6 uploads, 6/6 rear-camera views on time. |
-| 2:32.5 | Kay | We don't need more RAM. We need to use the RAM we already ship. MANGO: do more with less RAM. | The logo builds bar by bar; "Do more with less RAM."; repository address. |
+| 0:02.8 | Kay | Hey Nicolas, have you seen what's happening with RAM prices? | Light map. Kay in Vancouver dials; the line reaches Valparaíso. A ring on whoever speaks. |
+| 0:05.9 | Nicolas | Yeah. And software keeps getting more demanding. | |
+| 0:08.5 | Kay | So we're going to need more memory? | |
+| 0:10.2 | Nicolas | Maybe. But how much of the RAM we already have is actually being used? | |
+| 0:14.4 | Kay | Probably less than we think. | |
+| 0:17.0 | Nicolas | Take a delivery van. Its camera, voice assistant, log uploader and map cache share four gigabytes. | Stacked memory over one 80 s delivery cycle (the recorded fixed-partition run) sweeps in, 0 to 4,114 MiB. Bands, bottom up: QNX/cluster/OTA, voice assistant, map cache, rear camera, log uploader, free. Phase strip: driving / at the stop. |
+| 0:24.3 | Nicolas | With fixed partitions, the camera holds its memory the whole drive. About a gigabyte sits free, saved for the uploader at the next stop. | The camera's 272 MiB is hatched wherever it is held but unused. The free band: "about 1 GiB idle while driving". The uploader appears only at the stop. |
+| 0:32.2 | Nicolas | The map cache can't use any of it, so seventy percent of its route lookups miss. | Cache in focus, dashed cap "fixed at 1,216 MiB"; "route tiles found in the map cache: 30%". |
+| 0:37.4 | Nicolas | MANGO lends that memory to the cache while the van drives, and takes it back before the camera or the uploader needs it. | The chart becomes the recorded MANGO run with the learned rule: the orange cache grows while driving, is taken back at 40.5 s, the camera takes 240 MiB in reverse, the uploader runs. 30% → 89%. |
+| 0:45.0 | Nicolas | MANGO is a native QNX resource manager, no kernel changes. It sets limits with prlimit, and procnto enforces them. | Four programs with their class (camera critical, "no limit"); MANGO (`/dev/memgov`); QNX microkernel (`procnto`). `prlimit()` sets caps; the uploader's `malloc()` is refused by `procnto`. |
+| 0:53.9 | Nicolas | When the van reverses, the camera asks first. MANGO holds the reply, tells the cache to free tiles, checks what was really freed, and then says yes. | Message sequence: request 240 MiB `devctl(DCMD_MEMGOV_REQUEST)`, reply held, release cold tiles `MsgDeliverEvent`, `munmap()`, released `devctl(DCMD_MEMGOV_RECLAIM_ACK)`, measured what was freed, granted `MsgReply`. |
+| 1:04.6 | Nicolas | The uploader is third-party code and can't ask. The supervisor learned a rule for it: when the uploader starts, reclaim 710 megabytes from the cache. | "Log uploader, third-party code, never calls MANGO": its recorded memory over the 8-minute learning run, six 710 MiB bursts. The rule types out: `when started(fleet-sync, 5000) then reclaim(nav-maps, 710)`. |
+| 1:14.5 | Nicolas | New rules must pass a replay and a shadow run before they act. If a failure stays unsolved, an optional AI model can propose a rule, and it goes through the same checks. | Gates: syntax and safety → replay on past incidents → shadow run on the target → active. On "if a failure stays unsolved" a dashed box appears: "AI model (optional): only after an unsolved failure; tested with recorded answers"; on "the same checks" its arrow joins the first gate. |
+| 1:26.3 | Nicolas | All of this runs on the target. MANGO Host is optional: it plans limits with HiGHS every five seconds. | QNX 8.0 target, "MANGO Target": resource manager, supervisor, guard. Then a dashed "PC (optional)" with MANGO Host; telemetry up, limits down, over SSH. |
+| 1:33.4 | Nicolas | Kay, show them. | |
+| 1:34.4 | Kay | *(his own recording, 59 s reserved)* | Full-screen recording of Kay's computer with its sound. Placeholder in the mockup. |
+| 2:34.0 | Kay | In our stress test, the cluster lost 1,733 frames while MANGO only watched, and none once it enforced limits. | Table: cluster stress test, frames lost to failed allocations, MANGO observing / enforcing: x86_64 laptop (bare metal) 1,733 / 0; Arm64 (QEMU) 1,711 / 0. |
+| 2:41.6 | Kay | On the van drive, the learned rule used 264 megabytes less RAM than fixed partitions, and cache hits went from 30 to 89 percent. | Table: delivery-van drive, 8 minutes, fixed partitions / MANGO + rule: mean RAM in use 3,236 / 2,973 MiB (264 MiB less); route tiles found 29.9% / 89.3%; uploads 6/6 / 6/6; rear view within 2 s 6/6 / 6/6. |
+| 2:49.7 | Nicolas | MANGO. Do more with less RAM. | The table goes; the logo builds on "MANGO"; "Do more with less RAM" appears under it; then github.com/kay30kim/MANGO in small type. The end card holds about 3 s after the line. |
 
 ## Where the numbers come from
 
 | Claim | Source |
 |---|---|
-| 1,733 → 0 frames lost, replay curves, decision times | Bare-metal runs `20261209-064037-cockpit-baseline` and `20261209-064158-cockpit-managed` in `sessions/baremetal-amd/baremetal-sessions.zip` (`system.csv`, `processes.csv`, `cluster.log`, `stream.ndjson`) |
-| Camera asks for 240 MiB | Surround view needs 251,449,344 B while reversing ([sdv-experiment.md](sdv-experiment.md)) |
-| `devctl(DCMD_MEMGOV_REQUEST)`, `MsgDeliverEvent`, `devctl(DCMD_MEMGOV_RECLAIM_ACK)`, `MsgReply` | [libmemgov.h](../src/libmemgov/libmemgov.h), [memgov.c](../src/memgov/memgov.c) |
-| Allocation refused by `procnto`; MANGO not in the allocation path | `prlimit` with `RLIMIT_FREEMEM` and `RLIMIT_DATA` ([qnx-review.md](qnx-review.md)) |
-| 24,640 policies, ≤ 0.5 % gap, 364 ms | Bare-metal session `20261214-060157-fallback-drill-managed`: `policy_sets` = 24,640 (5 × 11 × 7 × 8 × 8), solved in 363.91 ms, status optimal (session recorded locally, not in this repository) |
-| Rule `when started(fleet-sync) then reclaim(nav-maps, 710)` | [ruleset.mgr](sessions/sdv/sdv-20261212-150411-rules/kb/ruleset.mgr) |
-| −264 MiB (3,236.35 vs 2,972.63 MiB mean), 6/6 uploads | Delivery-van drive, static partitions vs learned rule ([sdv-experiment.md](sdv-experiment.md)) |
-| Supervisor killed at 200 s; 6/6 uploads, 6/6 rear-camera views | Run `sdv-20261212-180839-learn-disconnect-t200` |
+| Six programs, 4,114 MiB cockpit domain, 80 s cycle, reverse at 43 s for 15 s, uploader about 709 MiB for about 20 s, never calls memgov | `sdv-experiment.md` |
+| Chart data (one cycle, 160–240 s) | runs `sessions/sdv/sdv-20261212-151246-static` and `sessions/sdv/sdv-20261212-150411-rules` (`timeline.csv`, `summary.json`), converted to chart data in the video workspace; the converter asserts the numbers below |
+| Camera holds 272 MiB with fixed partitions; asks for 240 MiB when reversing | static timeline; `sdv-experiment.md` |
+| About 1 GiB free while driving with fixed partitions | static timeline: free ≈ 1,039 MiB while driving |
+| Map cache fixed at 1,216 MiB; 29.86 % vs 89.34 % route tiles found ("seventy percent miss") | `summary.json` of both runs |
+| Mean RAM in use 3,236.35 vs 2,972.63 MiB (264 less); uploads 6/6 and rear view within 2 s 6/6 in both | `summary.json`; `sdv-experiment.md` (2.0 s requirement, FMVSS 111) |
+| Learned rule, 710 MiB | `sessions/sdv/sdv-20261212-145438-learn/kb/ruleset.mgr` and the rules run |
+| Gates: grammar → static safety → replay → shadow → active | `ai-strategic-only.md`, `platform.md` |
+| AI model only after an unsolved failure; it can propose rules but not set limits; tested with recorded answers | `ai-strategic-only.md`. A live provider call has not been verified, so the video says "optional" and "tested with recorded answers". |
+| Native resource manager, `prlimit`, `procnto` enforces, no kernel changes; reclaim message names | `platform.md`, resource manager source |
+| Critical processes have no limit | `architecture.md` ("a critical process is never capped or demoted") |
+| Everything that protects critical apps runs on the target; Host optional; forecasts every five seconds with HiGHS | [README](../README.md) |
+| 1,733 → 0 and 1,711 → 0 frames lost to failed allocations (3,600 frames per run), observe-only vs enforcing | `sessions/baremetal-amd/cockpit-report.md`, `sessions/qemu-aarch64/cockpit-report.md` |
+| `github.com/kay30kim/MANGO` | Resolves (checked with `git ls-remote` on 2026-12-15). The repository's own remote is still named `QNX-AI-Adaptive-Memory-Manager`. |
+
+Not claimed in the video: several Host sessions on one PC, and Host running on the QNX target (neither has been recorded under load).
 
 ## Before submission
 
-1. Both presenters record their lines (same line IDs: C1–C3, N10–N19, K10–K16); the animation is re-timed to the recordings and the video rendered again.
-2. Optional: a presenter camera, shown picture-in-picture only once a real recording exists.
-3. Upload to YouTube as public and link it from [submission.md](submission.md).
+1. Kay records the demo; both presenters record their lines (IDs C1–C5, N10–N18, N20, K21–K22, N23); the animation is re-timed to the recordings and the video rendered again.
+2. Upload to YouTube as public and link it from [submission.md](submission.md).
